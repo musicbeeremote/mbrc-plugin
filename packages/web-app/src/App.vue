@@ -20,6 +20,7 @@ import AddToPlaylistSheet from './components/AddToPlaylistSheet.vue'
 import NowPlayingBar from './components/NowPlayingBar.vue'
 import SettingsMenu from './components/SettingsMenu.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
+import { useAnnouncer } from './composables/useAnnouncer'
 import { usePreferences } from './composables/usePreferences'
 import { useShortcuts } from './composables/useShortcuts'
 import { useUpdateWatch } from './composables/useUpdateWatch'
@@ -135,6 +136,8 @@ function onPairedForRole() {
   client.reconnect()
   void permissions.refresh()
 }
+
+const { message: notice } = useAnnouncer()
 
 /** What a screen reader hears when the track changes, which it otherwise never would. */
 const announcement = computed(() => {
@@ -343,7 +346,7 @@ function onPaired() {
         v-if="isWide"
         class="w-[clamp(20rem,30vw,32rem)] shrink-0 overflow-y-auto border-l border-surface-2"
       >
-        <NowPlayingView />
+        <NowPlayingView aside />
       </aside>
     </div>
 
@@ -380,5 +383,6 @@ function onPaired() {
     <AddToPlaylistSheet />
 
     <p class="sr-only" role="status">{{ announcement }}</p>
+    <p class="sr-only" role="status">{{ notice }}</p>
   </div>
 </template>

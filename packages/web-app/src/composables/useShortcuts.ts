@@ -9,7 +9,9 @@
  * A key pressed while typing is text: the handler stands down inside an input,
  * a textarea and anything contenteditable. It also stands down for a modified
  * key, which belongs to the browser, and leaves space and the arrows to a
- * focused control, where they already mean press, move or step.
+ * focused control, where they already mean press, move or step. A key a control
+ * has already handled is left alone too: a menu that moved focus on an arrow
+ * leaves its target no longer focused, so the target alone cannot say so.
  */
 
 import { onBeforeUnmount, onMounted } from 'vue'
@@ -55,7 +57,7 @@ function belongsToControl(target: EventTarget | null, key: string): boolean {
 export function useShortcuts(transport: () => Transport): void {
   function onKeydown(event: KeyboardEvent) {
     if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
-    if (belongsToControl(event.target, event.key)) return
+    if (event.defaultPrevented || belongsToControl(event.target, event.key)) return
 
     const t = transport()
     const step = (delta: number) =>

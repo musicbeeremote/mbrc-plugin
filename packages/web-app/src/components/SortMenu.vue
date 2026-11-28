@@ -5,6 +5,8 @@ import IconAsc from '~icons/lucide/arrow-up'
 import IconDesc from '~icons/lucide/arrow-down'
 import IconSort from '~icons/lucide/arrow-up-down'
 
+import { useMenu } from '../composables/useMenu'
+
 /**
  * The order a list is read in.
  *
@@ -23,6 +25,9 @@ const emit = defineEmits<{ select: [field: string] }>()
 
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
+const trigger = ref<HTMLElement | null>(null)
+const menu = ref<HTMLElement | null>(null)
+const { onKeydown } = useMenu({ open, trigger, menu })
 
 function choose(field: string) {
   open.value = false
@@ -34,23 +39,18 @@ function onDocumentPointerDown(event: PointerEvent) {
   if (!root.value?.contains(event.target as Node)) open.value = false
 }
 
-function onEscape(event: KeyboardEvent) {
-  if (event.key === 'Escape') open.value = false
-}
-
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
-  document.addEventListener('keydown', onEscape)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-  document.removeEventListener('keydown', onEscape)
 })
 </script>
 
 <template>
   <div ref="root" class="relative shrink-0">
     <button
+      ref="trigger"
       class="tap-target rounded-control p-2 transition-colors"
       :class="descending ? 'text-accent' : 'text-outline hover:text-ink'"
       :aria-label="label"
@@ -64,8 +64,11 @@ onBeforeUnmount(() => {
 
     <div
       v-if="open"
+      ref="menu"
       role="menu"
+      :aria-label="label"
       class="absolute right-0 z-10 mt-1 w-48 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
+      @keydown="onKeydown"
     >
       <button
         v-for="field in fields"

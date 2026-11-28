@@ -101,6 +101,7 @@ const onGridScroll = useGridPaging({
 
 <template>
   <div class="flex h-full flex-col">
+    <h1 class="sr-only">{{ $t('common.nav.media') }}</h1>
     <!-- Only the categories that hold anything: an empty tab is a dead end. -->
     <nav
       v-if="media.sources.length > 1"

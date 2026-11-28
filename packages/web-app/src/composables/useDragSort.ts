@@ -13,6 +13,11 @@
  * Picking a row up and putting it down are answered by a tick of haptics where
  * the device has them, so a gesture is known to have taken before the eye
  * confirms it. Silently ignored everywhere else, which includes iOS.
+ *
+ * The handle also takes Alt+ArrowUp and Alt+ArrowDown, or the bare arrows, to
+ * move its row one place. The list is re-read after a move, which replaces the
+ * focused handle, so `settle` puts focus back on the moved row's handle once
+ * the view has the new rows.
  */
 
 import { ref } from 'vue'
@@ -30,6 +35,14 @@ export interface DragSort {
   start: (index: number, event: PointerEvent) => void
   move: (event: PointerEvent) => void
   drop: () => void
+  /** Moves the row one place on ArrowUp or ArrowDown pressed on its handle. */
+  nudge: (index: number, event: KeyboardEvent) => void
+  /**
+   * Focuses the handle of the row a key just moved, and reports where it is.
+   *
+   * Call it after the list has been re-read; it does nothing otherwise.
+   */
+  settle: () => void
 }
 
 /** A row lifted this far is being dragged, not tapped. */
@@ -44,7 +57,16 @@ const SLOP_PX = 4
  */
 const ROW_SELECTOR = '[data-drag-row]'
 
-export function useDragSort(count: () => number, onDrop: (from: number, to: number) => void): DragSort {
+/** How a row finds its own handle, and the list finds the handle at an index. */
+const HANDLE_SELECTOR = '[data-drag-handle]'
+
+const STEP_KEYS: Record<string, number> = { ArrowUp: -1, ArrowDown: 1 }
+
+export function useDragSort(
+  count: () => number,
+  onDrop: (from: number, to: number) => void,
+  onSettled: (position: number, total: number) => void = () => undefined,
+): DragSort {
   const from = ref(-1)
   const to = ref(-1)
   const offset = ref(0)
@@ -92,5 +114,30 @@ export function useDragSort(count: () => number, onDrop: (from: number, to: numb
     offset.value = 0
   }
 
-  return { from, to, offset, shift, start, move, drop }
+  /** Where a key sent a row, and the list it sits in, until `settle` finds it. */
+  let pending: { index: number; list: Element } | null = null
+
+  function nudge(index: number, event: KeyboardEvent) {
+    const step = STEP_KEYS[event.key]
+    if (step === undefined || event.ctrlKey || event.metaKey || event.shiftKey) return
+    event.preventDefault()
+    const target = index + step
+    if (target < 0 || target >= count()) return
+    const list = (event.currentTarget as HTMLElement).closest(ROW_SELECTOR)?.parentElement
+    pending = list ? { index: target, list } : null
+    onDrop(index, target)
+  }
+
+  function settle() {
+    if (!pending) return
+    const { index, list } = pending
+    pending = null
+    const handle = list.querySelector<HTMLElement>(
+      `${ROW_SELECTOR}[data-drag-index="${index}"] ${HANDLE_SELECTOR}`,
+    )
+    handle?.focus()
+    onSettled(index + 1, count())
+  }
+
+  return { from, to, offset, shift, start, move, drop, nudge, settle }
 }

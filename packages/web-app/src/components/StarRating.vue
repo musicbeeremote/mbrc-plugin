@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import IconStar from '~icons/lucide/star'
+
+import { RATING_MAX, ratingForKey } from '../composables/ratingKeys'
 
 /**
  * The track rating, in half stars.
@@ -13,26 +15,41 @@ import IconStar from '~icons/lucide/star'
  * wide, and a control you have to aim at is one you set wrong. Pointing
  * anywhere along the row previews the value under the finger and releasing
  * commits it, so precision comes from seeing the answer before you let go.
- * The per-star buttons stay for the keyboard, and take no pointer events.
- *
  * Choosing the value already set clears the rating, which is the only way back
- * to unrated once something has been rated.
+ * to unrated by pointer.
+ *
+ * For the keyboard and a screen reader the row is one slider, stepped in half
+ * stars by the arrows and cleared by Delete (see `ratingForKey`).
  */
 /** `readonly` shows the rating to a Party Mode role that may not change it. */
 const props = defineProps<{
   rating: number | null
-  label: (stars: number) => string
+  label: string
+  /** What the value is read out as, such as "3.5 of 5 stars". `0` is unrated. */
+  valueText: (stars: number) => string
   readonly?: boolean
 }>()
 const emit = defineEmits<{ set: [rating: number | null] }>()
 
-const STARS = [1, 2, 3, 4, 5]
+const STARS = Array.from({ length: RATING_MAX }, (_, index) => index + 1)
 
 const row = ref<HTMLElement | null>(null)
 /** The value under the pointer, which is what the stars show while pointing. */
 const preview = ref<number | null>(null)
 
-const current = computed(() => props.rating ?? 0)
+/**
+ * The value a key last set, until the server's answer replaces it.
+ *
+ * Without it, two presses before the first one is echoed would both step from
+ * the same stale value.
+ */
+const typed = ref<number | null | undefined>(undefined)
+watch(
+  () => props.rating,
+  () => (typed.value = undefined),
+)
+
+const current = computed(() => (typed.value === undefined ? props.rating : typed.value) ?? 0)
 const shown = computed(() => preview.value ?? current.value)
 
 /** How much of one star is filled, as a percentage of its width. */
@@ -68,6 +85,16 @@ function onDown(event: PointerEvent) {
   }
 }
 
+function onKeydown(event: KeyboardEvent) {
+  if (props.readonly || event.altKey || event.ctrlKey || event.metaKey) return
+  const next = ratingForKey(current.value, event.key)
+  if (next === undefined) return
+  event.preventDefault()
+  if ((next ?? 0) === current.value) return
+  typed.value = next
+  emit('set', next)
+}
+
 function onUp(event: PointerEvent) {
   if (props.readonly) return
   const value = valueAt(event.clientX)
@@ -79,8 +106,17 @@ function onUp(event: PointerEvent) {
 <template>
   <div
     ref="row"
-    class="flex touch-none items-center select-none"
+    role="slider"
+    tabindex="0"
+    class="flex touch-none items-center rounded-control select-none"
     :class="{ 'opacity-40': readonly }"
+    :aria-label="label"
+    aria-valuemin="0"
+    :aria-valuemax="RATING_MAX"
+    :aria-valuenow="current"
+    :aria-valuetext="valueText(current)"
+    :aria-readonly="readonly || undefined"
+    @keydown="onKeydown"
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp"
@@ -95,19 +131,6 @@ function onUp(event: PointerEvent) {
       <IconStar
         class="absolute inset-0 m-auto size-5 fill-current text-accent transition-[clip-path] duration-100"
         :style="{ clipPath: `inset(0 ${100 - fill(star)}% 0 0)` }"
-      />
-
-      <button
-        class="pointer-events-none absolute inset-y-0 left-0 w-1/2"
-        :disabled="readonly"
-        :aria-label="label(star - 0.5)"
-        @click="choose(star - 0.5)"
-      />
-      <button
-        class="pointer-events-none absolute inset-y-0 right-0 w-1/2"
-        :disabled="readonly"
-        :aria-label="label(star)"
-        @click="choose(star)"
       />
     </div>
   </div>

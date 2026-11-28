@@ -54,5 +54,9 @@
       "light": "Theme: light",
       "dark": "Theme: dark"
     }
+  },
+  "reorder": {
+    "hint": "Up and down arrow keys move this row.",
+    "moved": "Moved to position {position} of {total}."
   }
 }

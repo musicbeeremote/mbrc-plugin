@@ -19,7 +19,7 @@ onMounted(() => {
 <template>
   <div class="flex h-full flex-col">
     <div class="flex items-center justify-between border-b border-surface-2 p-3 text-sm font-medium">
-      <span>{{ $t('radio.title') }}</span>
+      <h1>{{ $t('radio.title') }}</h1>
       <span class="text-2xs tabular-nums text-outline">{{ radio.total }}</span>
     </div>
 

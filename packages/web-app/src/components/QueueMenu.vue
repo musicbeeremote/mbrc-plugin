@@ -5,6 +5,7 @@ import IconMore from '~icons/lucide/ellipsis-vertical'
 
 import { Capability } from '../api/permissions'
 import { QueueMode } from '../api/types'
+import { useMenu } from '../composables/useMenu'
 import { usePermissionsStore } from '../stores/permissions'
 
 /**
@@ -45,6 +46,7 @@ const trigger = ref<HTMLElement | null>(null)
 const from = ref<{ top: number; left: number } | null>(null)
 const menu = ref<HTMLElement | null>(null)
 const at = ref({ top: 0, left: 0 })
+const { onKeydown } = useMenu({ open, trigger, menu })
 
 /** Matches `w-44`, and the gap the menu keeps from the window's edges. */
 const MENU_WIDTH = 176
@@ -136,10 +138,6 @@ function onDocumentPointerDown(event: PointerEvent) {
   open.value = false
 }
 
-function onEscape(event: KeyboardEvent) {
-  if (event.key === 'Escape') open.value = false
-}
-
 // Anchored to a button that scrolls, so the menu closes rather than drifting
 // away from the row it belongs to.
 function onScroll() {
@@ -148,13 +146,11 @@ function onScroll() {
 
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
-  document.addEventListener('keydown', onEscape)
   window.addEventListener('scroll', onScroll, true)
   window.addEventListener('resize', onScroll)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-  document.removeEventListener('keydown', onEscape)
   window.removeEventListener('scroll', onScroll, true)
   window.removeEventListener('resize', onScroll)
 })
@@ -182,8 +178,10 @@ onBeforeUnmount(() => {
         v-if="open"
         ref="menu"
         role="menu"
+        :aria-label="label"
         class="fixed z-50 w-44 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
         :style="{ top: `${at.top}px`, left: `${at.left}px` }"
+        @keydown="onKeydown"
       >
         <button
           v-for="entry in entries"

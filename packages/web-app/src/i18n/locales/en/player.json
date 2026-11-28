@@ -16,7 +16,6 @@
     "repeatAll": "Repeat all",
     "repeatOne": "Repeat one",
     "mute": "Mute",
-    "rate": "Rate {stars} stars",
     "love": "Love",
     "ban": "Ban",
     "scrobble": "Scrobble to last.fm",
@@ -108,5 +107,11 @@
   "announce": {
     "track": "Now playing: {title}",
     "trackBy": "Now playing: {title} by {artist}"
-  }
+  },
+  "rating": {
+    "label": "Rating",
+    "value": "{stars} of 5 stars",
+    "none": "Not rated"
+  },
+  "heading": "Now playing"
 }

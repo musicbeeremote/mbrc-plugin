@@ -102,3 +102,117 @@ describe('dragging a row to a new place', () => {
     expect(drag.shift(1)).toBe(0)
   })
 })
+
+/** Rows as the virtual list renders them, each with its handle, put in `list`. */
+function rowsIn(list: HTMLElement, count: number): HTMLElement[] {
+  list.replaceChildren()
+  const handles = Array.from({ length: count }, (_, index) => {
+    const row = document.createElement('div')
+    row.dataset.dragRow = ''
+    row.dataset.dragIndex = String(index)
+    const button = document.createElement('button')
+    button.dataset.dragHandle = ''
+    row.append(button)
+    list.append(row)
+    return button
+  })
+  return handles
+}
+
+function handleAt(handles: HTMLElement[], index: number): HTMLElement {
+  const found = handles[index]
+  if (!found) throw new Error(`no row ${index}`)
+  return found
+}
+
+function listOf(count: number): HTMLElement[] {
+  document.body.innerHTML = ''
+  const list = document.createElement('div')
+  document.body.append(list)
+  return rowsIn(list, count)
+}
+
+function key(target: HTMLElement, name: string, init: Partial<KeyboardEvent> = {}) {
+  const preventDefault = vi.fn<() => void>()
+  const event = { key: name, currentTarget: target, preventDefault, ...init } as unknown as KeyboardEvent
+  return { event, preventDefault }
+}
+
+describe('moving a row from the keyboard', () => {
+  it('moves the row one place for each arrow press', () => {
+    const handles = listOf(4)
+    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const drag = useDragSort(() => 4, onDrop)
+
+    drag.nudge(1, key(handleAt(handles, 1), 'ArrowDown').event)
+    drag.nudge(1, key(handleAt(handles, 1), 'ArrowUp').event)
+
+    expect(onDrop.mock.calls).toStrictEqual([
+      [1, 2],
+      [1, 0],
+    ])
+  })
+
+  it('takes the arrow with Alt held as well', () => {
+    const handles = listOf(3)
+    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const drag = useDragSort(() => 3, onDrop)
+
+    drag.nudge(0, key(handleAt(handles, 0), 'ArrowDown', { altKey: true }).event)
+
+    expect(onDrop).toHaveBeenCalledWith(0, 1)
+  })
+
+  // The arrow still must not scroll the list out from under the focused row.
+  it('does nothing past either end, but still keeps the key', () => {
+    const handles = listOf(3)
+    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const drag = useDragSort(() => 3, onDrop)
+
+    const up = key(handleAt(handles, 0), 'ArrowUp')
+    drag.nudge(0, up.event)
+    drag.nudge(2, key(handleAt(handles, 2), 'ArrowDown').event)
+
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(up.preventDefault).toHaveBeenCalledWith()
+  })
+
+  it('leaves other keys and browser shortcuts alone', () => {
+    const handles = listOf(3)
+    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const drag = useDragSort(() => 3, onDrop)
+
+    const enter = key(handleAt(handles, 1), 'Enter')
+    drag.nudge(1, enter.event)
+    drag.nudge(1, key(handleAt(handles, 1), 'ArrowDown', { ctrlKey: true }).event)
+    drag.nudge(1, key(handleAt(handles, 1), 'ArrowDown', { shiftKey: true }).event)
+
+    expect(onDrop).not.toHaveBeenCalled()
+    expect(enter.preventDefault).not.toHaveBeenCalled()
+  })
+
+  // The list is re-read after a move and its rows replaced, which drops focus
+  // on the page; settling puts it on the moved row's handle in its new place.
+  it('puts focus on the moved row and reports its new position once the list is re-read', () => {
+    const handles = listOf(5)
+    const onSettled = vi.fn<(position: number, total: number) => void>()
+    const drag = useDragSort(() => 5, vi.fn<(from: number, to: number) => void>(), onSettled)
+
+    drag.nudge(2, key(handleAt(handles, 2), 'ArrowDown').event)
+    const reread = rowsIn(document.body.firstElementChild as HTMLElement, 5)
+    drag.settle()
+
+    expect(document.activeElement).toBe(handleAt(reread, 3))
+    expect(onSettled).toHaveBeenCalledWith(4, 5)
+  })
+
+  it('settles nothing when no key moved a row', () => {
+    listOf(3)
+    const onSettled = vi.fn<(position: number, total: number) => void>()
+    const drag = useDragSort(() => 3, vi.fn<(from: number, to: number) => void>(), onSettled)
+
+    drag.settle()
+
+    expect(onSettled).not.toHaveBeenCalled()
+  })
+})

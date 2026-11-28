@@ -20,6 +20,7 @@ import PlayingIndicator from '../components/PlayingIndicator.vue'
 import { heardRows } from '../composables/queueHeard'
 import { useQueueSelection } from '../composables/queueSelection'
 import { useRunTime } from '../composables/runTime'
+import { useAnnouncer } from '../composables/useAnnouncer'
 import { useDragSort } from '../composables/useDragSort'
 import { useLazyRows } from '../composables/useLazyRows'
 import { usePlayerStore } from '../stores/player'
@@ -198,6 +199,8 @@ const summary = computed(() => {
   return length === '' ? count : `${count} · ${length}`
 })
 
+const { announce } = useAnnouncer()
+
 const drag = useDragSort(
   () => rows.value.length,
   (from, to) => {
@@ -205,11 +208,18 @@ const drag = useDragSort(
     const target = rows.value[to]
     if (moved && target) void queue.move(moved.order, target.order)
   },
+  (position, total) => announce(t('common.reorder.moved', { position, total })),
 )
+
+watch(() => queue.version, () => drag.settle(), { flush: 'post' })
+
+/** How many rows the list says it has: the whole queue, or what a search matched. */
+const setSize = computed(() => (term.value === '' ? queue.total : rows.value.length))
 </script>
 
 <template>
   <div class="flex h-full flex-col">
+    <h1 class="sr-only">{{ $t('common.nav.queue') }}</h1>
     <div
       v-if="selection.active.value"
       class="flex flex-wrap items-center gap-2 border-b border-surface-2 p-3"
@@ -338,11 +348,15 @@ const drag = useDragSort(
     </p>
 
     <div v-show="rows.length > 0" v-bind="containerProps" class="flex-1">
-      <div v-bind="wrapperProps">
+      <div v-bind="wrapperProps" role="list" :aria-label="$t('common.nav.queue')">
         <div
         v-for="{ index, data: item } in list"
         :key="item.order"
+        role="listitem"
+        :aria-setsize="setSize"
+        :aria-posinset="index + 1"
         data-drag-row
+        :data-drag-index="index"
         class="flex cursor-pointer items-center gap-3 border-b border-surface-2 px-3 transition-colors hover:bg-surface-2/40 active:bg-surface-2/70"
         :class="[
           { 'opacity-40': !queue.upNext && heard(index) && !selection.has(item.order) },
@@ -368,7 +382,11 @@ const drag = useDragSort(
         <button
           v-else-if="canReorder"
           class="tap-target -ml-1 cursor-grab touch-none p-1 text-outline transition-colors hover:text-ink"
+          data-drag-handle
           :aria-label="$t('queue.action.reorder', { title: item.title })"
+          aria-describedby="queue-reorder-hint"
+          aria-keyshortcuts="ArrowUp ArrowDown"
+          @keydown="drag.nudge(index, $event)"
           @pointerdown="drag.start(index, $event)"
           @pointermove="drag.move"
           @pointerup="drag.drop"
@@ -424,6 +442,8 @@ const drag = useDragSort(
         </div>
       </div>
     </div>
+
+    <p id="queue-reorder-hint" class="sr-only">{{ $t('common.reorder.hint') }}</p>
 
     <!-- A search that matches nothing is not an empty queue, and saying so
          would send someone looking for tracks that are there. -->

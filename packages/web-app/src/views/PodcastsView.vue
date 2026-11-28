@@ -90,9 +90,9 @@ function published(episode: PodcastEpisode): string {
       </button>
 
       <div class="min-w-0 flex-1">
-        <span class="block truncate text-sm font-medium">
+        <h1 class="block truncate text-sm font-medium">
           {{ podcast.open?.title ?? $t('podcasts.title') }}
-        </span>
+        </h1>
         <span v-if="openId !== undefined" class="block truncate text-2xs text-outline">
           {{ $t('podcasts.episodeCount', podcast.episodeTotal) }}
         </span>

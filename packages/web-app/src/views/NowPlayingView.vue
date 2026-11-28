@@ -28,6 +28,9 @@ import { usePlayerStore } from '../stores/player'
 import { usePlaylistPicker } from '../stores/playlistPicker'
 import { usePermissionsStore } from '../stores/permissions'
 
+/** Set when it sits beside another view, whose heading is the page's `h1`. */
+const { aside = false } = defineProps<{ aside?: boolean }>()
+
 const { t } = useI18n()
 
 /** The art at window size, which is the only place it is not boxed in. */
@@ -131,6 +134,7 @@ function cycleRepeat() {
 
 <template>
   <div class="relative isolate flex h-full flex-col overflow-hidden">
+    <component :is="aside ? 'h2' : 'h1'" class="sr-only">{{ $t('player.heading') }}</component>
     <!-- The art again, blown out and blurred: it tints the pane with the record
          being played rather than with a colour we chose in advance. -->
     <img
@@ -314,7 +318,8 @@ function cycleRepeat() {
         <div class="flex items-center gap-1">
           <StarRating
             :rating="player.rating"
-            :label="(stars) => $t('player.action.rate', { stars })"
+            :label="$t('player.rating.label')"
+            :value-text="(stars) => (stars === 0 ? $t('player.rating.none') : $t('player.rating.value', { stars }))"
             :readonly="!permissions.can(Capability.LibraryEdit)"
             @set="player.setRating"
           />

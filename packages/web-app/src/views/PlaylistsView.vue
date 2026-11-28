@@ -25,6 +25,7 @@ import QueueMenu from '../components/QueueMenu.vue'
 import { browsePlaylists, playlistLabel } from '../composables/playlistFolders'
 import { useQueueSelection } from '../composables/queueSelection'
 import { useRunTime } from '../composables/runTime'
+import { useAnnouncer } from '../composables/useAnnouncer'
 import { useDragSort } from '../composables/useDragSort'
 import { useLazyRows } from '../composables/useLazyRows'
 import {
@@ -114,6 +115,8 @@ const canReorder = computed(
     permissions.can(Capability.PlaylistEdit),
 )
 
+const { announce } = useAnnouncer()
+
 const drag = useDragSort(
   () => tracks.value.length,
   (from, to) => {
@@ -121,7 +124,10 @@ const drag = useDragSort(
     const target = tracks.value[to]
     if (moved && target) void playlist.move(moved.order, target.order)
   },
+  (position, total) => announce(t('common.reorder.moved', { position, total })),
 )
+
+watch(() => playlist.version, () => drag.settle(), { flush: 'post' })
 
 async function selectAll() {
   await playlist.loadAll()
@@ -281,9 +287,9 @@ const summary = computed(() => {
         <IconBack class="size-5" />
       </button>
       <div class="min-w-0 flex-1">
-        <span class="block truncate text-sm font-medium">
+        <h1 class="block truncate text-sm font-medium">
           {{ !openUrl && path.length === 0 ? $t('playlists.title') : heading }}
-        </span>
+        </h1>
         <!-- What is in it, which is the question opening one asks. -->
         <span v-if="openUrl" class="block truncate text-2xs text-outline">
           {{ summary }}
@@ -463,11 +469,15 @@ const summary = computed(() => {
       v-bind="containerProps"
       class="flex-1 overflow-y-auto"
     >
-      <div v-bind="wrapperProps">
+      <div v-bind="wrapperProps" role="list" :aria-label="heading">
         <div
           v-for="row in list"
           :key="row.data.order"
+          role="listitem"
+          :aria-setsize="playlist.total"
+          :aria-posinset="row.index + 1"
           data-drag-row
+          :data-drag-index="row.index"
           class="flex items-center border-b border-surface-2"
           :class="[
             { 'bg-accent-soft': selection.has(row.data.order) },
@@ -492,7 +502,11 @@ const summary = computed(() => {
           <button
             v-else-if="canReorder"
             class="tap-target ml-1 cursor-grab touch-none p-1 text-outline transition-colors hover:text-ink"
+            data-drag-handle
             :aria-label="$t('playlists.action.reorder', { title: row.data.title })"
+            aria-describedby="playlist-reorder-hint"
+            aria-keyshortcuts="ArrowUp ArrowDown"
+            @keydown="drag.nudge(row.index, $event)"
             @pointerdown="drag.start(row.index, $event)"
             @pointermove="drag.move"
             @pointerup="drag.drop"
@@ -546,6 +560,8 @@ const summary = computed(() => {
         </div>
       </div>
     </div>
+
+    <p id="playlist-reorder-hint" class="sr-only">{{ $t('common.reorder.hint') }}</p>
 
     <EmptyState
       v-if="!playlist.loading && openUrl && playlist.total === 0"

@@ -3,12 +3,14 @@
  * The app's settings, behind one button beside the theme toggle.
  *
  * Drawn on the body and placed against the button, as `QueueMenu` is, so the
- * bar or rail it sits in never clips it.
+ * bar or rail it sits in never clips it. A menu of checkable items rather than
+ * a group of switches, so it takes the keys every other menu here does.
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 import IconSettings from '~icons/lucide/settings'
 
+import { useMenu } from '../composables/useMenu'
 import { usePreferences } from '../composables/usePreferences'
 
 const { variant } = defineProps<{ variant: 'rail' | 'bar' }>()
@@ -19,6 +21,7 @@ const open = ref(false)
 const trigger = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 const at = ref<{ left: number; bottom: number }>({ left: 0, bottom: 0 })
+const { onKeydown } = useMenu({ open, trigger, menu: panel })
 
 /** Matches `w-64`, and the gap the panel keeps from the window's edges. */
 const PANEL_WIDTH = 256
@@ -46,22 +49,16 @@ function onDocumentPointerDown(event: PointerEvent) {
   open.value = false
 }
 
-function onKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') open.value = false
-}
-
 function onResize() {
   open.value = false
 }
 
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
-  document.addEventListener('keydown', onKey)
   window.addEventListener('resize', onResize)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-  document.removeEventListener('keydown', onKey)
   window.removeEventListener('resize', onResize)
 })
 </script>
@@ -77,6 +74,7 @@ onBeforeUnmount(() => {
     "
     :aria-label="$t('common.settings.label')"
     :aria-expanded="open"
+    aria-haspopup="menu"
     @click.stop="toggle"
   >
     <IconSettings class="size-5 shrink-0" />
@@ -87,13 +85,14 @@ onBeforeUnmount(() => {
     <div
       v-if="open"
       ref="panel"
-      role="group"
+      role="menu"
       :aria-label="$t('common.settings.label')"
       class="fixed z-50 w-64 overflow-hidden rounded-control border border-surface-2 bg-surface/85 p-1 backdrop-blur-md shadow-lg"
       :style="{ left: `${at.left}px`, bottom: `${at.bottom}px` }"
+      @keydown="onKeydown"
     >
       <button
-        role="switch"
+        role="menuitemcheckbox"
         :aria-checked="preferences.showMedia"
         class="flex w-full items-center gap-3 rounded-control px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
         @click="preferences.setShowMedia(!preferences.showMedia)"

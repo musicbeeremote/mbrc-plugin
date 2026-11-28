@@ -298,6 +298,7 @@ const onGridScroll = useGridPaging({
 
 <template>
   <div class="flex h-full flex-col">
+    <h1 class="sr-only">{{ $t('common.nav.library') }}</h1>
     <!-- The four levels, which are also the four tabs the Android app has. -->
     <nav class="flex border-b border-surface-2" :aria-label="$t('common.nav.library')">
       <button
@@ -429,10 +430,13 @@ const onGridScroll = useGridPaging({
     </div>
 
     <div v-else v-show="library.total > 0" v-bind="containerProps" class="flex-1">
-      <div v-bind="wrapperProps">
+      <div v-bind="wrapperProps" role="list" :aria-label="tabLabel(tab)">
         <div
           v-for="row in list"
           :key="row.index"
+          role="listitem"
+          :aria-setsize="library.total"
+          :aria-posinset="row.index + 1"
           class="flex cursor-pointer items-center border-b border-surface-2 transition-colors hover:bg-surface-2/40 active:bg-surface-2/70"
           :style="{ height: `${rowHeight}px` }"
           @contextmenu.prevent="openRowMenu(row.index, $event)"

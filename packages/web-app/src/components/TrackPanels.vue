@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { onClickOutside, onKeyStroke, usePreferredReducedMotion } from '@vueuse/core'
+import { onClickOutside, usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import IconCheck from '~icons/lucide/check'
@@ -14,6 +14,7 @@ import IconStopAfter from '~icons/lucide/circle-stop'
 import IconTags from '~icons/lucide/tags'
 
 import { activeLyricLine } from '../composables/lyrics'
+import { useMenu } from '../composables/useMenu'
 import { useOutputStore } from '../stores/output'
 import { usePlayerStore } from '../stores/player'
 import { usePermissionsStore } from '../stores/permissions'
@@ -75,6 +76,13 @@ const showSleep = ref(false)
 const outputRoot = ref<HTMLElement | null>(null)
 const playbackRoot = ref<HTMLElement | null>(null)
 const lyricsBox = ref<HTMLElement | null>(null)
+
+const outputTrigger = ref<HTMLElement | null>(null)
+const outputMenu = ref<HTMLElement | null>(null)
+const playbackTrigger = ref<HTMLElement | null>(null)
+const playbackMenu = ref<HTMLElement | null>(null)
+const outputKeys = useMenu({ open: showOutput, trigger: outputTrigger, menu: outputMenu })
+const playbackKeys = useMenu({ open: showPlayback, trigger: playbackTrigger, menu: playbackMenu })
 
 /** Whether the track has any, which the button shows without being opened. */
 const hasLyrics = computed(() => player.lyrics.lines.length > 0)
@@ -146,13 +154,9 @@ const detailRows = computed(() => {
 /** The track a sheet is about, for its title. */
 const trackTitle = computed(() => player.track?.title ?? t('player.nothingPlaying'))
 
-// A popover that survives a tap elsewhere, or Escape, has to be dismissed twice.
+// A popover that survives a tap elsewhere has to be dismissed twice.
 onClickOutside(outputRoot, () => (showOutput.value = false))
 onClickOutside(playbackRoot, () => (showPlayback.value = false))
-onKeyStroke('Escape', () => {
-  showOutput.value = false
-  showPlayback.value = false
-})
 </script>
 
 <template>
@@ -191,6 +195,7 @@ onKeyStroke('Escape', () => {
 
       <div v-if="showPlaybackMenu" ref="playbackRoot" class="relative">
         <button
+          ref="playbackTrigger"
           :class="[
             CHIP,
             showPlayback || player.stopAfterCurrent || sleep.action !== null
@@ -207,7 +212,10 @@ onKeyStroke('Escape', () => {
 
         <div
           v-if="showPlayback"
+          ref="playbackMenu"
           role="menu"
+          :aria-label="$t('player.panel.playback')"
+          @keydown="playbackKeys.onKeydown"
           class="absolute right-0 bottom-full z-10 mb-1 w-60 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
         >
           <template v-if="permissions.can(Capability.Modes)">
@@ -263,6 +271,7 @@ onKeyStroke('Escape', () => {
 
       <div v-if="permissions.can(Capability.Output)" ref="outputRoot" class="relative">
         <button
+          ref="outputTrigger"
           :class="[
             CHIP,
             showOutput ? 'bg-accent-soft text-accent' : 'text-outline hover:text-ink',
@@ -277,7 +286,10 @@ onKeyStroke('Escape', () => {
 
         <div
           v-if="showOutput"
+          ref="outputMenu"
           role="menu"
+          :aria-label="$t('player.panel.output')"
+          @keydown="outputKeys.onKeydown"
           class="absolute right-0 bottom-full z-10 mb-1 w-60 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
         >
           <p v-if="output.outputs.devices.length === 0" class="px-3 py-2 text-2xs text-outline">

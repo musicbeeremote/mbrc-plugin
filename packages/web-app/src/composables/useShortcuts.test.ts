@@ -113,6 +113,22 @@ describe('the transport shortcuts', () => {
     unmount()
   })
 
+  // A menu moves focus on ArrowUp before the key reaches the document, so the
+  // key's target is no longer focused by then and only the handled flag says so.
+  it('leaves a key a control has already handled alone', () => {
+    const t = transport()
+    const unmount = bound(t)
+    const item = document.createElement('button')
+    document.body.append(item)
+    item.addEventListener('keydown', (event) => event.preventDefault())
+
+    item.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+
+    expect(t.setVolume).not.toHaveBeenCalled()
+    item.remove()
+    unmount()
+  })
+
   // Space scrolls and the arrows move a list, so a key this does not handle
   // has to reach the page untouched.
   it('only takes the keys it acts on', () => {
