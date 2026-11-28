@@ -53,7 +53,7 @@ pub fn build(ntype: NotificationType, snap: &NowPlaying) -> Vec<String> {
                 "artist_display": snap.track_info.artist,
                 "title": snap.track_info.title,
                 "album": snap.track_info.album,
-                "path": snap.track_info.path,
+                "src": snap.track_info.path,
             }),
         )],
         // Lyrics load asynchronously; re-querying does the synced fetch + parse.
@@ -166,7 +166,7 @@ mod tests {
         assert_eq!(v["data"]["artist"], json!(["A", "B"]));
         assert_eq!(v["data"]["artist_display"], "A feat. B");
         assert_eq!(v["data"]["title"], "T");
-        assert_eq!(v["data"]["path"], "p.mp3");
+        assert_eq!(v["data"]["src"], "p.mp3");
     }
 
     #[test]

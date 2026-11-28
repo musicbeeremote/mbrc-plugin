@@ -27,8 +27,8 @@ describe('the shuffle button', () => {
     const player = usePlayerStore()
     const seen: ShuffleMode[] = []
     call.mockImplementation(async (_op, data) => {
-      seen.push((data as { mode: ShuffleMode }).mode)
-      return { mode: (data as { mode: ShuffleMode }).mode }
+      seen.push((data as { shuffle: ShuffleMode }).shuffle)
+      return { shuffle: (data as { shuffle: ShuffleMode }).shuffle }
     })
 
     await player.cycleShuffle()
@@ -131,11 +131,11 @@ describe('the track panels', () => {
   // in MusicBee's own window and land on the opposite of what was asked for.
   it('asks for stop-after-current by value, not as a toggle', async () => {
     const player = usePlayerStore()
-    call.mockResolvedValue({ enabled: true })
+    call.mockResolvedValue({ stop_after_current: true, scrobbling: true })
 
     await player.setStopAfterCurrent(true)
 
-    expect(call).toHaveBeenCalledWith('player_set_stop_after_current', { enabled: true })
+    expect(call).toHaveBeenCalledWith('player_set_stop_after_current', { stop_after_current: true })
     expect(player.stopAfterCurrent).toBe(true)
   })
 
@@ -177,7 +177,7 @@ describe('love and ban', () => {
     call.mockResolvedValue({ lfm_status: 'normal' })
     await player.setLastfm('love')
 
-    expect(call).toHaveBeenCalledWith('now_playing_set_lfm', { status: 'normal' })
+    expect(call).toHaveBeenCalledWith('now_playing_set_lfm', { lfm_status: 'normal' })
     expect(player.lastfm).toBe('normal')
   })
 })
@@ -221,7 +221,7 @@ describe('scrobbling', () => {
     await player.setScrobbling(true)
     expect(player.scrobblingRefusal).toBe('no account')
 
-    call.mockResolvedValue({ enabled: true })
+    call.mockResolvedValue({ stop_after_current: true, scrobbling: true })
     await player.setScrobbling(true)
 
     expect(player.scrobbling).toBe(true)

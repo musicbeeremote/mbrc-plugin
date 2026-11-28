@@ -286,7 +286,7 @@ fn set_rating(data: &Value, p: &dyn Providers) -> OpResult {
 }
 
 fn set_lfm(data: &Value, p: &dyn Providers) -> OpResult {
-    let status = match req_str(data, "status")? {
+    let status = match req_str(data, "lfm_status")? {
         "normal" => LastfmStatus::Normal,
         "love" => LastfmStatus::Love,
         "ban" => LastfmStatus::Ban,
@@ -742,11 +742,11 @@ mod tests {
             lfm_rating: LastfmStatus::Love,
             ..Default::default()
         };
-        let out = run("now_playing_set_lfm", json!({ "status": "love" }), &m).unwrap();
+        let out = run("now_playing_set_lfm", json!({ "lfm_status": "love" }), &m).unwrap();
         assert_eq!(out["lfm_status"], "love");
         assert!(m.recorded().contains(&"set_lfm_rating(Love)".to_string()));
 
-        let bad = run("now_playing_set_lfm", json!({ "status": "meh" }), &m).unwrap_err();
+        let bad = run("now_playing_set_lfm", json!({ "lfm_status": "meh" }), &m).unwrap_err();
         assert_eq!(bad.code, ErrorCode::InvalidField);
     }
 
@@ -775,7 +775,7 @@ mod tests {
         let m = MockProviders::default();
         for op in OPS {
             assert!(
-                dispatch(op, &json!({ "position_ms": 0, "rating": 0, "status": "normal", "tag": "x", "value": "y" }), &m, None, None).is_some(),
+                dispatch(op, &json!({ "position_ms": 0, "rating": 0, "lfm_status": "normal", "tag": "x", "value": "y" }), &m, None, None).is_some(),
                 "advertised op {op} is not dispatched"
             );
         }

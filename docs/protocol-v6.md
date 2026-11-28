@@ -279,8 +279,8 @@ still point a name they control at it:
   come to hold. A rejected Host is 421.
 - a **CSP** admitting only this origin.
 
-**A network path must be on a server the library already uses.** A `src`, `path`, `paths`,
-`play` or `url` naming a server (`\\server\share\...`, in any spelling) that no track in the
+**A network path must be on a server the library already uses.** A `src`, `srcs`, `play`
+or `playlist_id` naming a server (`\\server\share\...`, in any spelling) that no track in the
 library, the queue, a media source or a playlist is on is `invalid_field`, on every transport
 and in every role, because opening such a path could send the user's Windows credentials to
 that server. A library on a NAS is unaffected.
@@ -309,7 +309,7 @@ covers, lyrics) and changes nothing. An op that served a file's audio would not 
 
 | Capability | Ops |
 |------------|-----|
-| `playback` | `player_play`, `player_pause`, `player_play_pause`, `player_stop`, `player_next`, `player_previous`, `now_playing_seek`, `now_playing_list_play`, `now_playing_list_search` |
+| `playback` | `player_play`, `player_pause`, `player_play_pause`, `player_stop`, `player_next`, `player_previous`, `now_playing_seek`, `now_playing_list_play`, `now_playing_list_play_match` |
 | `queue_add` | `now_playing_queue`, `library_queue`, `media_queue`, `podcast_episode_play` with mode `last` |
 | `queue_insert` | the same four with mode `next` |
 | `queue_replace` | the same four with mode `now` or `add_all`; `library_play_all`, `playlist_play` |
@@ -433,7 +433,7 @@ what this client may do under [Party Mode](#what-a-client-is-told):
 
 | Field | Notes |
 |-------|-------|
-| `server_id` | a UUID generated once per plugin installation. Stable across MusicBee restarts, plugin updates and address changes; it changes only if the plugin's storage folder is deleted. **Key anything you cache per server on this, not on the address**: one machine can move to a new IP, and two machines can take turns at one. Optional: absent when the plugin has no storage folder or cannot read or write the id file, in which case fall back to the address |
+| `server_id` | an opaque string, compared only for equality: a UUID generated once per plugin installation. Stable across MusicBee restarts, plugin updates and address changes; it changes only if the plugin's storage folder is deleted. **Key anything you cache per server on this, not on the address**: one machine can move to a new IP, and two machines can take turns at one. Optional: absent when the plugin has no storage folder or cannot read or write the id file, in which case fall back to the address |
 | `server_name` | what to show the user: the machine name, the same one discovery reports |
 | `capabilities` | `{"ops":[..],"events":[..],"features":[..]}`: what this server answers and sends. See [Compatibility rules](#compatibility-rules) |
 | `ping_interval_secs` | how often this server expects a [ping](#keepalive-normative), in seconds |
@@ -565,6 +565,11 @@ the library has its display artist as its one credit, role `artist`.
 On `track_get` and `now_playing_state` a credit also carries `"image_hash":..`, with its
 `image_source` and `image_credit`, when the server has a picture of that artist (see
 [Artist pictures](#artist-pictures)). It is never there on a list page.
+
+**`src` is an opaque handle.** Compare it for equality and send it back; never parse a
+drive, folder or file name out of it. It is the file's path or a stream's URL today, but a
+server may hand out a token instead, and it changes when a file moves, which reads as a
+delete and an add. A playlist's `playlist_id` follows the same rule.
 
 A list may add index fields beside these - `order` and `position` on a playlist, plus
 `play_position` on the queue - but never changes the track's own shape.
@@ -752,10 +757,10 @@ timer ends with MusicBee and is not kept across a restart.
 | `player_status` | `{}` | `{"play_state":"playing","volume":75,"muted":false,"shuffle":"off","repeat":"none","scrobbling":true,"stop_after_current":false}` |
 | `player_set_volume` | `{"volume":0-100}` | `{"volume":<new>}` |
 | `player_set_mute` | `{"muted":bool}` | `{"muted":<new>}` |
-| `player_set_shuffle` | `{"mode":"off"\|"shuffle"\|"autodj"}` | `{"mode":<new>}` |
-| `player_set_repeat` | `{"mode":"none"\|"all"\|"one"}` | `{"mode":<new>}` |
-| `player_set_scrobbling` | `{"enabled":bool}` | `{"enabled":<new>}` (`precondition_failed` if enabling without a last.fm account) |
-| `player_set_stop_after_current` | `{"enabled":bool}` | `{"enabled":<new>}` |
+| `player_set_shuffle` | `{"shuffle":"off"\|"shuffle"\|"autodj"}` | `{"shuffle":<new>}` |
+| `player_set_repeat` | `{"repeat":"none"\|"all"\|"one"}` | `{"repeat":<new>}` |
+| `player_set_scrobbling` | `{"scrobbling":bool}` | `{"scrobbling":<new>}` (`precondition_failed` if enabling without a last.fm account) |
+| `player_set_stop_after_current` | `{"stop_after_current":bool}` | `{"stop_after_current":<new>}` |
 | `player_output` | `{}` | `{"active":"Speakers","devices":["Speakers","Headphones"]}` |
 | `player_set_output` | `{"device":"<name>"}` | `{"active":<new>,"devices":[...]}` |
 
@@ -778,7 +783,7 @@ timer ends with MusicBee and is not kept across a restart.
 > track it was armed for.
 
 > **Stop-after-current takes a value, never a toggle.** V4 spells it as one; V6 does not,
-> because `enabled` would have to be `bool | "toggle"` and a toggle sent against a stale
+> because `stop_after_current` would have to be `bool | "toggle"` and a toggle sent against a stale
 > reading lands on the opposite of what was asked for. The current value is a field on
 > `player_status` and `stop_after_current_changed` announces every change, so a client that
 > wants to flip it always knows what it is flipping from. MusicBee offers no setter of its
@@ -802,9 +807,9 @@ timer ends with MusicBee and is not kept across a restart.
 | `now_playing_lyrics` | `{}` | `{"type":"synced"\|"plain"\|"none","lines":[{"text":..,"at_ms?":..}]}` |
 | `now_playing_seek` | `{"position_ms":N}` | `{"position_ms":..,"duration_ms":..}` (read back after the seek) |
 | `now_playing_set_rating` | `{"rating":0-5\|null}` | `{"rating":<new>}` |
-| `now_playing_set_lfm` | `{"status":"normal"\|"love"\|"ban"}` | `{"lfm_status":<new>}` |
-| `now_playing_tags` | `{keys?}` | `{"path":..,"tags":{"<key>":<value>}}`, or `{"path":null,"tags":{}}` when nothing plays - see [Tags](#tags) |
-| `now_playing_set_tag` | `{"path":..,"key":..,"value":<value>}` | `{"path":..,"key":..,"value":<read back>}` - see [Tags](#tags) |
+| `now_playing_set_lfm` | `{"lfm_status":"normal"\|"love"\|"ban"}` | `{"lfm_status":<new>}` |
+| `now_playing_tags` | `{keys?}` | `{"src":..,"tags":{"<key>":<value>}}`, or `{"src":null,"tags":{}}` when nothing plays - see [Tags](#tags) |
+| `now_playing_set_tag` | `{"src":..,"key":..,"value":<value>}` | `{"src":..,"key":..,"value":<read back>}` - see [Tags](#tags) |
 
 `now_playing_details` carries what the canonical track does not, for a details pane:
 
@@ -843,7 +848,7 @@ field in MusicBee: names change, collide with built-in names and are localized.
 | `tag_fields` | `{}` | `{"fields":[{"key":..,"name":..,"multi_value":bool}]}`, every key below, in this order |
 | `tag_values` | `{"key":..}` | `{"key":..,"values":[{"value":..,"count":N}]}`, sorted by `value` |
 | `now_playing_tags` | `{keys?}` | the playing track's values, every key when `keys` is absent |
-| `now_playing_set_tag` | `{"path":..,"key":..,"value":<value>}` | the value read back after the commit |
+| `now_playing_set_tag` | `{"src":..,"key":..,"value":<value>}` | the value read back after the commit |
 
 Keys: `title`, `artist`, `artist_display`, `album`, `album_artist`, `year`, `original_year`,
 `genre`, `composer`, `grouping`, `publisher`, `comment`, `mood`, `occasion`, `bpm`, `custom1` ..
@@ -882,7 +887,7 @@ not the string it displays.
 - **`now_playing_set_tag`** writes the playing track. `value` is an array for a multi-value
   field and a string for a single-value one; a custom field takes either, since a file may be
   the first to give it a second value. The wrong shape is `invalid_field`. `""` or `[]` clears
-  the field. `path` is required: when it is no longer the playing track, the reply is
+  the field. `src` is required: when it is no longer the playing track, the reply is
   `stale_track` and nothing is written, so a slow tap never tags the next song. A commit
   MusicBee refuses (a read-only file, a stream) is `precondition_failed` with its reason, and so is a
   write that left the field as it was although another value was sent: MusicBee answers such a
@@ -921,10 +926,10 @@ way in either.
 | `now_playing_list` | `{offset?, limit?, up_next?, totals?}` | `{total, offset, version, items}` - canonical tracks + `order` + `position` + `play_position` |
 | `now_playing_list_play` | `{"order":N, "version":V}` | `{}` |
 | `now_playing_list_remove` | `{"orders":[N,..], "version":V}` | `{}` - removes every listed slot |
-| `now_playing_list_move` | `{"from":N,"to":M, "version":V}` | `{}` - `from`/`to` are `order` values |
+| `now_playing_list_move` | `{"orders":[N,..],"to":M, "version":V}` | `{}` - moves every listed slot, see below |
 | `now_playing_list_clear` | `{"version":V}` | `{}` - empties the queue |
-| `now_playing_list_search` | `{"query":"<text>"}` | `{}` - plays the first queued track, of any kind, whose artist or title contains `query` |
-| `now_playing_queue` | `{"paths":[..],"mode":"next"\|"last"\|"now"\|"add_all","play?":"<path>"}` | `{}` |
+| `now_playing_list_play_match` | `{"query":"<text>"}` | `{}` - plays the first queued track, of any kind, whose artist or title contains `query` |
+| `now_playing_queue` | `{"srcs":[..],"mode":"next"\|"last"\|"now"\|"add_all","play?":"<src>"}` | `{}` |
 
 `totals: true` adds **`total_duration_ms`**, how long what `total` counts runs: the whole
 queue in the default view, everything still to play under `up_next`. Opt-in because it is the
@@ -948,6 +953,12 @@ batch is checked whole before anything is removed: an empty list, a negative or 
 refuses a removal part way through, the reply is `precondition_failed`, some slots may already be
 gone, and the `version` has moved, so re-read the list.
 
+**Moving tracks.** `now_playing_list_move` takes the shape `playlist_move_tracks` does: it
+lifts the `orders` out, keeping their own order, and puts them back so the first lands at
+`to` in the result, so moving `[0]` to `3` in `a b c d e` gives `b c d a e`. `to` runs from
+0 to the queue's length minus the number moved. The same checks as a removal apply, and so
+does the partial failure: MusicBee moves one slot per call.
+
 > `mode` is `snake_case` like every other V6 enum, so the last one is **`add_all`** - V4 spells
 > it `add-all` on its own wire, and V6 rejects that spelling. An unrecognized mode is
 > `invalid_field`, never silently treated as `next`.
@@ -967,11 +978,11 @@ podcasts are never listed, counted or queued here, and an edit to one of them do
 | `library_genres` | `{offset?, limit?, query?, sort?}` | page of `{"genre":..,"count":..}`; a file tagged with several genres (`Rock; Jazz`) counts under each, and a `genre` filter on the other ops finds it through any of them |
 | `library_artists` | `{offset?, limit?, query?, sort?, genre?, album_artists?}` | page of `{"artist":..,"count":..}` (+ `image_hash`, `image_source`, `image_credit` when the server has the [artist's picture](#artist-pictures)); each artist and guest a track credits is a row, the track counted under each |
 | `library_artist_images` | `{"artists":["<name>",..]}` (at most 500) | `{"artists":[{"artist":..,"image_hash"?:..,"image_source"?:..,"image_credit"?:{..}}],"enabled":bool}` - see [Artist pictures](#artist-pictures) |
-| `library_albums` | `{offset?, limit?, query?, sort?, order?, artist?}` | page of `{"album":..,"artist":..,"count":..}` (+ `cover_hash` when cached, never for the no-album group, + `year` and `original_year`, each the earliest its tracks carry, when known) |
-| `library_tracks` | `{offset?, limit?, query?, sort?, order?, genre?, artist?, album?}` | page of [canonical tracks](#canonical-track) |
+| `library_albums` | `{offset?, limit?, query?, sort?, direction?, artist?}` | page of `{"album":..,"artist":..,"count":..}` (+ `cover_hash` when cached, never for the no-album group, + `year` and `original_year`, each the earliest its tracks carry, when known) |
+| `library_tracks` | `{offset?, limit?, query?, sort?, direction?, genre?, artist?, album?}` | page of [canonical tracks](#canonical-track) |
 | `library_radio` | `{offset?, limit?}` | page of `{"name":..,"url":..}` |
-| `library_play_all` | `{shuffle?}` | `{}` |
-| `library_queue` | `{mode, play?, shuffle?, genre?, artist?, album?, query?}` | `{"count":N}` |
+| `library_play_all` | `{shuffled?}` | `{}` |
+| `library_queue` | `{mode, play?, shuffled?, genre?, artist?, album?, query?}` | `{"count":N}` |
 | `library_changes` | `{since?, after?, limit?}` | `{epoch, generation, resync, total, items, next}` - see [Library sync](#library-sync) |
 
 **Scope.** `genre`, `artist` and `album` narrow a listing to what they name, and
@@ -998,7 +1009,7 @@ record's contents, so a list and what it queues cannot disagree.
 **Order.** `sort` on the name lists (`library_genres`, `library_artists`) takes only
 `name`. On `library_albums` it takes `name`, `artist`, `year` or `original_year`. On
 `library_tracks` it takes `title`, `artist`, `album`, `album_artist`, `track`, `year`,
-`original_year`, `rating` or `date_added`. `order` is `asc` (default) or `desc`. An
+`original_year`, `rating` or `date_added`. `direction` is `asc` (default) or `desc`. An
 unknown value is `invalid_field` rather than a silent fallback.
 
 `original_year` orders by when a record first came out: the original year, falling back to
@@ -1014,7 +1025,7 @@ containing it - and by the named order once one is asked for.
 
 **`library_queue`** queues what a scope selects without the client naming the tracks:
 the server resolves the scope and answers how many it queued. `mode` is `now`, `next`
-or `last`, and is required; `play` names one `src` to start from; `shuffle` shuffles
+or `last`, and is required; `play` names one `src` to start from; `shuffled` shuffles
 the selection rather than turning the player's shuffle mode on.
 
 **Banned tracks.** A track banned in MusicBee (love/ban set to ban) is still listed and
@@ -1125,15 +1136,15 @@ already at that pair can skip the read.
 
 | Op | Request `data` | Response |
 |----|----------------|----------|
-| `playlist_list` | `{offset?, limit?}` | page of `{"url":..,"name":..,"editable":bool}` |
-| `playlist_play` | `{"url":"<path>"}` | `{}` |
-| `playlist_tracks` | `{"url":"<path>", offset?, limit?, query?, query_field?, totals?}` | `{name, version, editable, total, offset, items}` |
-| `playlist_create` | `{"name":"..", folder?, <tracks>?}` | `{url, name, version}` |
-| `playlist_delete` | `{"url":"<path>"}` | `{}` |
-| `playlist_add_tracks` | `{"url":"<path>", <tracks>, version?}` | `{version, added}` - appends |
-| `playlist_remove_tracks` | `{"url":"<path>", "orders":[N,..], version}` | `{version, removed}` |
-| `playlist_move_tracks` | `{"url":"<path>", "from_orders":[N,..], "to_order":M, version}` | `{version}` |
-| `playlist_set_tracks` | `{"url":"<path>", <tracks>, version?}` | `{version}` - replaces the contents |
+| `playlist_list` | `{offset?, limit?}` | page of `{"playlist_id":..,"name":..,"editable":bool}` |
+| `playlist_play` | `{"playlist_id":..}` | `{}` |
+| `playlist_tracks` | `{"playlist_id":.., offset?, limit?, query?, query_field?, totals?}` | `{name, version, editable, total, offset, items}` |
+| `playlist_create` | `{"name":"..", folder?, <tracks>?}` | `{playlist_id, name, version}` |
+| `playlist_delete` | `{"playlist_id":..}` | `{}` |
+| `playlist_add_tracks` | `{"playlist_id":.., <tracks>, version?}` | `{version, added}` - appends |
+| `playlist_remove_tracks` | `{"playlist_id":.., "orders":[N,..], version}` | `{version, removed}` |
+| `playlist_move_tracks` | `{"playlist_id":.., "orders":[N,..], "to":M, version}` | `{version}` |
+| `playlist_set_tracks` | `{"playlist_id":.., <tracks>, version?}` | `{version}` - replaces the contents |
 
 `playlist_tracks` answers one playlist as a page of [canonical tracks](#canonical-track),
 each carrying two indices:
@@ -1162,8 +1173,8 @@ empty, so a client parses one shape and the row keeps its place in the playlist.
 
 **An unreadable playlist is an empty one.** MusicBee derives a name from the filename
 and reports no files, so a read of a path that does not exist answers an empty page
-with `editable: false`. Only a missing `url` is an error on a read; an edit or a
-`playlist_delete` of such a url is `not_found`, and nothing is written.
+with `editable: false`. Only a missing `playlist_id` is an error on a read; an edit or a
+`playlist_delete` of such a playlist is `not_found`, and nothing is written.
 
 #### Editing a playlist
 
@@ -1174,7 +1185,7 @@ is false rather than offering one that will be refused.
 
 **`<tracks>`** names the tracks to add, set or create with, in exactly one of three ways:
 
-- `"paths":[..]` - the `src` of each track, in order.
+- `"srcs":[..]` - the `src` of each track, in order.
 - a library scope - `genre`, `artist`, `album` and `query`, exactly as
   [`library_queue`](#library) takes them. The server resolves it, so adding an artist
   never pulls its paths to the client and back. A blank `query` is no scope. Unlike
@@ -1196,14 +1207,14 @@ one the next `playlist_tracks` serves, so a client can edit again without re-rea
 **Positions are `order` values.** `playlist_remove_tracks` takes the `order`s of every
 slot to remove, in any order, so a multi-select is one request; a repeated `order`, or
 one past the end, is `invalid_field` and removes nothing. `playlist_move_tracks` lifts
-the `from_orders` out, keeping their own order, and puts them back so the first lands at
-`to_order` in the result: moving `[0]` to `3` in `a b c d e` gives `b c d a e`.
-`to_order` runs from 0 to the playlist's length minus the number moved. Removing and
+the `orders` out, keeping their own order, and puts them back so the first lands at
+`to` in the result: moving `[0]` to `3` in `a b c d e` gives `b c d a e`.
+`to` runs from 0 to the playlist's length minus the number moved. Removing and
 moving write the whole list in one host call, so a batch costs the same as a single edit.
 
 **`playlist_create`** takes a `name` (not blank, and none of `< > : " / \ | ? *`, since it
 becomes a file name) and an optional `folder` under the playlists root, and answers the
-new playlist's `url`. `folder` is a relative path, `\` or `/` between its parts: a leading
+new playlist's `playlist_id`. `folder` is a relative path, `\` or `/` between its parts: a leading
 separator, a drive, a `.` or `..` part, or a part holding those characters is
 `invalid_field`.
 
@@ -1286,9 +1297,9 @@ any of them is an ordinary library file, so items are the canonical
 | Op | Request `data` | Response |
 |----|----------------|----------|
 | `media_sources` | `{}` | `{"items":[{"source":"audiobooks","count":42}, ..]}` |
-| `media_albums` | `{source, offset?, limit?, artist?, query?, sort?, order?}` | page of album |
-| `media_tracks` | `{source, album?, artist?, offset?, limit?, query?, sort?, order?}` | page of `track` |
-| `media_queue` | `{source, album?, artist?, query?, mode, play?, shuffle?}` | `{"count":N}` |
+| `media_albums` | `{source, offset?, limit?, artist?, query?, sort?, direction?}` | page of album |
+| `media_tracks` | `{source, album?, artist?, offset?, limit?, query?, sort?, direction?}` | page of `track` |
+| `media_queue` | `{source, album?, artist?, query?, mode, play?, shuffled?}` | `{"count":N}` |
 
 ```json
 { "id": 7, "kind": "request", "op": "media_albums", "data": { "source": "audiobooks", "offset": 0, "limit": 100 } }
@@ -1312,7 +1323,7 @@ first. Without a `sort` it reads in order: album artist, album, then disc and tr
 book's chapters come in sequence.
 
 **`media_queue`** queues what `media_tracks` would list for the same filters, in reading
-order, with `mode` (required), `play` and `shuffle` as [`library_queue`](#library)
+order, with `mode` (required), `play` and `shuffled` as [`library_queue`](#library)
 takes them. A banned track never reaches it: MusicBee's listing of a category leaves banned
 files out.
 
@@ -1348,10 +1359,10 @@ of three kinds, and the table says which:
 | `repeat_changed` | value | `{"repeat":".."}` | the repeat mode changes |
 | `scrobbling_changed` | value | `{"scrobbling":bool}` | scrobbling is turned on or off |
 | `stop_after_current_changed` | value | `{"stop_after_current":bool}` | stop-after-current is turned on or off, including from MusicBee's own window and when it clears itself after firing |
-| `now_playing_changed` | summary | `{"artist":[..],"artist_display":..,"title":..,"album":..,"path":..}`, `artist` shaped as on the track | the track changes |
+| `now_playing_changed` | summary | `{"artist":[..],"artist_display":..,"title":..,"album":..,"src":..}`, `artist` shaped as on the track | the track changes |
 | `now_playing_lyrics_changed` | marker | `{}` | lyrics finished loading for the current track -> re-query `now_playing_lyrics` |
 | `now_playing_cover_changed` | marker | `{}` | artwork finished loading for the current track, which for a stream comes after `now_playing_changed` -> re-query `now_playing_state` for `cover_hash` |
-| `now_playing_tags_changed` | marker | `{"path":..}` | the playing track's tags were edited, from a client or in MusicBee -> re-query `now_playing_tags`. Sent about two seconds after the edit, once MusicBee has applied it: it reports an edit to the playing file before applying it |
+| `now_playing_tags_changed` | marker | `{"src":..}` | the playing track's tags were edited, from a client or in MusicBee -> re-query `now_playing_tags`. Sent about two seconds after the edit, once MusicBee has applied it: it reports an edit to the playing file before applying it |
 | `now_playing_list_changed` | marker | `{}` | the queue changed -> re-query `now_playing_list`. Sent once per burst, about 150ms after the first change, so a multi-step edit such as play-now is one event; the list `version` still moves with every step |
 | `cover_cache_changed` | marker | `{"building":bool}` | album-cover cache changed (`building` = a build is in progress vs finished) -> re-resolve `cover_hash` |
 | `library_changed` | marker | `{"epoch":..,"generation":N}`, or `{}` before the index is built | the library changed (add/scan/switch) -> re-browse, or read [`library_changes`](#library-sync) if the pair differs from the stored cursor |

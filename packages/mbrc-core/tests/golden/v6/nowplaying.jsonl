@@ -3,4 +3,4 @@
 {"name":"now_playing_position","request":"{\"id\":3,\"kind\":\"request\",\"op\":\"now_playing_position\",\"data\":{}}","response":"{\"id\":3,\"kind\":\"response\",\"data\":{\"position_ms\":1000,\"duration_ms\":240000}}"}
 {"name":"now_playing_lyrics","request":"{\"id\":4,\"kind\":\"request\",\"op\":\"now_playing_lyrics\",\"data\":{}}","response":"{\"id\":4,\"kind\":\"response\",\"data\":{\"type\":\"plain\",\"lines\":[{\"text\":\"la la\"}]}}"}
 {"name":"now_playing_seek","request":"{\"id\":5,\"kind\":\"request\",\"op\":\"now_playing_seek\",\"data\":{\"position_ms\":30000}}","response":"{\"id\":5,\"kind\":\"response\",\"data\":{\"position_ms\":1000,\"duration_ms\":240000}}"}
-{"name":"now_playing_set_lfm","request":"{\"id\":6,\"kind\":\"request\",\"op\":\"now_playing_set_lfm\",\"data\":{\"status\":\"love\"}}","response":"{\"id\":6,\"kind\":\"response\",\"data\":{\"lfm_status\":\"love\"}}"}
+{"name":"now_playing_set_lfm","request":"{\"id\":6,\"kind\":\"request\",\"op\":\"now_playing_set_lfm\",\"data\":{\"lfm_status\":\"love\"}}","response":"{\"id\":6,\"kind\":\"response\",\"data\":{\"lfm_status\":\"love\"}}"}

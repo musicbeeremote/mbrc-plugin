@@ -76,7 +76,7 @@ fn list(data: &Value, p: &dyn Providers) -> OpResult {
     let items = page
         .data
         .into_iter()
-        .map(|pl| json!({ "url": pl.url, "name": pl.name, "editable": editable(&pl.kind) }))
+        .map(|pl| json!({ "playlist_id": pl.url, "name": pl.name, "editable": editable(&pl.kind) }))
         .collect();
     Ok(page_json(total, offset, items))
 }
@@ -108,7 +108,7 @@ fn tracks(
     cache: Option<&MetadataCache>,
     store: Option<&CoverStore>,
 ) -> OpResult {
-    let url = req_str(data, "url")?;
+    let url = req_str(data, "playlist_id")?;
     let (offset, limit) = page_args(data)?;
     let needle = opt_str(data, "query")?.map(str::to_lowercase);
     let field = match opt_str(data, "query_field")? {
@@ -259,7 +259,8 @@ fn untagged_track(path: &str) -> CachedTags {
 }
 
 fn play(data: &Value, p: &dyn Providers) -> OpResult {
-    p.play_playlist(req_str(data, "url")?).map_err(host_error)?;
+    p.play_playlist(req_str(data, "playlist_id")?)
+        .map_err(host_error)?;
     Ok(json!({}))
 }
 
@@ -302,8 +303,8 @@ fn known_files(p: &dyn Providers, url: &str) -> Result<PlaylistFiles, V6Error> {
     if !known(&files.kind) {
         return Err(V6Error::field(
             ErrorCode::NotFound,
-            "url",
-            "no playlist at this url",
+            "playlist_id",
+            "no playlist with this playlist_id",
         ));
     }
     Ok(files)
@@ -319,7 +320,7 @@ fn written_version(p: &dyn Providers, url: &str) -> Result<String, V6Error> {
 
 /// The tracks a request names, or `None` when it names none.
 ///
-/// One of three ways: `paths`; a library scope (`genre`, `artist`, `album`,
+/// One of three ways: `srcs`; a library scope (`genre`, `artist`, `album`,
 /// `query`) resolved as `library_queue` resolves it, banned tracks kept, so a
 /// client never pulls an artist's paths only to send them back; or
 /// `now_playing: true`, the whole queue. Naming two is refused rather than
@@ -329,7 +330,7 @@ fn named_tracks(
     p: &dyn Providers,
     cache: Option<&MetadataCache>,
 ) -> Result<Option<Vec<String>>, V6Error> {
-    let by_paths = data.get("paths").is_some();
+    let by_paths = data.get("srcs").is_some();
     let by_scope = ["genre", "artist", "album"]
         .iter()
         .any(|f| data.get(f).is_some())
@@ -337,12 +338,12 @@ fn named_tracks(
     let by_queue = opt_bool(data, "now_playing")?.unwrap_or(false);
     match (by_paths, by_scope, by_queue) {
         (false, false, false) => Ok(None),
-        (true, false, false) => req_str_array(data, "paths").map(Some),
+        (true, false, false) => req_str_array(data, "srcs").map(Some),
         (false, true, false) => super::library::scope_paths(data, p, cache).map(Some),
         (false, false, true) => p.now_playing_list_paths().map(Some).map_err(host_error),
         _ => Err(V6Error::new(
             ErrorCode::InvalidField,
-            "name the tracks one way: paths, a library scope, or now_playing",
+            "name the tracks one way: srcs, a library scope, or now_playing",
         )),
     }
 }
@@ -355,8 +356,8 @@ fn required_tracks(
     named_tracks(data, p, cache)?.ok_or_else(|| {
         V6Error::field(
             ErrorCode::MissingField,
-            "paths",
-            "name the tracks: paths, a library scope, or now_playing",
+            "srcs",
+            "name the tracks: srcs, a library scope, or now_playing",
         )
     })
 }
@@ -384,7 +385,7 @@ fn create(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpR
     let paths = named_tracks(data, p, cache)?.unwrap_or_default();
     let url = p.create_playlist(folder, name, paths).map_err(host_error)?;
     let files = p.playlist_files(&url).map_err(host_error)?;
-    Ok(json!({ "url": url, "name": files.name, "version": version_of(&files.paths) }))
+    Ok(json!({ "playlist_id": url, "name": files.name, "version": version_of(&files.paths) }))
 }
 
 const SEPARATORS: [char; 2] = ['/', '\\'];
@@ -411,14 +412,14 @@ fn is_folder_under_root(folder: &str) -> bool {
 /// Deletes any playlist the host knows, auto playlists included: removing a
 /// rule is a thing a user can mean, where rewriting its tracks is not.
 fn delete(data: &Value, p: &dyn Providers) -> OpResult {
-    let url = req_str(data, "url")?;
+    let url = req_str(data, "playlist_id")?;
     known_files(p, url)?;
     p.delete_playlist(url).map_err(host_error)?;
     Ok(json!({}))
 }
 
 fn add_tracks(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
-    let url = req_str(data, "url")?;
+    let url = req_str(data, "playlist_id")?;
     editable_files(data, p, url)?;
     let paths = required_tracks(data, p, cache)?;
     let added = paths.len();
@@ -441,7 +442,7 @@ fn check_in_range(highest: i32, len: usize, field: &str) -> Result<(), V6Error> 
 }
 
 fn remove_tracks(data: &Value, p: &dyn Providers) -> OpResult {
-    let url = req_str(data, "url")?;
+    let url = req_str(data, "playlist_id")?;
     let orders = orders_highest_first(data, "orders")?;
     let files = indexed_files(data, p, url)?;
     check_in_range(orders[0], files.paths.len(), "orders")?;
@@ -458,22 +459,19 @@ fn remove_tracks(data: &Value, p: &dyn Providers) -> OpResult {
 }
 
 fn move_tracks(data: &Value, p: &dyn Providers) -> OpResult {
-    let url = req_str(data, "url")?;
-    let mut from = orders_highest_first(data, "from_orders")?;
+    let url = req_str(data, "playlist_id")?;
+    let mut from = orders_highest_first(data, "orders")?;
     from.reverse();
-    let to = req_i64(data, "to_order")?;
+    let to = req_i64(data, "to")?;
     let files = indexed_files(data, p, url)?;
     let len = files.paths.len();
-    check_in_range(from[from.len() - 1], len, "from_orders")?;
+    check_in_range(from[from.len() - 1], len, "orders")?;
     let room = len - from.len();
     if !(0..=room as i64).contains(&to) {
         return Err(V6Error::field(
             ErrorCode::InvalidField,
-            "to_order",
-            format!(
-                "to_order must be 0..={room} when moving {} tracks",
-                from.len()
-            ),
+            "to",
+            format!("to must be 0..={room} when moving {} tracks", from.len()),
         ));
     }
     p.set_playlist_files(url, moved_to(files.paths, &from, to as usize))
@@ -498,7 +496,7 @@ fn moved_to(paths: Vec<String>, from: &[i32], to: usize) -> Vec<String> {
 }
 
 fn set_tracks(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
-    let url = req_str(data, "url")?;
+    let url = req_str(data, "playlist_id")?;
     editable_files(data, p, url)?;
     let paths = required_tracks(data, p, cache)?;
     p.set_playlist_files(url, paths).map_err(host_error)?;
@@ -529,7 +527,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(out["total"], 1);
-        assert_eq!(out["items"][0]["url"], "playlist://x");
+        assert_eq!(out["items"][0]["playlist_id"], "playlist://x");
         assert_eq!(out["items"][0]["name"], "X");
     }
 
@@ -538,7 +536,7 @@ mod tests {
         let m = MockProviders::default();
         let out = dispatch(
             "playlist_play",
-            &json!({ "url": "playlist://x" }),
+            &json!({ "playlist_id": "playlist://x" }),
             &m,
             None,
             None,
@@ -553,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn play_missing_url_is_missing_field() {
+    fn play_missing_playlist_id_is_missing_field() {
         let m = MockProviders::default();
         let err = dispatch("playlist_play", &json!({}), &m, None, None)
             .unwrap()
@@ -589,7 +587,7 @@ mod tests {
     #[test]
     fn tracks_carry_their_playlist_order_and_the_name() {
         let m = files(&["/a.mp3", "/b.mp3", "/c.mp3"]);
-        let out = tracks_of(&m, json!({ "url": "playlist://x" }), None);
+        let out = tracks_of(&m, json!({ "playlist_id": "playlist://x" }), None);
         assert_eq!(out["total"], 3);
         assert_eq!(out["name"], "My Playlist");
         assert_eq!(out["items"][0]["order"], 0);
@@ -601,7 +599,11 @@ mod tests {
     #[test]
     fn order_is_absolute_across_pages() {
         let m = files(&["/a.mp3", "/b.mp3", "/c.mp3", "/d.mp3"]);
-        let out = tracks_of(&m, json!({ "url": "p", "offset": 2, "limit": 2 }), None);
+        let out = tracks_of(
+            &m,
+            json!({ "playlist_id": "p", "offset": 2, "limit": 2 }),
+            None,
+        );
         assert_eq!(out["total"], 4, "total is the playlist, not the page");
         assert_eq!(out["offset"], 2);
         assert_eq!(out["items"].as_array().unwrap().len(), 2);
@@ -612,7 +614,7 @@ mod tests {
     #[test]
     fn an_offset_past_the_end_is_an_empty_page_not_an_error() {
         let m = files(&["/a.mp3"]);
-        let out = tracks_of(&m, json!({ "url": "p", "offset": 99 }), None);
+        let out = tracks_of(&m, json!({ "playlist_id": "p", "offset": 99 }), None);
         assert_eq!(out["total"], 1);
         assert!(out["items"].as_array().unwrap().is_empty());
     }
@@ -620,7 +622,7 @@ mod tests {
     #[test]
     fn an_empty_playlist_pages_to_nothing() {
         let m = files(&[]);
-        let out = tracks_of(&m, json!({ "url": "p" }), None);
+        let out = tracks_of(&m, json!({ "playlist_id": "p" }), None);
         assert_eq!(out["total"], 0);
         assert!(out["items"].as_array().unwrap().is_empty());
         assert_eq!(out["name"], "My Playlist");
@@ -633,7 +635,9 @@ mod tests {
         let same = files(&["/a.mp3", "/b.mp3"]);
         let moved = files(&["/b.mp3", "/a.mp3"]);
         let longer = files(&["/a.mp3", "/b.mp3", "/c.mp3"]);
-        let v = |m: &MockProviders| tracks_of(m, json!({ "url": "p" }), None)["version"].clone();
+        let v = |m: &MockProviders| {
+            tracks_of(m, json!({ "playlist_id": "p" }), None)["version"].clone()
+        };
         assert_ne!(v(&same), v(&moved), "a move must change the version");
         assert_ne!(v(&same), v(&longer));
         assert_eq!(
@@ -648,8 +652,12 @@ mod tests {
     #[test]
     fn the_version_does_not_depend_on_the_window() {
         let m = files(&["/a.mp3", "/b.mp3", "/c.mp3"]);
-        let first = tracks_of(&m, json!({ "url": "p", "limit": 1 }), None);
-        let second = tracks_of(&m, json!({ "url": "p", "offset": 2, "limit": 1 }), None);
+        let first = tracks_of(&m, json!({ "playlist_id": "p", "limit": 1 }), None);
+        let second = tracks_of(
+            &m,
+            json!({ "playlist_id": "p", "offset": 2, "limit": 1 }),
+            None,
+        );
         assert_eq!(first["version"], second["version"]);
     }
 
@@ -665,7 +673,7 @@ mod tests {
         }]);
 
         let m = files(&["/a.mp3"]);
-        let out = tracks_of(&m, json!({ "url": "p" }), Some(&cache));
+        let out = tracks_of(&m, json!({ "playlist_id": "p" }), Some(&cache));
 
         assert_eq!(out["items"][0]["title"], "Cached Title");
         assert_eq!(
@@ -693,7 +701,7 @@ mod tests {
             ..Default::default()
         }];
 
-        let out = tracks_of(&m, json!({ "url": "p" }), Some(&cache));
+        let out = tracks_of(&m, json!({ "playlist_id": "p" }), Some(&cache));
         assert_eq!(out["items"][0]["title"], "From The Host");
         assert_eq!(out["items"][0]["duration_ms"], 225_000);
         assert_eq!(
@@ -720,7 +728,7 @@ mod tests {
             ..Default::default()
         }];
 
-        tracks_of(&m, json!({ "url": "p" }), Some(&cache));
+        tracks_of(&m, json!({ "playlist_id": "p" }), Some(&cache));
         assert!(
             m.recorded()
                 .contains(&"tracks_detailed_for_paths(1)".to_string()),
@@ -734,7 +742,7 @@ mod tests {
     #[test]
     fn a_track_with_no_tags_keeps_its_place() {
         let m = files(&["/a.mp3", "/gone.mp3", "/c.mp3"]);
-        let out = tracks_of(&m, json!({ "url": "p" }), None);
+        let out = tracks_of(&m, json!({ "playlist_id": "p" }), None);
         assert_eq!(out["items"].as_array().unwrap().len(), 3);
         assert_eq!(out["items"][2]["order"], 2);
         let row = &out["items"][1];
@@ -770,7 +778,11 @@ mod tests {
         ]);
         let m = files(&["/a.mp3", "/b.mp3", "/c.mp3"]);
 
-        let out = tracks_of(&m, json!({ "url": "p", "query": "queen" }), Some(&cache));
+        let out = tracks_of(
+            &m,
+            json!({ "playlist_id": "p", "query": "queen" }),
+            Some(&cache),
+        );
         assert_eq!(out["total"], 2, "the total is what the query selected");
         assert_eq!(
             out["items"][0]["order"], 0,
@@ -809,7 +821,11 @@ mod tests {
             },
         ]);
         let m = files(&["/a.mp3", "/b.mp3", "/c.mp3"]);
-        let out = tracks_of(&m, json!({ "url": "p", "query": "Caravan" }), Some(&cache));
+        let out = tracks_of(
+            &m,
+            json!({ "playlist_id": "p", "query": "Caravan" }),
+            Some(&cache),
+        );
         assert_eq!(out["total"], 2);
     }
 
@@ -845,7 +861,7 @@ mod tests {
         let hits = |f: &str| {
             let out = tracks_of(
                 &m,
-                json!({ "url": "p", "query": "caravan", "query_field": f }),
+                json!({ "playlist_id": "p", "query": "caravan", "query_field": f }),
                 Some(&cache),
             );
             out["items"]
@@ -871,7 +887,11 @@ mod tests {
             ..CachedTags::default()
         }]);
         let m = files(&["/a.mp3"]);
-        let out = tracks_of(&m, json!({ "url": "p", "query": "panic" }), Some(&cache));
+        let out = tracks_of(
+            &m,
+            json!({ "playlist_id": "p", "query": "panic" }),
+            Some(&cache),
+        );
         assert_eq!(out["total"], 1);
     }
 
@@ -880,7 +900,7 @@ mod tests {
         let m = files(&["/a.mp3"]);
         let err = dispatch(
             "playlist_tracks",
-            &json!({ "url": "p", "query": "x", "query_field": "genre" }),
+            &json!({ "playlist_id": "p", "query": "x", "query_field": "genre" }),
             &m,
             None,
             None,
@@ -908,7 +928,11 @@ mod tests {
         ]);
         let m = files(&["/a.mp3", "/b.mp3"]);
 
-        let out = tracks_of(&m, json!({ "url": "p", "totals": true }), Some(&cache));
+        let out = tracks_of(
+            &m,
+            json!({ "playlist_id": "p", "totals": true }),
+            Some(&cache),
+        );
         assert_eq!(out["total_duration_ms"], 300_000);
     }
 
@@ -934,7 +958,7 @@ mod tests {
 
         let out = tracks_of(
             &m,
-            json!({ "url": "p", "totals": true, "query": "keep" }),
+            json!({ "playlist_id": "p", "totals": true, "query": "keep" }),
             Some(&cache),
         );
         assert_eq!(out["total"], 1);
@@ -946,7 +970,7 @@ mod tests {
     fn a_plain_page_reads_only_its_own_window() {
         let mut m = files(&["/a.mp3", "/b.mp3", "/c.mp3", "/d.mp3"]);
         m.tracks_detailed = vec![];
-        tracks_of(&m, json!({ "url": "p", "limit": 2 }), None);
+        tracks_of(&m, json!({ "playlist_id": "p", "limit": 2 }), None);
         assert!(
             m.recorded()
                 .contains(&"tracks_detailed_for_paths(2)".to_string()),
@@ -956,7 +980,7 @@ mod tests {
     }
 
     #[test]
-    fn tracks_missing_url_is_missing_field() {
+    fn tracks_missing_playlist_id_is_missing_field() {
         let m = files(&[]);
         let err = dispatch("playlist_tracks", &json!({}), &m, None, None)
             .unwrap()
@@ -995,7 +1019,7 @@ mod tests {
     }
 
     fn version(m: &MockProviders) -> Value {
-        tracks_of(m, json!({ "url": URL }), None)["version"].clone()
+        tracks_of(m, json!({ "playlist_id": URL }), None)["version"].clone()
     }
 
     #[test]
@@ -1028,13 +1052,13 @@ mod tests {
     #[test]
     fn tracks_say_whether_the_playlist_can_be_edited() {
         assert_eq!(
-            tracks_of(&mbp(&["/a"]), json!({ "url": URL }), None)["editable"],
+            tracks_of(&mbp(&["/a"]), json!({ "playlist_id": URL }), None)["editable"],
             true
         );
         let mut auto = mbp(&["/a"]);
         auto.playlist_files.kind = "Auto".into();
         assert_eq!(
-            tracks_of(&auto, json!({ "url": URL }), None)["editable"],
+            tracks_of(&auto, json!({ "playlist_id": URL }), None)["editable"],
             false
         );
     }
@@ -1047,7 +1071,7 @@ mod tests {
         let out = edit(
             &m,
             "playlist_remove_tracks",
-            json!({ "url": URL, "orders": [3, 1], "version": version(&m) }),
+            json!({ "playlist_id": URL, "orders": [3, 1], "version": version(&m) }),
         )
         .unwrap();
         assert_eq!(written(&m), ["/a", "/c", "/e"]);
@@ -1062,7 +1086,7 @@ mod tests {
         edit(
             &m,
             "playlist_remove_tracks",
-            json!({ "url": URL, "orders": [2], "version": version(&m) }),
+            json!({ "playlist_id": URL, "orders": [2], "version": version(&m) }),
         )
         .unwrap();
         assert_eq!(written(&m), ["/a", "/b"]);
@@ -1076,7 +1100,7 @@ mod tests {
         let out = edit(
             &m,
             "playlist_remove_tracks",
-            json!({ "url": URL, "orders": [0], "version": version(&m) }),
+            json!({ "playlist_id": URL, "orders": [0], "version": version(&m) }),
         )
         .unwrap();
         assert_eq!(out["version"], version(&m));
@@ -1088,7 +1112,7 @@ mod tests {
         let err = edit(
             &m,
             "playlist_remove_tracks",
-            json!({ "url": URL, "orders": [0], "version": "0000000000000000" }),
+            json!({ "playlist_id": URL, "orders": [0], "version": "0000000000000000" }),
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::StaleList);
@@ -1102,7 +1126,7 @@ mod tests {
         edit(
             &m,
             "playlist_remove_tracks",
-            json!({ "url": URL, "orders": [0], "version": v }),
+            json!({ "playlist_id": URL, "orders": [0], "version": v }),
         )
         .unwrap();
         assert_eq!(written(&m), ["/b"]);
@@ -1114,7 +1138,7 @@ mod tests {
         let err = edit(
             &m,
             "playlist_remove_tracks",
-            json!({ "url": URL, "orders": [0, 2], "version": version(&m) }),
+            json!({ "playlist_id": URL, "orders": [0, 2], "version": version(&m) }),
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidField);
@@ -1130,11 +1154,11 @@ mod tests {
         for (op, data) in [
             (
                 "playlist_remove_tracks",
-                json!({ "url": URL, "orders": [0] }),
+                json!({ "playlist_id": URL, "orders": [0] }),
             ),
             (
                 "playlist_move_tracks",
-                json!({ "url": URL, "from_orders": [0], "to_order": 1 }),
+                json!({ "playlist_id": URL, "orders": [0], "to": 1 }),
             ),
         ] {
             let err = edit(&m, op, data).unwrap_err();
@@ -1151,19 +1175,19 @@ mod tests {
         for (op, data) in [
             (
                 "playlist_remove_tracks",
-                json!({ "url": URL, "orders": [0], "version": "x" }),
+                json!({ "playlist_id": URL, "orders": [0], "version": "x" }),
             ),
             (
                 "playlist_add_tracks",
-                json!({ "url": URL, "paths": ["/b"] }),
+                json!({ "playlist_id": URL, "srcs": ["/b"] }),
             ),
             (
                 "playlist_set_tracks",
-                json!({ "url": URL, "paths": ["/b"] }),
+                json!({ "playlist_id": URL, "srcs": ["/b"] }),
             ),
             (
                 "playlist_move_tracks",
-                json!({ "url": URL, "from_orders": [0], "to_order": 0, "version": "x" }),
+                json!({ "playlist_id": URL, "orders": [0], "to": 0, "version": "x" }),
             ),
         ] {
             assert_eq!(
@@ -1183,7 +1207,7 @@ mod tests {
         let err = edit(
             &m,
             "playlist_add_tracks",
-            json!({ "url": "C:/nope.mbp", "paths": ["/a"] }),
+            json!({ "playlist_id": "C:/nope.mbp", "srcs": ["/a"] }),
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
@@ -1194,14 +1218,14 @@ mod tests {
         edit(
             &m,
             "playlist_move_tracks",
-            json!({ "url": URL, "from_orders": from, "to_order": to, "version": version(&m) }),
+            json!({ "playlist_id": URL, "orders": from, "to": to, "version": version(&m) }),
         )
         .unwrap();
         written(&m)
     }
 
     #[test]
-    fn a_track_moved_down_lands_at_to_order() {
+    fn a_track_moved_down_lands_at_to() {
         assert_eq!(
             moved(&["a", "b", "c", "d", "e"], &[0], 3),
             ["b", "c", "d", "a", "e"]
@@ -1210,7 +1234,7 @@ mod tests {
 
     /// The direction `Playlist_MoveFiles` lands one slot short.
     #[test]
-    fn a_track_moved_up_lands_at_to_order() {
+    fn a_track_moved_up_lands_at_to() {
         assert_eq!(
             moved(&["a", "b", "c", "d", "e"], &[3], 1),
             ["a", "d", "b", "c", "e"]
@@ -1218,7 +1242,7 @@ mod tests {
     }
 
     #[test]
-    fn tracks_moved_together_keep_their_own_order_and_land_first_at_to_order() {
+    fn tracks_moved_together_keep_their_own_order_and_land_first_at_to() {
         assert_eq!(
             moved(&["a", "b", "c", "d", "e"], &[4, 1], 0),
             ["b", "e", "a", "c", "d"]
@@ -1230,15 +1254,15 @@ mod tests {
     }
 
     #[test]
-    fn a_to_order_past_the_room_left_is_refused() {
+    fn a_to_past_the_room_left_is_refused() {
         let m = mbp(&["a", "b", "c"]);
         let err = edit(
             &m,
             "playlist_move_tracks",
-            json!({ "url": URL, "from_orders": [0, 1], "to_order": 2, "version": version(&m) }),
+            json!({ "playlist_id": URL, "orders": [0, 1], "to": 2, "version": version(&m) }),
         )
         .unwrap_err();
-        assert_eq!(err.field.as_deref(), Some("to_order"));
+        assert_eq!(err.field.as_deref(), Some("to"));
         assert_eq!(writes(&m), 0);
     }
 
@@ -1248,7 +1272,7 @@ mod tests {
         let out = edit(
             &m,
             "playlist_add_tracks",
-            json!({ "url": URL, "paths": ["/b", "/c"] }),
+            json!({ "playlist_id": URL, "srcs": ["/b", "/c"] }),
         )
         .unwrap();
         assert_eq!(written(&m), ["/a", "/b", "/c"]);
@@ -1274,7 +1298,7 @@ mod tests {
         let out = edit(
             &m,
             "playlist_add_tracks",
-            json!({ "url": URL, "artist": "X", "album": "Album" }),
+            json!({ "playlist_id": URL, "artist": "X", "album": "Album" }),
         )
         .unwrap();
         assert_eq!(out["added"], 2);
@@ -1299,7 +1323,7 @@ mod tests {
         edit(
             &m,
             "playlist_add_tracks",
-            json!({ "url": URL, "album": "Album" }),
+            json!({ "playlist_id": URL, "album": "Album" }),
         )
         .unwrap();
 
@@ -1332,7 +1356,7 @@ mod tests {
 
         dispatch(
             "playlist_add_tracks",
-            &json!({ "url": URL, "artist": "X" }),
+            &json!({ "playlist_id": URL, "artist": "X" }),
             &m,
             Some(&cache),
             None,
@@ -1351,7 +1375,7 @@ mod tests {
         edit(
             &m,
             "playlist_add_tracks",
-            json!({ "url": URL, "now_playing": true }),
+            json!({ "playlist_id": URL, "now_playing": true }),
         )
         .unwrap();
         assert_eq!(written(&m), ["/q1", "/q2", "/q3"]);
@@ -1363,7 +1387,7 @@ mod tests {
         let err = edit(
             &m,
             "playlist_add_tracks",
-            json!({ "url": URL, "paths": ["/a"], "now_playing": true }),
+            json!({ "playlist_id": URL, "srcs": ["/a"], "now_playing": true }),
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidField);
@@ -1376,7 +1400,7 @@ mod tests {
         let err = edit(
             &m,
             "playlist_add_tracks",
-            json!({ "url": URL, "query": "  " }),
+            json!({ "playlist_id": URL, "query": "  " }),
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::MissingField);
@@ -1384,16 +1408,16 @@ mod tests {
     }
 
     #[test]
-    fn create_replies_the_url_name_and_version() {
+    fn create_replies_the_playlist_id_name_and_version() {
         let mut m = mbp(&[]);
         m.playlist_files.name = "Road Trip".into();
         let out = edit(
             &m,
             "playlist_create",
-            json!({ "name": "Road Trip", "folder": "Trips", "paths": ["/a", "/b"] }),
+            json!({ "name": "Road Trip", "folder": "Trips", "srcs": ["/a", "/b"] }),
         )
         .unwrap();
-        assert_eq!(out["url"], "Trips/Road Trip.mbp");
+        assert_eq!(out["playlist_id"], "Trips/Road Trip.mbp");
         assert_eq!(out["name"], "Road Trip");
         assert_eq!(out["version"], version_of(&["/a".into(), "/b".into()]));
         assert!(
@@ -1445,7 +1469,7 @@ mod tests {
         edit(
             &m,
             "playlist_set_tracks",
-            json!({ "url": URL, "paths": ["/c", "/a"] }),
+            json!({ "playlist_id": URL, "srcs": ["/c", "/a"] }),
         )
         .unwrap();
         assert_eq!(written(&m), ["/c", "/a"]);
@@ -1455,7 +1479,7 @@ mod tests {
     fn delete_asks_the_host() {
         let m = mbp(&[]);
         assert_eq!(
-            edit(&m, "playlist_delete", json!({ "url": URL })).unwrap(),
+            edit(&m, "playlist_delete", json!({ "playlist_id": URL })).unwrap(),
             json!({})
         );
         assert!(m.recorded().contains(&format!("delete_playlist({URL})")));
@@ -1469,7 +1493,7 @@ mod tests {
         let err = edit(
             &m,
             "playlist_delete",
-            json!({ "url": "C:/Windows/win.ini" }),
+            json!({ "playlist_id": "C:/Windows/win.ini" }),
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
@@ -1484,7 +1508,7 @@ mod tests {
     fn an_auto_playlist_can_still_be_deleted() {
         let mut m = mbp(&[]);
         m.playlist_files.kind = "Auto".into();
-        edit(&m, "playlist_delete", json!({ "url": URL })).unwrap();
+        edit(&m, "playlist_delete", json!({ "playlist_id": URL })).unwrap();
         assert!(m.recorded().contains(&format!("delete_playlist({URL})")));
     }
 
@@ -1529,7 +1553,7 @@ mod tests {
         let err = edit(
             &m,
             "playlist_set_tracks",
-            json!({ "url": URL, "paths": ["/b"] }),
+            json!({ "playlist_id": URL, "srcs": ["/b"] }),
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::PreconditionFailed);
@@ -1546,7 +1570,7 @@ mod tests {
         let m = MockProviders::default();
         for op in OPS {
             assert!(
-                dispatch(op, &json!({ "url": "x" }), &m, None, None).is_some(),
+                dispatch(op, &json!({ "playlist_id": "x" }), &m, None, None).is_some(),
                 "advertised op {op} is not dispatched"
             );
         }

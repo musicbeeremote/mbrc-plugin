@@ -355,7 +355,7 @@ function cycleRepeat() {
             class="p-2 text-outline transition-colors hover:text-ink"
             :aria-label="$t('playlists.action.addTo')"
             :title="$t('playlists.action.addTo')"
-            @click="picker.show({ paths: [player.track.src] })"
+            @click="picker.show({ srcs: [player.track.src] })"
           >
             <IconListPlus class="size-5" />
           </button>

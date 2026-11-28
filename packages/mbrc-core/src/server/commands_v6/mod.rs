@@ -201,7 +201,7 @@ fn refuse_guarded_paths(
     let field = named
         .iter()
         .find_map(|(field, path)| (*path == unknown).then_some(*field))
-        .unwrap_or("path");
+        .unwrap_or("src");
     Err(V6Error::field(
         ErrorCode::InvalidField,
         field,

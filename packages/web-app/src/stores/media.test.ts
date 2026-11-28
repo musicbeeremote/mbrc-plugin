@@ -196,7 +196,7 @@ describe('queueing', () => {
 
     expect(lastCall()).toStrictEqual([
       'now_playing_queue',
-      { paths: ['C:/books/dune/2.mp3'], mode: QueueMode.Next },
+      { srcs: ['C:/books/dune/2.mp3'], mode: QueueMode.Next },
     ])
   })
 

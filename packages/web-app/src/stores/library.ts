@@ -93,7 +93,7 @@ export const useLibraryStore = defineStore('library', () => {
     return {
       ...searchArg(),
       ...(ordered === undefined ? {} : { sort: ordered }),
-      ...(descending.value ? { order: 'desc' as const } : {}),
+      ...(descending.value ? { direction: 'desc' as const } : {}),
     }
   }
 
@@ -200,16 +200,16 @@ export const useLibraryStore = defineStore('library', () => {
     }
   }
 
-  async function playPlaylist(url: string) {
-    await client.call(Op.PlaylistPlay, { url })
+  async function playPlaylist(id: string) {
+    await client.call(Op.PlaylistPlay, { playlist_id: id })
   }
 
-  async function queue(paths: string[], mode: QueueMode = QueueMode.Last) {
-    await client.call(Op.NowPlayingQueue, { paths, mode })
+  async function queue(srcs: string[], mode: QueueMode = QueueMode.Last) {
+    await client.call(Op.NowPlayingQueue, { srcs, mode })
   }
 
-  async function playNow(paths: string[], play: string) {
-    await client.call(Op.NowPlayingQueue, { paths, mode: QueueMode.Now, play })
+  async function playNow(srcs: string[], play: string) {
+    await client.call(Op.NowPlayingQueue, { srcs, mode: QueueMode.Now, play })
   }
 
   /**
@@ -234,7 +234,7 @@ export const useLibraryStore = defineStore('library', () => {
       ...add,
       mode,
       ...(play ? { play } : {}),
-      ...(shuffle ? { shuffle } : {}),
+      ...(shuffle ? { shuffled: true } : {}),
     })
     return result.count
   }
@@ -257,7 +257,7 @@ export const useLibraryStore = defineStore('library', () => {
       await queueScope({}, { mode: QueueMode.Now, shuffle })
       return
     }
-    await client.call(Op.LibraryPlayAll, { shuffle })
+    await client.call(Op.LibraryPlayAll, { shuffled: shuffle })
   }
 
   function bind() {

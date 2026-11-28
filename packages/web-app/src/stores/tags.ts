@@ -71,7 +71,7 @@ export const useTagsStore = defineStore('tags', () => {
       }
       const read = await client.call(Op.NowPlayingTags, {})
       if (mine !== latestLoad) return
-      path.value = read.path
+      path.value = read.src
       values.value = read.tags
       failure.value = null
     } catch (error) {
@@ -107,7 +107,7 @@ export const useTagsStore = defineStore('tags', () => {
     saving.value = key
     refusal.value = null
     try {
-      const written = await client.call(Op.NowPlayingSetTag, { path: path.value, key, value })
+      const written = await client.call(Op.NowPlayingSetTag, { src: path.value, key, value })
       values.value = { ...values.value, [key]: written.value }
       const { [key]: _stale, ...rest } = suggestions.value
       suggestions.value = rest

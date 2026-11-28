@@ -46,7 +46,8 @@ export const PlayerStatusSchema = z.object({
 })
 export type PlayerStatus = z.infer<typeof PlayerStatusSchema>
 
-export const ScrobblingSchema = z.object({ enabled: z.boolean() })
+export const ScrobblingSchema = z.object({ scrobbling: z.boolean() })
+export const StopAfterCurrentSchema = z.object({ stop_after_current: z.boolean() })
 export const LfmStatusSchema = z.object({ lfm_status: LastfmStatusSchema })
 export type Scrobbling = z.infer<typeof ScrobblingSchema>
 
@@ -122,12 +123,12 @@ export const OpResponseSchemas = {
   player_next: EmptySchema,
   player_previous: EmptySchema,
   player_set_scrobbling: ScrobblingSchema,
-  player_set_stop_after_current: ScrobblingSchema,
+  player_set_stop_after_current: StopAfterCurrentSchema,
   player_status: PlayerStatusSchema,
   player_set_volume: z.object({ volume: z.number() }),
   player_set_mute: z.object({ muted: z.boolean() }),
-  player_set_shuffle: z.object({ mode: ShuffleModeSchema }),
-  player_set_repeat: z.object({ mode: RepeatModeSchema }),
+  player_set_shuffle: z.object({ shuffle: ShuffleModeSchema }),
+  player_set_repeat: z.object({ repeat: RepeatModeSchema }),
   player_output: OutputDevicesSchema,
   player_set_output: OutputDevicesSchema,
 
@@ -142,7 +143,7 @@ export const OpResponseSchemas = {
   now_playing_set_lfm: z.object({ lfm_status: LastfmStatusSchema }),
   now_playing_tags: NowPlayingTagsSchema,
   /** The value read back after the commit, which is what MusicBee kept. */
-  now_playing_set_tag: z.object({ path: z.string(), key: z.string(), value: TagValueSchema }),
+  now_playing_set_tag: z.object({ src: z.string(), key: z.string(), value: TagValueSchema }),
   tag_fields: z.object({ fields: z.array(TagFieldSchema) }),
   tag_values: z.object({ key: z.string(), values: z.array(TagValueCountSchema) }),
 
@@ -179,7 +180,7 @@ export const OpResponseSchemas = {
   playlist_list: pageSchema(PlaylistEntrySchema),
   playlist_play: EmptySchema,
   playlist_tracks: PlaylistPageSchema,
-  playlist_create: z.object({ url: z.string(), name: z.string(), version: z.string() }),
+  playlist_create: z.object({ playlist_id: z.string(), name: z.string(), version: z.string() }),
   playlist_delete: EmptySchema,
   /** Every edit answers with the version the next read serves. */
   playlist_add_tracks: z.object({ version: z.string(), added: z.number() }),
@@ -224,11 +225,11 @@ export const EventPayloadSchemas = {
     artist_display: z.string(),
     title: z.string(),
     album: z.string(),
-    path: z.string(),
+    src: z.string(),
   }),
   now_playing_lyrics_changed: EmptySchema,
   now_playing_cover_changed: EmptySchema,
-  now_playing_tags_changed: z.object({ path: z.string() }),
+  now_playing_tags_changed: z.object({ src: z.string() }),
   now_playing_list_changed: EmptySchema,
   cover_cache_changed: z.object({ building: z.boolean() }),
   library_changed: EmptySchema,

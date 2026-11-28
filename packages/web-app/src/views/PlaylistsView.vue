@@ -139,7 +139,7 @@ function addSelectedTo() {
     .filter((track) => selection.has(track.order))
     .map((track) => track.src)
   selection.stop()
-  picker.show({ paths })
+  picker.show({ srcs: paths })
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -431,12 +431,12 @@ const summary = computed(() => {
         </button>
       </li>
 
-      <li v-for="entry in here.playlists" :key="entry.url" class="flex items-center border-b border-surface-2">
+      <li v-for="entry in here.playlists" :key="entry.playlist_id" class="flex items-center border-b border-surface-2">
         <!-- Opening a playlist rather than playing it: what is in one is a
              question with an answer now, and playing it is one tap further. -->
         <button
           class="flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-surface-2/40 active:bg-surface-2/70"
-          @click="router.push(playlistTracksRoute(entry.url, path))"
+          @click="router.push(playlistTracksRoute(entry.playlist_id, path))"
         >
           <IconPlaylists class="size-5 shrink-0 text-outline" />
           <span class="min-w-0 flex-1 truncate">{{ playlistLabel(entry) }}</span>
@@ -445,7 +445,7 @@ const summary = computed(() => {
           v-if="permissions.can(Capability.QueueReplace)"
           class="mr-2 rounded-control p-2 text-accent transition-colors hover:bg-surface-2/60"
           :aria-label="$t('playlists.action.play', { name: playlistLabel(entry) })"
-          @click="library.playPlaylist(entry.url)"
+          @click="library.playPlaylist(entry.playlist_id)"
         >
           <IconPlay class="size-4" />
         </button>
@@ -540,7 +540,7 @@ const summary = computed(() => {
             :label="$t('library.action.more', { title: row.data.title })"
             playlist
             @select="(mode) => queueTrack(row.data.src, mode)"
-            @playlist="picker.show({ paths: [row.data.src] })"
+            @playlist="picker.show({ srcs: [row.data.src] })"
           />
           <span v-else class="w-3 shrink-0"></span>
         </div>

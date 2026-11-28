@@ -308,7 +308,7 @@ fn take(harvest: &mut Harvest, op: &str, item: &Value) {
             add(&mut harvest.srcs, "src");
             add(&mut harvest.covers, "cover_hash");
         }
-        "playlist_list" => add(&mut harvest.playlists, "url"),
+        "playlist_list" => add(&mut harvest.playlists, "playlist_id"),
         "podcast_subscriptions" => add(&mut harvest.podcasts, "id"),
         _ => {}
     }

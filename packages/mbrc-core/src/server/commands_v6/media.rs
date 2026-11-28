@@ -441,7 +441,7 @@ mod tests {
         let out = call(
             &m,
             "media_tracks",
-            json!({ "source": "audiobooks", "sort": "date_added", "order": "desc" }),
+            json!({ "source": "audiobooks", "sort": "date_added", "direction": "desc" }),
         )
         .unwrap();
 

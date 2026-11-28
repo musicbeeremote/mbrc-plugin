@@ -215,10 +215,10 @@ function v6Adapter(): PlayerAdapter {
     playPause: () => req("player_play_pause", {}),
     next: () => req("player_next", {}),
     previous: () => req("player_previous", {}),
-    toggleShuffle: (np) => req("player_set_shuffle", { mode: nextShuffle(np.shuffle) }),
-    toggleRepeat: (np) => req("player_set_repeat", { mode: nextRepeat(np.repeat) }),
+    toggleShuffle: (np) => req("player_set_shuffle", { shuffle: nextShuffle(np.shuffle) }),
+    toggleRepeat: (np) => req("player_set_repeat", { repeat: nextRepeat(np.repeat) }),
     toggleMute: (np) => req("player_set_mute", { muted: !np.muted }),
-    toggleLove: (np) => req("now_playing_set_lfm", { status: nextLove(np.lfm) }),
+    toggleLove: (np) => req("now_playing_set_lfm", { lfm_status: nextLove(np.lfm) }),
     setVolume: (v) => req("player_set_volume", { volume: clampVolume(v) }),
     seek: (ms) => req("now_playing_seek", { position_ms: Math.max(0, Math.round(ms)) }),
     // The handshake is auto-sent by the backend; its id:0 response means ready.
@@ -301,12 +301,11 @@ function v6Adapter(): PlayerAdapter {
           }
           case "now_playing_lyrics":
             return { patch: foldV6Lyrics(data), followUps: [] };
-          // Setter replies echo the new canonical value (field names differ from
-          // the pane's model: shuffle/repeat come back under `mode`).
+          // Setter replies echo the new canonical value under the state's own key.
           case "player_set_shuffle":
-            return { patch: { shuffle: parseShuffle(d.mode) }, followUps: [] };
+            return { patch: { shuffle: parseShuffle(d.shuffle) }, followUps: [] };
           case "player_set_repeat":
-            return { patch: { repeat: parseRepeat(d.mode) }, followUps: [] };
+            return { patch: { repeat: parseRepeat(d.repeat) }, followUps: [] };
           case "player_set_mute":
             return { patch: { muted: Boolean(d.muted) }, followUps: [] };
           case "player_set_volume":

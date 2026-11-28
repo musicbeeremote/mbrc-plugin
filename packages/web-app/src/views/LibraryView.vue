@@ -559,7 +559,7 @@ const onGridScroll = useGridPaging({
               playlist
               :tracks="trackOrLevel"
               @select="(mode) => queueTrack((row.data as Track).src, mode)"
-              @playlist="picker.show({ paths: [(row.data as Track).src] })"
+              @playlist="picker.show({ srcs: [(row.data as Track).src] })"
             />
           </template>
         </div>

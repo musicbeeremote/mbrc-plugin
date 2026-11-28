@@ -37,7 +37,7 @@ describe('queueing a library track', () => {
   it('sends what the role allows', async () => {
     usePermissionsStore().apply(GUEST)
     await queueTrack('a.mp3', QueueMode.Last)
-    expect(call).toHaveBeenCalledWith('now_playing_queue', { paths: ['a.mp3'], mode: 'last' })
+    expect(call).toHaveBeenCalledWith('now_playing_queue', { srcs: ['a.mp3'], mode: 'last' })
   })
 
   // A tap on a track plays it now, which a guest may not: the tap does nothing

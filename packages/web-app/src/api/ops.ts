@@ -36,7 +36,7 @@ interface PageArgs {
 /** How a level is ordered: a field it shows, ascending unless told otherwise. */
 export interface LibraryOrder {
   sort?: string
-  order?: 'asc' | 'desc'
+  direction?: 'asc' | 'desc'
 }
 
 export interface LibraryScope {
@@ -50,11 +50,11 @@ export interface LibraryScope {
 /**
  * The tracks a playlist edit names, in exactly one of three ways.
  *
- * `paths` names them; a library scope is resolved by the server, as
+ * `srcs` names them; a library scope is resolved by the server, as
  * `library_queue` resolves it; `now_playing` takes the whole queue. The server
  * refuses a request that names two.
  */
-export type PlaylistSource = { paths: string[] } | LibraryScope | { now_playing: true }
+export type PlaylistSource = { srcs: string[] } | LibraryScope | { now_playing: true }
 
 /**
  * What narrows a media category: a book is an album, its author the artist.
@@ -70,7 +70,7 @@ export type MediaScope = Omit<LibraryScope, 'genre'>
  * Required on an edit that names `order`s; an append or a replace names none.
  */
 interface PlaylistGuard {
-  url: string
+  playlist_id: string
   version: string
 }
 type PlaylistTarget = Omit<PlaylistGuard, 'version'> & Partial<Pick<PlaylistGuard, 'version'>>
@@ -87,13 +87,13 @@ export interface OpRequests {
   player_previous: Empty
   // Refused with `precondition_failed` when no last.fm account is configured, which
   // is a state the server knows and the client cannot.
-  player_set_scrobbling: { enabled: boolean }
-  player_set_stop_after_current: { enabled: boolean }
+  player_set_scrobbling: { scrobbling: boolean }
+  player_set_stop_after_current: { stop_after_current: boolean }
   player_status: Empty
   player_set_volume: { volume: number }
   player_set_mute: { muted: boolean }
-  player_set_shuffle: { mode: ShuffleMode }
-  player_set_repeat: { mode: RepeatMode }
+  player_set_shuffle: { shuffle: ShuffleMode }
+  player_set_repeat: { repeat: RepeatMode }
   player_output: Empty
   player_set_output: { device: string }
 
@@ -105,20 +105,20 @@ export interface OpRequests {
   now_playing_lyrics: Empty
   now_playing_seek: { position_ms: number }
   now_playing_set_rating: { rating: number | null }
-  now_playing_set_lfm: { status: LastfmStatus }
+  now_playing_set_lfm: { lfm_status: LastfmStatus }
   now_playing_tags: { keys?: string[] }
-  // `path` is what the editor was opened on; a write landing after the track
+  // `src` is what the editor was opened on; a write landing after the track
   // moved on is refused with `stale_track` rather than tagging the next song.
-  now_playing_set_tag: { path: string; key: string; value: TagValue }
+  now_playing_set_tag: { src: string; key: string; value: TagValue }
   tag_fields: Empty
   tag_values: { key: string }
 
   now_playing_list: PageArgs & { up_next?: boolean; totals?: boolean }
   now_playing_list_play: { order: number; version: string }
   now_playing_list_remove: { orders: number[]; version: string }
-  now_playing_list_move: { from: number; to: number; version: string }
+  now_playing_list_move: { orders: number[]; to: number; version: string }
   now_playing_list_clear: { version: string }
-  now_playing_queue: { paths: string[]; mode: QueueMode; play?: string }
+  now_playing_queue: { srcs: string[]; mode: QueueMode; play?: string }
 
   library_genres: PageArgs & LibraryOrder & Pick<LibraryScope, 'query'>
   // `album_artists` browses the tag albums are filed under rather than every
@@ -131,11 +131,11 @@ export interface OpRequests {
   // several share a title, and is ignored without an album.
   library_tracks: PageArgs & LibraryOrder & Pick<LibraryScope, 'album' | 'artist' | 'query'>
   library_radio: PageArgs
-  library_play_all: { shuffle?: boolean }
+  library_play_all: { shuffled?: boolean }
   // Answers from what the server has stored and queues the rest; each picture
   // that lands later arrives as `library_artist_image_updated`.
   library_artist_images: { artists: string[] }
-  library_queue: LibraryScope & { mode: QueueMode; play?: string; shuffle?: boolean }
+  library_queue: LibraryScope & { mode: QueueMode; play?: string; shuffled?: boolean }
 
   podcast_subscriptions: PageArgs
   podcast_subscription: { id: string }
@@ -150,25 +150,25 @@ export interface OpRequests {
   media_queue: { source: MediaSource } & MediaScope & {
     mode: QueueMode
     play?: string
-    shuffle?: boolean
+    shuffled?: boolean
   }
 
   playlist_list: PageArgs
-  playlist_play: { url: string }
+  playlist_play: { playlist_id: string }
   // `query` and `totals` are what a window cannot answer, so each is asked for
   // rather than assumed: both read the whole playlist's tags server-side.
   playlist_tracks: PageArgs & {
-    url: string
+    playlist_id: string
     query?: string
     query_field?: QueryField
     totals?: boolean
   }
   // Without a source the playlist is created empty.
   playlist_create: { name: string; folder?: string } & (PlaylistSource | Empty)
-  playlist_delete: { url: string }
+  playlist_delete: { playlist_id: string }
   playlist_add_tracks: PlaylistTarget & PlaylistSource
   playlist_remove_tracks: PlaylistGuard & { orders: number[] }
-  playlist_move_tracks: PlaylistGuard & { from_orders: number[]; to_order: number }
+  playlist_move_tracks: PlaylistGuard & { orders: number[]; to: number }
   playlist_set_tracks: PlaylistTarget & PlaylistSource
 }
 

@@ -19,10 +19,10 @@ pub fn action(op: &str, data: &Value) -> Option<Action> {
         | "player_previous"
         | "now_playing_seek"
         | "now_playing_list_play"
-        | "now_playing_list_search" => change(Playback),
+        | "now_playing_list_play_match" => change(Playback),
         "now_playing_queue" => queueing(
             data,
-            data.get("paths").and_then(Value::as_array).map(Vec::len),
+            data.get("srcs").and_then(Value::as_array).map(Vec::len),
         ),
         "library_queue" | "media_queue" => queueing(data, None),
         "podcast_episode_play" => queueing(data, Some(1)),
@@ -135,12 +135,7 @@ mod tests {
 
     #[test]
     fn the_queue_mode_decides_the_capability() {
-        let q = |mode| {
-            action(
-                "now_playing_queue",
-                &json!({ "paths": ["a"], "mode": mode }),
-            )
-        };
+        let q = |mode| action("now_playing_queue", &json!({ "srcs": ["a"], "mode": mode }));
         assert_eq!(q("last"), Some(Action::queue(QueueType::Last, Some(1))));
         assert_eq!(q("next"), Some(Action::queue(QueueType::Next, Some(1))));
         assert_eq!(q("now"), Some(Action::queue(QueueType::PlayNow, Some(1))));
@@ -153,7 +148,7 @@ mod tests {
     #[test]
     fn a_queueing_op_without_a_mode_is_left_to_its_handler() {
         for (op, data) in [
-            ("now_playing_queue", json!({ "paths": ["a"] })),
+            ("now_playing_queue", json!({ "srcs": ["a"] })),
             ("library_queue", json!({ "artist": "x" })),
             ("media_queue", json!({ "source": "audiobooks" })),
             ("podcast_episode_play", json!({ "id": "p", "index": 0 })),
@@ -161,7 +156,7 @@ mod tests {
             assert_eq!(action(op, &data), Some(Action::Incomplete), "{op}");
         }
         assert_eq!(
-            action("now_playing_queue", &json!({ "paths": ["a"], "mode": 5 })),
+            action("now_playing_queue", &json!({ "srcs": ["a"], "mode": 5 })),
             Some(Action::queue(QueueType::PlayNow, Some(1)))
         );
     }
@@ -169,10 +164,7 @@ mod tests {
     #[test]
     fn a_malformed_mode_counts_as_replacing_the_queue() {
         for mode in [json!("sideways"), json!(3), json!(["last"])] {
-            let got = action(
-                "now_playing_queue",
-                &json!({ "paths": ["a"], "mode": mode }),
-            );
+            let got = action("now_playing_queue", &json!({ "srcs": ["a"], "mode": mode }));
             assert_eq!(
                 got,
                 Some(Action::queue(QueueType::PlayNow, Some(1))),
@@ -186,7 +178,7 @@ mod tests {
         let guest = |op, data| Role::Guest.permits(&action(op, &data).unwrap());
         assert!(guest(
             "now_playing_queue",
-            json!({ "paths": ["a"], "mode": "last" })
+            json!({ "srcs": ["a"], "mode": "last" })
         ));
         assert!(guest(
             "podcast_episode_play",
@@ -194,7 +186,7 @@ mod tests {
         ));
         assert!(!guest(
             "now_playing_queue",
-            json!({ "paths": ["a", "b"], "mode": "last" })
+            json!({ "srcs": ["a", "b"], "mode": "last" })
         ));
         assert!(!guest("now_playing_queue", json!({ "mode": "last" })));
         assert!(!guest(
@@ -209,6 +201,6 @@ mod tests {
             "podcast_episode_play",
             json!({ "id": "p", "index": 0, "mode": "now" })
         ));
-        assert!(!guest("playlist_play", json!({ "url": "p" })));
+        assert!(!guest("playlist_play", json!({ "playlist_id": "p" })));
     }
 }

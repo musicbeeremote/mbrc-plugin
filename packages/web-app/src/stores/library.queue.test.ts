@@ -65,7 +65,7 @@ describe('queueing', () => {
     const library = useLibraryStore()
     await openTab(library, LibraryLevel.Artists)
     await library.playAll(false)
-    expect(lastCall()).toStrictEqual(['library_play_all', { shuffle: false }])
+    expect(lastCall()).toStrictEqual(['library_play_all', { shuffled: false }])
   })
 
   it('plays what the pane shows once a scope or a search narrows it', async () => {
@@ -81,7 +81,7 @@ describe('queueing', () => {
     expect(data).toStrictEqual({
       genre: 'Power Metal',
       mode: QueueMode.Now,
-      shuffle: true,
+      shuffled: true,
     })
   })
 
@@ -122,13 +122,13 @@ describe('queueing', () => {
     expect(data).toMatchObject({ query: 'emerald', mode: QueueMode.Now })
   })
 
-  it('queues named paths through the ordinary queue op', async () => {
+  it('queues named srcs through the ordinary queue op', async () => {
     const library = useLibraryStore()
     await library.queue(['a.mp3'], QueueMode.Now)
 
     expect(lastCall()).toStrictEqual([
       'now_playing_queue',
-      { paths: ['a.mp3'], mode: QueueMode.Now },
+      { srcs: ['a.mp3'], mode: QueueMode.Now },
     ])
   })
 })

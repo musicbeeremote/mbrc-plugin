@@ -27,7 +27,7 @@ type GuardedOp = typeof Op.PlaylistRemoveTracks | typeof Op.PlaylistMoveTracks
 
 export const usePlaylistStore = defineStore('playlist', () => {
   /** The playlist open, which every edit of "this playlist" is made to. */
-  const url = ref('')
+  const playlistId = ref('')
   const tracks = ref<PlaylistTrack[]>([])
   const name = ref('')
   /** Echoed back on an edit, so a playlist that moved since is refused. */
@@ -73,13 +73,13 @@ export const usePlaylistStore = defineStore('playlist', () => {
     try {
       const offset = append ? tracks.value.length : 0
       const page = await client.call(Op.PlaylistTracks, {
-        url: from,
+        playlist_id: from,
         offset,
         limit: PAGE_SIZE,
         ...searchArg(),
         ...(append ? {} : { totals: true }),
       })
-      url.value = from
+      playlistId.value = from
       tracks.value = append ? [...tracks.value, ...page.items] : page.items
       name.value = page.name
       version.value = page.version
@@ -97,9 +97,9 @@ export const usePlaylistStore = defineStore('playlist', () => {
 
   /** Reads the rest of the open playlist, for an action over every row. */
   async function loadAll(): Promise<void> {
-    if (!hasMore.value || url.value === '') return
+    if (!hasMore.value || playlistId.value === '') return
     const held = tracks.value.length
-    await load(url.value, true)
+    await load(playlistId.value, true)
     // A page that added nothing would spin here: the list is shorter than its
     // own total, which an edit racing the read can leave behind.
     if (tracks.value.length <= held) return
@@ -115,9 +115,9 @@ export const usePlaylistStore = defineStore('playlist', () => {
 
   /** Reads the open playlist again, keeping a failure to read on screen rather than thrown. */
   async function reload(): Promise<void> {
-    if (url.value === '') return
+    if (playlistId.value === '') return
     try {
-      await load(url.value)
+      await load(playlistId.value)
     } catch (error) {
       failure.value = reasonOf(error)
     }
@@ -130,9 +130,9 @@ export const usePlaylistStore = defineStore('playlist', () => {
    * are read again rather than patched. A stale version raises the reloaded
    * notice; any other refusal is kept in `failure`.
    */
-  async function edit<K extends GuardedOp>(op: K, data: Omit<OpRequests[K], 'url' | 'version'>) {
+  async function edit<K extends GuardedOp>(op: K, data: Omit<OpRequests[K], 'playlist_id' | 'version'>) {
     try {
-      await client.call(op, { ...data, url: url.value, version: version.value } as OpRequests[K])
+      await client.call(op, { ...data, playlist_id: playlistId.value, version: version.value } as OpRequests[K])
     } catch (error) {
       await reload()
       // Set after the re-read, which clears both.
@@ -149,12 +149,12 @@ export const usePlaylistStore = defineStore('playlist', () => {
 
   /** Moves one track so it lands at `to`, both as `order` values. */
   async function move(from: number, to: number) {
-    await edit(Op.PlaylistMoveTracks, { from_orders: [from], to_order: to })
+    await edit(Op.PlaylistMoveTracks, { orders: [from], to })
   }
 
   /** Drops what is held, so the next playlist opened cannot show these rows. */
   function close() {
-    url.value = ''
+    playlistId.value = ''
     tracks.value = []
     name.value = ''
     version.value = ''
@@ -175,8 +175,8 @@ export const usePlaylistStore = defineStore('playlist', () => {
    * the one that grew.
    */
   async function addTo(target: string, source: PlaylistSource): Promise<number> {
-    const { added } = await client.call(Op.PlaylistAddTracks, { url: target, ...source })
-    if (target === url.value) await reload()
+    const { added } = await client.call(Op.PlaylistAddTracks, { playlist_id: target, ...source })
+    if (target === playlistId.value) await reload()
     return added
   }
 
@@ -192,7 +192,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
       .catch(() => undefined)
   }
 
-  /** Creates a playlist, empty or holding `source`, and answers its url. */
+  /** Creates a playlist, empty or holding `source`, and answers its id. */
   async function create(
     title: string,
     { folder, source }: { folder?: string; source?: PlaylistSource } = {},
@@ -203,7 +203,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
       ...source,
     })
     await relist()
-    return created.url
+    return created.playlist_id
   }
 
   /**
@@ -214,18 +214,18 @@ export const usePlaylistStore = defineStore('playlist', () => {
    */
   async function deletePlaylist(target: string): Promise<boolean> {
     try {
-      await client.call(Op.PlaylistDelete, { url: target })
+      await client.call(Op.PlaylistDelete, { playlist_id: target })
     } catch (error) {
       failure.value = reasonOf(error)
       return false
     }
-    if (target === url.value) close()
+    if (target === playlistId.value) close()
     await relist()
     return true
   }
 
   return {
-    url,
+    playlistId,
     tracks,
     name,
     version,

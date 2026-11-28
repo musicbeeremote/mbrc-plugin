@@ -79,8 +79,8 @@ export const usePlayerStore = defineStore('player', () => {
    */
   async function setScrobbling(enabled: boolean) {
     try {
-      const result = await client.call(Op.PlayerSetScrobbling, { enabled })
-      scrobbling.value = result.enabled
+      const result = await client.call(Op.PlayerSetScrobbling, { scrobbling: enabled })
+      scrobbling.value = result.scrobbling
       scrobblingRefusal.value = null
     } catch (error) {
       // A refusal changed nothing, so there is no new state to read; the
@@ -97,9 +97,9 @@ export const usePlayerStore = defineStore('player', () => {
    * change this too, and a toggle sent against a stale reading lands on the
    * opposite of what was asked for.
    */
-  async function setStopAfterCurrent(enabled: boolean) {
-    const result = await client.call(Op.PlayerSetStopAfterCurrent, { enabled })
-    stopAfterCurrent.value = result.enabled
+  async function setStopAfterCurrent(value: boolean) {
+    const result = await client.call(Op.PlayerSetStopAfterCurrent, { stop_after_current: value })
+    stopAfterCurrent.value = result.stop_after_current
   }
 
   async function refreshNowPlaying() {
@@ -156,12 +156,12 @@ export const usePlayerStore = defineStore('player', () => {
     muted.value = result.muted
   }
   async function setShuffle(mode: ShuffleMode) {
-    const result = await client.call(Op.PlayerSetShuffle, { mode })
-    shuffle.value = result.mode
+    const result = await client.call(Op.PlayerSetShuffle, { shuffle: mode })
+    shuffle.value = result.shuffle
   }
   async function setRepeat(mode: RepeatMode) {
-    const result = await client.call(Op.PlayerSetRepeat, { mode })
-    repeat.value = result.mode
+    const result = await client.call(Op.PlayerSetRepeat, { repeat: mode })
+    repeat.value = result.repeat
   }
 
   /** Advances shuffle one step, so the button reaches all three modes. */
@@ -183,7 +183,7 @@ export const usePlayerStore = defineStore('player', () => {
   /** Choosing the status already set clears it, as the rating stars do. */
   async function setLastfm(status: LastfmStatus) {
     const wanted = lastfm.value === status ? LastfmStatus.Normal : status
-    const result = await client.call(Op.NowPlayingSetLfm, { status: wanted })
+    const result = await client.call(Op.NowPlayingSetLfm, { lfm_status: wanted })
     lastfm.value = result.lfm_status
   }
 

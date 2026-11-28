@@ -90,29 +90,33 @@ fn playlist_cases(page: &Value) -> Vec<Case> {
         case(
             "playlist_create",
             "playlist_create",
-            json!({ "name": "New", "paths": ["C:\\Music\\a.mp3"] }),
+            json!({ "name": "New", "srcs": ["C:\\Music\\a.mp3"] }),
         ),
         case(
             "playlist_add_tracks",
             "playlist_add_tracks",
-            json!({ "url": url, "paths": ["C:\\Music\\c.mp3"] }),
+            json!({ "playlist_id": url, "srcs": ["C:\\Music\\c.mp3"] }),
         ),
         case(
             "playlist_remove_tracks",
             "playlist_remove_tracks",
-            json!({ "url": url, "orders": [0], "version": version }),
+            json!({ "playlist_id": url, "orders": [0], "version": version }),
         ),
         case(
             "playlist_move_tracks",
             "playlist_move_tracks",
-            json!({ "url": url, "from_orders": [0], "to_order": 1, "version": version }),
+            json!({ "playlist_id": url, "orders": [0], "to": 1, "version": version }),
         ),
         case(
             "playlist_set_tracks",
             "playlist_set_tracks",
-            json!({ "url": url, "paths": ["C:\\Music\\b.mp3"] }),
+            json!({ "playlist_id": url, "srcs": ["C:\\Music\\b.mp3"] }),
         ),
-        case("playlist_delete", "playlist_delete", json!({ "url": url })),
+        case(
+            "playlist_delete",
+            "playlist_delete",
+            json!({ "playlist_id": url }),
+        ),
     ]
 }
 
@@ -135,12 +139,12 @@ fn player_cases() -> Vec<Case> {
         case(
             "player_set_shuffle",
             "player_set_shuffle",
-            json!({ "mode": "shuffle" }),
+            json!({ "shuffle": "shuffle" }),
         ),
         case(
             "player_set_repeat",
             "player_set_repeat",
-            json!({ "mode": "all" }),
+            json!({ "repeat": "all" }),
         ),
     ]
 }
@@ -161,7 +165,7 @@ fn nowplaying_cases() -> Vec<Case> {
         case(
             "now_playing_set_lfm",
             "now_playing_set_lfm",
-            json!({ "status": "love" }),
+            json!({ "lfm_status": "love" }),
         ),
     ]
 }
@@ -181,22 +185,22 @@ fn tag_cases() -> Vec<Case> {
         case(
             "set_tag_multi_value",
             "now_playing_set_tag",
-            json!({ "path": playing, "key": "custom2", "value": ["Bass", "Cello"] }),
+            json!({ "src": playing, "key": "custom2", "value": ["Bass", "Cello"] }),
         ),
         case(
             "set_tag_clear",
             "now_playing_set_tag",
-            json!({ "path": playing, "key": "custom1", "value": "" }),
+            json!({ "src": playing, "key": "custom1", "value": "" }),
         ),
         case(
             "set_tag_stale_track",
             "now_playing_set_tag",
-            json!({ "path": r"C:\Music\other.mp3", "key": "title", "value": "x" }),
+            json!({ "src": r"C:\Music\other.mp3", "key": "title", "value": "x" }),
         ),
         case(
             "set_tag_unknown_key",
             "now_playing_set_tag",
-            json!({ "path": playing, "key": "Instruments", "value": "x" }),
+            json!({ "src": playing, "key": "Instruments", "value": "x" }),
         ),
     ]
 }

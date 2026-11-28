@@ -19,7 +19,7 @@ pub enum Pool {
     Artist,
     Src,
     CoverHash,
-    PlaylistUrl,
+    PlaylistId,
     PodcastId,
     Query,
 }
@@ -69,7 +69,7 @@ pub struct OpSpec {
 
 const OFFSET: Field = opt("offset", Kind::Offset);
 const LIMIT: Field = opt("limit", Kind::Limit);
-const ORDER: Field = opt("order", Kind::Choice(&["asc", "desc"]));
+const DIRECTION: Field = opt("direction", Kind::Choice(&["asc", "desc"]));
 const QUERY: Field = opt("query", Kind::From(Pool::Query));
 const MEDIA_SOURCE: Field = req("source", Kind::Choice(&["audiobooks", "videos", "inbox"]));
 const TRACK_SORTS: &[&str] = &[
@@ -144,7 +144,7 @@ pub const SPECS: &[OpSpec] = &[
             LIMIT,
             QUERY,
             opt("sort", Kind::Choice(&["name"])),
-            ORDER,
+            DIRECTION,
         ],
     },
     OpSpec {
@@ -156,7 +156,7 @@ pub const SPECS: &[OpSpec] = &[
             opt("album_artists", Kind::Bool),
             QUERY,
             opt("sort", Kind::Choice(&["name"])),
-            ORDER,
+            DIRECTION,
         ],
     },
     OpSpec {
@@ -170,7 +170,7 @@ pub const SPECS: &[OpSpec] = &[
                 "sort",
                 Kind::Choice(&["name", "artist", "year", "original_year"]),
             ),
-            ORDER,
+            DIRECTION,
         ],
     },
     OpSpec {
@@ -180,7 +180,7 @@ pub const SPECS: &[OpSpec] = &[
             LIMIT,
             QUERY,
             opt("sort", Kind::Choice(TRACK_SORTS)),
-            ORDER,
+            DIRECTION,
             opt("genre", Kind::From(Pool::Genre)),
             opt("artist", Kind::From(Pool::Artist)),
             opt("album", Kind::Album),
@@ -220,7 +220,7 @@ pub const SPECS: &[OpSpec] = &[
     OpSpec {
         op: "playlist_tracks",
         fields: &[
-            req("url", Kind::From(Pool::PlaylistUrl)),
+            req("playlist_id", Kind::From(Pool::PlaylistId)),
             OFFSET,
             LIMIT,
             QUERY,
@@ -263,7 +263,7 @@ pub const SPECS: &[OpSpec] = &[
                 "sort",
                 Kind::Choice(&["name", "artist", "year", "original_year"]),
             ),
-            ORDER,
+            DIRECTION,
         ],
     },
     OpSpec {
@@ -274,7 +274,7 @@ pub const SPECS: &[OpSpec] = &[
             LIMIT,
             QUERY,
             opt("sort", Kind::Choice(TRACK_SORTS)),
-            ORDER,
+            DIRECTION,
             opt("artist", Kind::From(Pool::Artist)),
             opt("album", Kind::Album),
         ],
@@ -302,7 +302,7 @@ impl Harvest {
             Pool::Artist => &self.artists,
             Pool::Src => &self.srcs,
             Pool::CoverHash => &self.covers,
-            Pool::PlaylistUrl => &self.playlists,
+            Pool::PlaylistId => &self.playlists,
             Pool::PodcastId => &self.podcasts,
             Pool::Query => &self.queries,
         }

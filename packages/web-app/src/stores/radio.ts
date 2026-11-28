@@ -42,7 +42,7 @@ export const useRadioStore = defineStore('radio', () => {
    * URL it can be told to play now.
    */
   async function play(url: string): Promise<void> {
-    await client.call(Op.NowPlayingQueue, { paths: [url], mode: QueueMode.Now })
+    await client.call(Op.NowPlayingQueue, { srcs: [url], mode: QueueMode.Now })
   }
 
   return { stations, total, loading, hasMore, load, play }

@@ -525,7 +525,7 @@ impl<'d> QueueRequest<'d> {
         Ok(Self {
             mode: super::nowplaying_list::parse_queue_type(super::req_str(data, "mode")?)?,
             play: opt_str(data, "play")?.unwrap_or(""),
-            shuffle: opt_bool(data, "shuffle")?.unwrap_or(false),
+            shuffle: opt_bool(data, "shuffled")?.unwrap_or(false),
         })
     }
 
@@ -711,7 +711,7 @@ fn admits(filter: &TrackFilter<'_>, track: &Track) -> bool {
 }
 
 fn play_all(data: &Value, p: &dyn Providers) -> OpResult {
-    let shuffle = opt_bool(data, "shuffle")?.unwrap_or(false);
+    let shuffle = opt_bool(data, "shuffled")?.unwrap_or(false);
     p.play_all(shuffle).map_err(host_error)?;
     Ok(json!({}))
 }
@@ -769,15 +769,15 @@ pub(super) fn sort_field(data: &Value) -> Result<Option<SortField>, V6Error> {
     })
 }
 
-/// Whether `order` asks for descending. Absent is ascending.
+/// Whether `direction` asks for descending. Absent is ascending.
 pub(super) fn descending(data: &Value) -> Result<bool, V6Error> {
-    match opt_str(data, "order")? {
+    match opt_str(data, "direction")? {
         None | Some("asc") => Ok(false),
         Some("desc") => Ok(true),
         Some(other) => Err(V6Error::field(
             ErrorCode::InvalidField,
-            "order",
-            format!("unknown order: {other}"),
+            "direction",
+            format!("unknown direction: {other}"),
         )),
     }
 }
@@ -1595,7 +1595,7 @@ mod tests {
         let names = |order: &str| {
             let out = dispatch(
                 "library_albums",
-                &json!({ "artist": "Band", "sort": "original_year", "order": order }),
+                &json!({ "artist": "Band", "sort": "original_year", "direction": order }),
                 &m,
                 None,
                 Some(&cache),
@@ -1978,7 +1978,7 @@ mod tests {
         };
         let out = dispatch(
             "library_genres",
-            &json!({ "sort": "name", "order": "desc" }),
+            &json!({ "sort": "name", "direction": "desc" }),
             &m,
             None,
             None,
@@ -2004,18 +2004,18 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_order_is_refused() {
+    fn an_unknown_direction_is_refused() {
         let m = MockProviders::default();
         let err = dispatch(
             "library_genres",
-            &json!({ "sort": "name", "order": "sideways" }),
+            &json!({ "sort": "name", "direction": "sideways" }),
             &m,
             None,
             None,
         )
         .unwrap()
         .unwrap_err();
-        assert_eq!(err.field.as_deref(), Some("order"));
+        assert_eq!(err.field.as_deref(), Some("direction"));
     }
 
     /// Albums sort by the artist shown beside them as well as by their own name.
@@ -2486,7 +2486,7 @@ mod tests {
         let m = MockProviders::default();
         let out = dispatch(
             "library_play_all",
-            &json!({ "shuffle": true }),
+            &json!({ "shuffled": true }),
             &m,
             None,
             None,

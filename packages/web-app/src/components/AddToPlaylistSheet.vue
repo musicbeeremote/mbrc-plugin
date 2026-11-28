@@ -154,11 +154,11 @@ function folderOf(entryName: string): string {
           {{ $t('playlists.pick.none') }}
         </p>
         <ul>
-          <li v-for="entry in targets" :key="entry.url">
+          <li v-for="entry in targets" :key="entry.playlist_id">
             <button
               class="flex w-full items-center gap-3 rounded-control px-2 py-2.5 text-left transition-colors hover:bg-surface-2/60 disabled:opacity-40"
               :disabled="busy"
-              @click="addTo(entry.url, playlistLabel(entry))"
+              @click="addTo(entry.playlist_id, playlistLabel(entry))"
             >
               <IconPlaylists class="size-4 shrink-0 text-outline" />
               <span class="min-w-0 flex-1 truncate text-sm">{{ playlistLabel(entry) }}</span>

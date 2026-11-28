@@ -210,7 +210,7 @@ export const useQueueStore = defineStore('queue', () => {
     await mutate(Op.NowPlayingListRemove, { orders })
   }
   async function move(from: number, to: number) {
-    await mutate(Op.NowPlayingListMove, { from, to })
+    await mutate(Op.NowPlayingListMove, { orders: [from], to })
   }
   async function clear() {
     await mutate(Op.NowPlayingListClear, {})

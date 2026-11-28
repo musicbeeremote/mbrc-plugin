@@ -787,7 +787,7 @@ mod tests {
         let mut s = guest_at_a_party();
         for line in [
             r#"{"id":4,"kind":"request","op":"player_status","data":{}}"#,
-            r#"{"id":5,"kind":"request","op":"now_playing_queue","data":{"paths":["a"],"mode":"last"}}"#,
+            r#"{"id":5,"kind":"request","op":"now_playing_queue","data":{"srcs":["a"],"mode":"last"}}"#,
             r#"{"id":6,"kind":"request","op":"ping","data":{}}"#,
         ] {
             let reply = feed(&mut s, line);

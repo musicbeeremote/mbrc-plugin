@@ -257,7 +257,7 @@ export const PodcastEpisodeSchema = z.object({
 export type PodcastEpisode = z.infer<typeof PodcastEpisodeSchema>
 
 export const PlaylistEntrySchema = z.object({
-  url: z.string(),
+  playlist_id: z.string(),
   name: z.string(),
   /** False for an auto playlist, which is a rule rather than a list. */
   editable: z.boolean(),

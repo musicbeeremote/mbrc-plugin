@@ -20,7 +20,7 @@ describe('playlist store', () => {
     await store.load('playlist://x')
 
     expect(lastCall()[0]).toBe('playlist_tracks')
-    expect(lastCall()[1]).toMatchObject({ url: 'playlist://x', offset: 0 })
+    expect(lastCall()[1]).toMatchObject({ playlist_id: 'playlist://x', offset: 0 })
     expect(store.name).toBe('My Playlist')
     expect(store.version).toBe('abc123')
     expect(store.tracks).toHaveLength(2)

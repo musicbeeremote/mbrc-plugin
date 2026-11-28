@@ -183,7 +183,7 @@ export const useMediaStore = defineStore('media', () => {
       ...scope,
       mode,
       ...(play ? { play } : {}),
-      ...(shuffle ? { shuffle } : {}),
+      ...(shuffle ? { shuffled: true } : {}),
     })
     return result.count
   }

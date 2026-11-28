@@ -342,7 +342,7 @@ fn announce_playing_edit(core: &Core, tagged: &[String]) {
     core.now_playing.refresh_track_bundle();
     core.v6_broadcaster.broadcast(&[mbrc_wire::v6::event(
         "now_playing_tags_changed",
-        serde_json::json!({ "path": playing }),
+        serde_json::json!({ "src": playing }),
     )]);
 }
 

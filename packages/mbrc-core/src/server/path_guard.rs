@@ -306,12 +306,12 @@ pub(crate) fn first_refused<'a>(
 /// Read by key rather than per op, so an op added later with one of these names is
 /// covered without having to remember this check.
 pub(crate) fn named_paths(data: &Value) -> Vec<(&'static str, &str)> {
-    let mut named: Vec<(&'static str, &str)> = ["src", "path", "play", "url"]
+    let mut named: Vec<(&'static str, &str)> = ["src", "play", "playlist_id"]
         .into_iter()
         .filter_map(|field| Some((field, data.get(field)?.as_str()?)))
         .collect();
-    if let Some(paths) = data.get("paths").and_then(Value::as_array) {
-        named.extend(paths.iter().filter_map(Value::as_str).map(|p| ("paths", p)));
+    if let Some(srcs) = data.get("srcs").and_then(Value::as_array) {
+        named.extend(srcs.iter().filter_map(Value::as_str).map(|p| ("srcs", p)));
     }
     named
 }
@@ -541,13 +541,13 @@ mod tests {
     #[test]
     fn named_paths_reads_each_field_and_ignores_other_shapes() {
         let data = json!({
-            "src": "a", "path": "b", "play": "c", "url": "d",
-            "paths": ["e", 5, "f"], "query": r"\\not\a\path",
+            "src": "a", "play": "c", "playlist_id": "d",
+            "srcs": ["e", 5, "f"], "query": r"\\not\a\path",
         });
         let named = named_paths(&data);
         let fields: Vec<_> = named.iter().map(|(_, path)| *path).collect();
-        assert_eq!(fields, ["a", "b", "c", "d", "e", "f"]);
-        assert!(named_paths(&json!({"play": true, "paths": "x"})).is_empty());
+        assert_eq!(fields, ["a", "c", "d", "e", "f"]);
+        assert!(named_paths(&json!({"play": true, "srcs": "x"})).is_empty());
     }
 
     fn dispatch(
@@ -565,17 +565,25 @@ mod tests {
         for (op, data, field) in [
             (
                 "now_playing_queue",
-                json!({"paths": [evil], "mode": "last"}),
-                "paths",
+                json!({"srcs": [evil], "mode": "last"}),
+                "srcs",
             ),
             (
                 "now_playing_queue",
-                json!({"paths": ["a.mp3"], "play": evil}),
+                json!({"srcs": ["a.mp3"], "play": evil}),
                 "play",
             ),
             ("track_get", json!({"src": evil}), "src"),
-            ("playlist_tracks", json!({"url": evil}), "url"),
-            ("playlist_delete", json!({"url": evil}), "url"),
+            (
+                "playlist_tracks",
+                json!({"playlist_id": evil}),
+                "playlist_id",
+            ),
+            (
+                "playlist_delete",
+                json!({"playlist_id": evil}),
+                "playlist_id",
+            ),
         ] {
             let host = MockProviders::default();
             let refused = dispatch(op, &data, &host).expect_err(op);
@@ -590,7 +598,7 @@ mod tests {
             track_paths: vec![r"\\nas\music\a.mp3".into()],
             ..Default::default()
         };
-        let data = json!({"paths": [r"\\nas\music\b.mp3"], "mode": "last"});
+        let data = json!({"srcs": [r"\\nas\music\b.mp3"], "mode": "last"});
         assert!(dispatch("now_playing_queue", &data, &host).is_ok());
     }
 

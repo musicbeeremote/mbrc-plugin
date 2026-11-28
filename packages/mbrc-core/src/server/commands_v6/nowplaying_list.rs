@@ -2,7 +2,7 @@
 //!
 //! Per #118 §7 this is ONE canonical list, with no `client_type` fork - the V4
 //! ordered/sequential and album-drop quirks dissolve - plus play / remove / move
-//! / clear / search and queueing. Mutations key on `order`, guarded by the list
+//! / clear / play-a-match and queueing. Mutations key on `order`, guarded by the list
 //! `version`; removal takes a batch of them (#110).
 //!
 //! Two views, selected by `up_next`: the default FULL list in list order,
@@ -18,7 +18,7 @@
 //! `GetNextIndex` is forward-only, so a played track's play order is
 //! unrecoverable - hence the -1 rather than a reordered full list.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
@@ -40,7 +40,7 @@ pub const OPS: &[&str] = &[
     "now_playing_list_remove",
     "now_playing_list_move",
     "now_playing_list_clear",
-    "now_playing_list_search",
+    "now_playing_list_play_match",
     "now_playing_queue",
 ];
 
@@ -57,9 +57,9 @@ pub fn dispatch(
         "now_playing_list" => list(data, p, now_playing, cover_store, cache),
         "now_playing_list_play" => play(data, p, now_playing),
         "now_playing_list_remove" => remove(data, p, now_playing),
-        "now_playing_list_move" => move_item(data, p, now_playing),
+        "now_playing_list_move" => move_items(data, p, now_playing),
         "now_playing_list_clear" => clear(data, p, now_playing),
-        "now_playing_list_search" => search(data, p),
+        "now_playing_list_play_match" => play_match(data, p),
         "now_playing_queue" => queue(data, p),
         _ => return None,
     })
@@ -305,10 +305,73 @@ pub(super) fn orders_highest_first(data: &Value, field: &str) -> Result<Vec<i32>
     Ok(orders)
 }
 
-fn move_item(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult {
-    let from = i32_saturating(req_i64(data, "from")?);
-    let to = i32_saturating(req_i64(data, "to")?);
-    guarded(data, now_playing, || p.move_list_item(from, to))
+/// Lifts the slots in `orders` out, keeping their own order, and puts them back
+/// so the first lands at `to`, the shape `playlist_move_tracks` takes.
+///
+/// MusicBee moves one slot per call, so a batch is one call per slot that has to
+/// move. A host failure part way through still moves the version.
+fn move_items(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult {
+    let mut orders = orders_highest_first(data, "orders")?;
+    orders.reverse();
+    let to = req_i64(data, "to")?;
+    check_version(data, now_playing)?;
+    let len = p.now_playing_list_paths().map_err(host_error)?.len();
+    let highest = orders[orders.len() - 1];
+    if highest as usize >= len {
+        return Err(V6Error::field(
+            ErrorCode::InvalidField,
+            "orders",
+            format!("order {highest} is past the end of a {len}-track queue"),
+        ));
+    }
+    let room = len - orders.len();
+    if !(0..=room as i64).contains(&to) {
+        return Err(V6Error::field(
+            ErrorCode::InvalidField,
+            "to",
+            format!("to must be 0..={room} when moving {} tracks", orders.len()),
+        ));
+    }
+    let moved = single_moves(len, &orders, to as usize)
+        .into_iter()
+        .try_for_each(|(from, to)| p.move_list_item(from, to));
+    bump_version(now_playing);
+    moved.map_err(host_error)?;
+    Ok(json!({}))
+}
+
+/// The one-slot moves, each `(from, to)` with `to` the slot it lands in, that
+/// lift `orders` (ascending) out of a `len`-slot list and put them back so the
+/// first lands at `to`.
+///
+/// Each lifted slot goes in right after the one placed before it, the first
+/// before the `to`-th slot that stays, so the slots that stay never reorder.
+fn single_moves(len: usize, orders: &[i32], to: usize) -> Vec<(i32, i32)> {
+    let lifted: HashSet<i32> = orders.iter().copied().collect();
+    let mut slots: Vec<i32> = (0..len as i32).collect();
+    let mut moves = Vec::new();
+    let mut placed: Option<i32> = None;
+    for &item in orders {
+        let Some(from) = slots.iter().position(|&s| s == item) else {
+            continue;
+        };
+        slots.remove(from);
+        let dest = match placed {
+            Some(prev) => slots.iter().position(|&s| s == prev).map_or(0, |i| i + 1),
+            None => slots
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| !lifted.contains(s))
+                .nth(to)
+                .map_or(slots.len(), |(i, _)| i),
+        };
+        slots.insert(dest, item);
+        if from != dest {
+            moves.push((from as i32, dest as i32));
+        }
+        placed = Some(item);
+    }
+    moves
 }
 
 /// Empties the queue. Takes the same optional `version` as the other mutations,
@@ -317,16 +380,16 @@ fn clear(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>)
     guarded(data, now_playing, || p.clear_list())
 }
 
-fn search(data: &Value, p: &dyn Providers) -> OpResult {
+fn play_match(data: &Value, p: &dyn Providers) -> OpResult {
     p.search_list(req_str(data, "query")?).map_err(host_error)?;
     Ok(json!({}))
 }
 
 fn queue(data: &Value, p: &dyn Providers) -> OpResult {
-    let paths = req_str_array(data, "paths")?;
+    let srcs = req_str_array(data, "srcs")?;
     let mode = req_str(data, "mode")?;
     let play = opt_str(data, "play")?.unwrap_or("");
-    p.queue(parse_queue_type(mode)?, paths, play)
+    p.queue(parse_queue_type(mode)?, srcs, play)
         .map_err(host_error)?;
     Ok(json!({}))
 }
@@ -551,7 +614,7 @@ mod tests {
         .unwrap();
         dispatch(
             "now_playing_list_move",
-            &json!({ "from": 1, "to": 4, "version": "0" }),
+            &json!({ "orders": [1], "to": 3, "version": "0" }),
             &m,
             None,
             None,
@@ -566,11 +629,11 @@ mod tests {
     }
 
     #[test]
-    fn queue_maps_mode_and_passes_paths() {
+    fn queue_maps_mode_and_passes_srcs() {
         let m = MockProviders::default();
         dispatch(
             "now_playing_queue",
-            &json!({ "paths": ["x.mp3", "y.mp3"], "mode": "now" }),
+            &json!({ "srcs": ["x.mp3", "y.mp3"], "mode": "now" }),
             &m,
             None,
             None,
@@ -588,7 +651,7 @@ mod tests {
         let m = MockProviders::default();
         let err = dispatch(
             "now_playing_queue",
-            &json!({ "paths": ["x.mp3"] }),
+            &json!({ "srcs": ["x.mp3"] }),
             &m,
             None,
             None,
@@ -606,7 +669,7 @@ mod tests {
         let m = MockProviders::default();
         let err = dispatch(
             "now_playing_queue",
-            &json!({ "paths": ["x.mp3"], "mode": "nowish" }),
+            &json!({ "srcs": ["x.mp3"], "mode": "nowish" }),
             &m,
             None,
             None,
@@ -619,7 +682,7 @@ mod tests {
     }
 
     #[test]
-    fn queue_missing_paths_is_missing_field() {
+    fn queue_missing_srcs_is_missing_field() {
         let m = MockProviders::default();
         let err = dispatch("now_playing_queue", &json!({}), &m, None, None, None)
             .unwrap()
@@ -836,7 +899,7 @@ mod tests {
         for (op, data) in [
             ("now_playing_list_play", json!({ "order": 1 })),
             ("now_playing_list_remove", json!({ "orders": [2] })),
-            ("now_playing_list_move", json!({ "from": 1, "to": 4 })),
+            ("now_playing_list_move", json!({ "orders": [1], "to": 3 })),
             ("now_playing_list_clear", json!({})),
         ] {
             let err = dispatch(op, &data, &m, None, None, None)
@@ -1000,13 +1063,67 @@ mod tests {
     #[test]
     fn every_advertised_op_dispatches() {
         let m = MockProviders::default();
-        let data =
-            json!({ "order": 0, "orders": [0], "from": 0, "to": 0, "query": "q", "paths": ["a"] });
+        let data = json!({ "order": 0, "orders": [0], "to": 0, "query": "q", "srcs": ["a"] });
         for op in OPS {
             assert!(
                 dispatch(op, &data, &m, None, None, None).is_some(),
                 "advertised op {op} is not dispatched"
             );
         }
+    }
+
+    /// Applies `moves` the way MusicBee does: lift one slot, land it at `to`.
+    fn applied(len: usize, moves: &[(i32, i32)]) -> Vec<i32> {
+        let mut slots: Vec<i32> = (0..len as i32).collect();
+        for &(from, to) in moves {
+            let item = slots.remove(from as usize);
+            slots.insert(to as usize, item);
+        }
+        slots
+    }
+
+    /// Every batch of a five-slot queue, to every destination, lands where the
+    /// playlist move would put it.
+    #[test]
+    fn a_queue_move_lands_where_a_playlist_move_would() {
+        let len = 5;
+        for mask in 1u32..(1 << len) {
+            let orders: Vec<i32> = (0..len as i32).filter(|i| mask & (1 << i) != 0).collect();
+            for to in 0..=len - orders.len() {
+                let (mut moved, mut rest): (Vec<i32>, Vec<i32>) =
+                    (0..len as i32).partition(|i| orders.contains(i));
+                let tail = rest.split_off(to);
+                rest.append(&mut moved);
+                rest.extend(tail);
+                assert_eq!(
+                    applied(len, &single_moves(len, &orders, to)),
+                    rest,
+                    "{orders:?} to {to}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_queue_move_skips_a_slot_already_in_place() {
+        assert!(single_moves(5, &[2], 2).is_empty());
+        assert_eq!(single_moves(5, &[0], 3), [(0, 3)]);
+    }
+
+    #[test]
+    fn a_queue_move_past_the_end_or_the_room_left_moves_nothing() {
+        let m = queue_of(5);
+        for (data, field) in [
+            (json!({ "orders": [5], "to": 0, "version": "0" }), "orders"),
+            (json!({ "orders": [0, 1], "to": 4, "version": "0" }), "to"),
+            (json!({ "orders": [0], "to": -1, "version": "0" }), "to"),
+        ] {
+            let err = dispatch("now_playing_list_move", &data, &m, None, None, None)
+                .unwrap()
+                .unwrap_err();
+            assert_eq!(err.code, ErrorCode::InvalidField, "{data}");
+            assert_eq!(err.field.as_deref(), Some(field), "{data}");
+        }
+        assert!(!m.recorded().iter().any(|c| c.starts_with("move_list_item")));
     }
 }

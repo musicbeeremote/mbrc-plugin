@@ -21,7 +21,7 @@ const FIELDS = [
 function serve(tags: Record<string, unknown>, write?: () => unknown) {
   call.mockImplementation(async (op, data) => {
     if (op === 'tag_fields') return { fields: FIELDS }
-    if (op === 'now_playing_tags') return { path: '/a.flac', tags }
+    if (op === 'now_playing_tags') return { src: '/a.flac', tags }
     if (op === 'tag_values') return { key: data?.key, values: [{ value: 'Rock', count: 3 }] }
     if (op === 'now_playing_set_tag') return write ? write() : { ...data }
     return {}
@@ -53,7 +53,7 @@ describe('the tag editor store', () => {
 
   it('writes against the track it was opened on and keeps the read-back', async () => {
     serve({ title: 'A', genre: ['Rock'] }, () => ({
-      path: '/a.flac',
+      src: '/a.flac',
       key: 'genre',
       value: ['Rock', 'Jazz'],
     }))
@@ -63,7 +63,7 @@ describe('the tag editor store', () => {
     await tags.save('genre', ['Rock', 'Jazz'])
 
     expect(call).toHaveBeenCalledWith('now_playing_set_tag', {
-      path: '/a.flac',
+      src: '/a.flac',
       key: 'genre',
       value: ['Rock', 'Jazz'],
     })
@@ -140,11 +140,11 @@ describe('the tag editor store', () => {
         releaseOld.push(resolve)
       }),
     )
-    call.mockResolvedValueOnce({ path: '/new.flac', tags: { title: 'New' } })
+    call.mockResolvedValueOnce({ src: '/new.flac', tags: { title: 'New' } })
 
     const older = tags.load()
     await tags.load()
-    releaseOld[0]?.({ path: '/old.flac', tags: { title: 'Old' } })
+    releaseOld[0]?.({ src: '/old.flac', tags: { title: 'Old' } })
     await older
 
     expect(tags.path).toBe('/new.flac')
@@ -169,7 +169,7 @@ describe('the tag editor store', () => {
     await tags.load()
     call.mockReset()
     call.mockRejectedValueOnce(new Error('socket closed'))
-    call.mockResolvedValue({ path: '/a.flac', tags: { title: 'A' } })
+    call.mockResolvedValue({ src: '/a.flac', tags: { title: 'A' } })
 
     await expect(tags.save('title', 'B')).resolves.toBe(false)
     expect(tags.refusal).toMatchObject({ key: 'title', message: 'socket closed' })

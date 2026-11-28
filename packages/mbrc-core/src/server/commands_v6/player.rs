@@ -89,10 +89,9 @@ fn set_mute(data: &Value, p: &dyn Providers) -> OpResult {
 ///
 /// Answers with the mode asked for, not a fresh read. MusicBee applies auto-DJ
 /// asynchronously, so a read taken in the same breath as the write describes
-/// the state before it, and no `shuffle_changed` event exists to correct the
-/// client later. A setter that errors on refusal is what makes that safe.
+/// the state before it. A setter that errors on refusal is what makes that safe.
 fn set_shuffle(data: &Value, p: &dyn Providers) -> OpResult {
-    let mode = req_str(data, "mode")?;
+    let mode = req_str(data, "shuffle")?;
     match mode {
         "off" => {
             p.set_shuffle(false).map_err(host_error)?;
@@ -113,11 +112,11 @@ fn set_shuffle(data: &Value, p: &dyn Providers) -> OpResult {
             ));
         }
     }
-    Ok(json!({ "mode": mode }))
+    Ok(json!({ "shuffle": mode }))
 }
 
 fn set_repeat(data: &Value, p: &dyn Providers) -> OpResult {
-    let repeat = match req_str(data, "mode")? {
+    let repeat = match req_str(data, "repeat")? {
         "none" => RepeatMode::None,
         "all" => RepeatMode::All,
         "one" => RepeatMode::One,
@@ -129,7 +128,7 @@ fn set_repeat(data: &Value, p: &dyn Providers) -> OpResult {
         }
     };
     p.set_repeat(repeat).map_err(host_error)?;
-    Ok(json!({ "mode": repeat_str(repeat) }))
+    Ok(json!({ "repeat": repeat_str(repeat) }))
 }
 
 /// Turns scrobbling on or off.
@@ -138,7 +137,7 @@ fn set_repeat(data: &Value, p: &dyn Providers) -> OpResult {
 /// blocking login modal - so that is a precondition error rather than a generic
 /// internal failure.
 fn set_scrobbling(data: &Value, p: &dyn Providers) -> OpResult {
-    let enabled = req_bool(data, "enabled")?;
+    let enabled = req_bool(data, "scrobbling")?;
     if enabled && !p.has_lastfm_account().map_err(host_error)? {
         return Err(V6Error::new(
             ErrorCode::PreconditionFailed,
@@ -146,7 +145,7 @@ fn set_scrobbling(data: &Value, p: &dyn Providers) -> OpResult {
         ));
     }
     p.set_scrobble(enabled).map_err(host_error)?;
-    Ok(json!({ "enabled": p.player_state().map_err(host_error)?.scrobble }))
+    Ok(json!({ "scrobbling": p.player_state().map_err(host_error)?.scrobble }))
 }
 
 /// Stops playback at the end of the current track, or cancels that.
@@ -155,9 +154,9 @@ fn set_scrobbling(data: &Value, p: &dyn Providers) -> OpResult {
 /// knows the current value from the player state and the change event, and a
 /// toggle racing a change from MusicBee's own window lands on the wrong one.
 fn set_stop_after_current(data: &Value, p: &dyn Providers) -> OpResult {
-    let enabled = req_bool(data, "enabled")?;
+    let enabled = req_bool(data, "stop_after_current")?;
     p.set_stop_after_current(enabled).map_err(host_error)?;
-    Ok(json!({ "enabled": p.player_state().map_err(host_error)?.stop_after_current }))
+    Ok(json!({ "stop_after_current": p.player_state().map_err(host_error)?.stop_after_current }))
 }
 
 /// Full player state (a pure read - served from the now-playing cache when wired).
@@ -301,8 +300,8 @@ mod tests {
     fn set_shuffle_autodj_sets_both_and_replies_mode() {
         let mut m = mock();
         m.player_state.shuffle = ShuffleMode::AutoDj;
-        let out = run("player_set_shuffle", json!({ "mode": "autodj" }), &m).unwrap();
-        assert_eq!(out, json!({ "mode": "autodj" }));
+        let out = run("player_set_shuffle", json!({ "shuffle": "autodj" }), &m).unwrap();
+        assert_eq!(out, json!({ "shuffle": "autodj" }));
         let calls = m.recorded();
         assert!(calls.contains(&"set_shuffle(true)".to_string()));
         assert!(calls.contains(&"set_auto_dj(true)".to_string()));
@@ -311,14 +310,14 @@ mod tests {
     #[test]
     fn set_shuffle_unknown_mode_is_invalid_field() {
         let m = mock();
-        let err = run("player_set_shuffle", json!({ "mode": "sideways" }), &m).unwrap_err();
+        let err = run("player_set_shuffle", json!({ "shuffle": "sideways" }), &m).unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidField);
     }
 
     #[test]
     fn enabling_scrobbling_without_lastfm_is_a_failed_precondition() {
         let m = mock(); // has_lastfm_account defaults false
-        let err = run("player_set_scrobbling", json!({ "enabled": true }), &m).unwrap_err();
+        let err = run("player_set_scrobbling", json!({ "scrobbling": true }), &m).unwrap_err();
         assert_eq!(err.code, ErrorCode::PreconditionFailed);
         // The set command was never attempted.
         assert!(!m.recorded().iter().any(|c| c.starts_with("set_scrobble")));
@@ -330,14 +329,14 @@ mod tests {
             has_lastfm_account: true,
             ..mock()
         };
-        run("player_set_scrobbling", json!({ "enabled": true }), &m).unwrap();
+        run("player_set_scrobbling", json!({ "scrobbling": true }), &m).unwrap();
         assert!(m.recorded().iter().any(|c| c.starts_with("set_scrobble")));
     }
 
     #[test]
     fn disabling_scrobbling_skips_the_lastfm_check() {
         let m = mock(); // no account, but disabling is always allowed
-        run("player_set_scrobbling", json!({ "enabled": false }), &m).unwrap();
+        run("player_set_scrobbling", json!({ "scrobbling": false }), &m).unwrap();
         assert!(m.recorded().iter().any(|c| c.starts_with("set_scrobble")));
     }
 
@@ -347,19 +346,19 @@ mod tests {
         // applying the change a moment after the call returns.
         let m = mock();
 
-        let shuffle = run("player_set_shuffle", json!({ "mode": "autodj" }), &m).unwrap();
-        assert_eq!(shuffle["mode"], "autodj");
+        let shuffle = run("player_set_shuffle", json!({ "shuffle": "autodj" }), &m).unwrap();
+        assert_eq!(shuffle["shuffle"], "autodj");
 
-        let repeat = run("player_set_repeat", json!({ "mode": "all" }), &m).unwrap();
-        assert_eq!(repeat["mode"], "all");
+        let repeat = run("player_set_repeat", json!({ "repeat": "all" }), &m).unwrap();
+        assert_eq!(repeat["repeat"], "all");
     }
 
     #[test]
     fn set_repeat_maps_and_reads_back() {
         let mut m = mock();
         m.player_state.repeat = RepeatMode::All;
-        let out = run("player_set_repeat", json!({ "mode": "all" }), &m).unwrap();
-        assert_eq!(out, json!({ "mode": "all" }));
+        let out = run("player_set_repeat", json!({ "repeat": "all" }), &m).unwrap();
+        assert_eq!(out, json!({ "repeat": "all" }));
         assert!(m.recorded().contains(&"set_repeat(All)".to_string()));
     }
 
@@ -369,11 +368,11 @@ mod tests {
         m.player_state.stop_after_current = true;
         let out = run(
             "player_set_stop_after_current",
-            json!({ "enabled": true }),
+            json!({ "stop_after_current": true }),
             &m,
         )
         .unwrap();
-        assert_eq!(out, json!({ "enabled": true }));
+        assert_eq!(out, json!({ "stop_after_current": true }));
         assert!(
             m.recorded()
                 .contains(&"set_stop_after_current(true)".to_string())
@@ -383,7 +382,7 @@ mod tests {
     /// V4 spells this one as a toggle. V6 does not: a client that reads the
     /// state and asks for a value cannot land on the wrong one.
     #[test]
-    fn stop_after_current_refuses_a_missing_or_non_boolean_enabled() {
+    fn stop_after_current_refuses_a_missing_or_non_boolean_value() {
         let m = mock();
         assert_eq!(
             run("player_set_stop_after_current", json!({}), &m)
@@ -394,7 +393,7 @@ mod tests {
         assert_eq!(
             run(
                 "player_set_stop_after_current",
-                json!({ "enabled": "toggle" }),
+                json!({ "stop_after_current": "toggle" }),
                 &m
             )
             .unwrap_err()

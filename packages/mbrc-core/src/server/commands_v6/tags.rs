@@ -111,7 +111,7 @@ fn now_playing_tags(data: &Value, p: &dyn Providers, cache: Option<&MetadataCach
     ids.push(DISPLAY_ARTIST);
     let read = p.now_playing_tags(ids).map_err(host_error)?;
     if read.path.is_empty() {
-        return Ok(json!({ "path": null, "tags": {} }));
+        return Ok(json!({ "src": null, "tags": {} }));
     }
     let display = read.values.get(wanted.len()).map_or("", String::as_str);
     let rows = if wanted.iter().any(|f| f.multi == Multi::Inferred) {
@@ -126,11 +126,11 @@ fn now_playing_tags(data: &Value, p: &dyn Providers, cache: Option<&MetadataCach
             shaped_field(field, raw, display, is_multi(field, &rows)),
         );
     }
-    Ok(json!({ "path": read.path, "tags": tags }))
+    Ok(json!({ "src": read.path, "tags": tags }))
 }
 
 fn set_tag(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
-    let path = req_str(data, "path")?;
+    let path = req_str(data, "src")?;
     let field = field_for(data, "key")?;
     let (stored, as_list) = match field.form {
         Form::Plain => stored_value(field, data.get("value"))?,
@@ -164,7 +164,7 @@ fn set_tag(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> Op
         ));
     }
     let value = shaped_field(field, &result.value, "", as_list);
-    Ok(json!({ "path": path, "key": field.key, "value": value }))
+    Ok(json!({ "src": path, "key": field.key, "value": value }))
 }
 
 /// The credits stored for a new list of names: the names replace the artists
@@ -534,7 +534,7 @@ mod tests {
             ),
             (
                 "now_playing_set_tag",
-                json!({ "path": "/a.flac", "key": "bitrate", "value": "x" }),
+                json!({ "src": "/a.flac", "key": "bitrate", "value": "x" }),
                 "key",
             ),
         ] {
@@ -552,7 +552,7 @@ mod tests {
             &library(),
         )
         .unwrap();
-        assert_eq!(out["path"], "/a.flac");
+        assert_eq!(out["src"], "/a.flac");
         assert_eq!(out["tags"]["genre"], json!(["Rock", "Jazz"]));
         assert_eq!(out["tags"]["custom1"], "8");
         assert_eq!(out["tags"]["custom2"], json!(["Bass", "Cello"]));
@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn now_playing_tags_with_nothing_playing_is_a_null_path() {
         let out = run("now_playing_tags", json!({}), &MockProviders::default()).unwrap();
-        assert_eq!(out, json!({ "path": null, "tags": {} }));
+        assert_eq!(out, json!({ "src": null, "tags": {} }));
     }
 
     #[test]
@@ -570,7 +570,7 @@ mod tests {
         let m = library();
         let out = run(
             "now_playing_set_tag",
-            json!({ "path": "/a.flac", "key": "genre", "value": ["Rock", " Blues ", ""] }),
+            json!({ "src": "/a.flac", "key": "genre", "value": ["Rock", " Blues ", ""] }),
             &m,
         )
         .unwrap();
@@ -580,7 +580,7 @@ mod tests {
         );
         assert_eq!(
             out,
-            json!({ "path": "/a.flac", "key": "genre", "value": ["Rock", "Blues"] })
+            json!({ "src": "/a.flac", "key": "genre", "value": ["Rock", "Blues"] })
         );
     }
 
@@ -594,7 +594,7 @@ mod tests {
         ] {
             let err = run(
                 "now_playing_set_tag",
-                json!({ "path": "/a.flac", "key": key, "value": value }),
+                json!({ "src": "/a.flac", "key": key, "value": value }),
                 &m,
             )
             .unwrap_err();
@@ -616,7 +616,7 @@ mod tests {
         m.dropped_fields = vec![CUSTOM2];
         let err = run(
             "now_playing_set_tag",
-            json!({ "path": "/a.flac", "key": "custom2", "value": ["Viola"] }),
+            json!({ "src": "/a.flac", "key": "custom2", "value": ["Viola"] }),
             &m,
         )
         .unwrap_err();
@@ -649,7 +649,7 @@ mod tests {
         m.dropped_fields = vec![48];
         let err = run(
             "now_playing_set_tag",
-            json!({ "path": "/a.flac", "key": "custom3", "value": "x" }),
+            json!({ "src": "/a.flac", "key": "custom3", "value": "x" }),
             &m,
         )
         .unwrap_err();
@@ -658,7 +658,7 @@ mod tests {
 
         let cleared = run(
             "now_playing_set_tag",
-            json!({ "path": "/a.flac", "key": "custom3", "value": "" }),
+            json!({ "src": "/a.flac", "key": "custom3", "value": "" }),
             &m,
         );
         assert!(cleared.is_ok(), "clearing keeps nothing by design");
@@ -670,7 +670,7 @@ mod tests {
         let m = library();
         let err = run(
             "now_playing_set_tag",
-            json!({ "path": "/b.flac", "key": "title", "value": "New" }),
+            json!({ "src": "/b.flac", "key": "title", "value": "New" }),
             &m,
         )
         .unwrap_err();
@@ -697,7 +697,7 @@ mod tests {
 
         dispatch(
             "now_playing_set_tag",
-            &json!({ "path": "/a.flac", "key": "custom2", "value": ["Cello Bow"] }),
+            &json!({ "src": "/a.flac", "key": "custom2", "value": ["Cello Bow"] }),
             &m,
             Some(&cache),
         )
@@ -734,7 +734,7 @@ mod tests {
         op("tag_fields", json!({}));
         op(
             "now_playing_set_tag",
-            json!({ "path": "/a.flac", "key": "custom2", "value": ["Viola"] }),
+            json!({ "src": "/a.flac", "key": "custom2", "value": ["Viola"] }),
         );
         let values = op("tag_values", json!({ "key": "custom2" }));
         op("now_playing_tags", json!({}));
@@ -749,7 +749,7 @@ mod tests {
         let m = library();
         let out = run(
             "now_playing_set_tag",
-            json!({ "path": "/a.flac", "key": "lyrics", "value": "La la" }),
+            json!({ "src": "/a.flac", "key": "lyrics", "value": "La la" }),
             &m,
         )
         .unwrap();
@@ -818,7 +818,7 @@ mod tests {
         let m = split_library();
         let out = run(
             "now_playing_set_tag",
-            json!({ "path": "/a.flac", "key": "artist", "value": ["A", "B", "E"] }),
+            json!({ "src": "/a.flac", "key": "artist", "value": ["A", "B", "E"] }),
             &m,
         )
         .unwrap();
@@ -844,7 +844,7 @@ mod tests {
             .extend([(32, "A & B".to_string()), (33, "A feat. B\0".to_string())]);
         run(
             "now_playing_set_tag",
-            json!({ "path": "/a.flac", "key": "artist", "value": ["A & B"] }),
+            json!({ "src": "/a.flac", "key": "artist", "value": ["A & B"] }),
             &m,
         )
         .unwrap();
@@ -861,7 +861,7 @@ mod tests {
         let m = split_library();
         let out = run(
             "now_playing_set_tag",
-            json!({ "path": "/a.flac", "key": "artist_credits", "value": [
+            json!({ "src": "/a.flac", "key": "artist_credits", "value": [
                 { "name": "A", "role": "artist" },
                 { "name": "D", "role": "remixer" },
             ] }),
@@ -880,7 +880,7 @@ mod tests {
         let m = split_library();
         let err = run(
             "now_playing_set_tag",
-            json!({ "path": "/a.flac", "key": "artist_credits", "value": [
+            json!({ "src": "/a.flac", "key": "artist_credits", "value": [
                 { "name": "A", "role": "producer" },
             ] }),
             &m,

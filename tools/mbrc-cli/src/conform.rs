@@ -309,7 +309,7 @@ fn tag_contract(c: &mut V6Client, ops: &[String], r: &mut Report) {
         let fields = fields["fields"].as_array().cloned().unwrap_or_default();
         expect(!fields.is_empty(), "tag_fields listed no field")?;
         let read = c.request("now_playing_tags", json!({}))?.ok()?;
-        if read["path"].is_null() {
+        if read["src"].is_null() {
             return Ok(());
         }
         for field in &fields {
@@ -499,7 +499,7 @@ fn list_contract(c: &mut V6Client, ops: &[String], allow_writes: bool, r: &mut R
             let to = items[1]["order"].as_i64().ok_or("item has no order")?;
             let resp = c.request(
                 "now_playing_list_move",
-                json!({ "from": from, "to": to, "version": format!("{version}-stale") }),
+                json!({ "orders": [from], "to": to, "version": format!("{version}-stale") }),
             )?;
             let code = resp.err_code()?;
             expect(
@@ -852,10 +852,19 @@ fn player_mode_writes(
                 .as_bool()
                 .ok_or("no current stop_after_current")?;
             c.clear_events();
-            let resp = c.request("player_set_stop_after_current", json!({ "enabled": !cur }))?;
-            expect(resp.ok()?["enabled"] == json!(!cur), "not echoed")?;
+            let resp = c.request(
+                "player_set_stop_after_current",
+                json!({ "stop_after_current": !cur }),
+            )?;
+            expect(
+                resp.ok()?["stop_after_current"] == json!(!cur),
+                "not echoed",
+            )?;
             c.wait_event("stop_after_current_changed")?;
-            c.request("player_set_stop_after_current", json!({ "enabled": cur }))?;
+            c.request(
+                "player_set_stop_after_current",
+                json!({ "stop_after_current": cur }),
+            )?;
             c.clear_events();
             Ok(())
         });
@@ -864,11 +873,11 @@ fn player_mode_writes(
     // warning (the op is still wired), not a run failure.
     if has("player_set_scrobbling") {
         let cur = status["scrobbling"].as_bool().unwrap_or(false);
-        match c.request("player_set_scrobbling", json!({ "enabled": !cur })) {
+        match c.request("player_set_scrobbling", json!({ "scrobbling": !cur })) {
             Err(e) => r.fail("player_set_scrobbling", &e),
             Ok(resp) => match &resp.result {
-                Ok(d) if d["enabled"] == json!(!cur) => {
-                    let _ = c.request("player_set_scrobbling", json!({ "enabled": cur }));
+                Ok(d) if d["scrobbling"] == json!(!cur) => {
+                    let _ = c.request("player_set_scrobbling", json!({ "scrobbling": cur }));
                     r.pass("player_set_scrobbling (restore)", "");
                 }
                 Ok(_) => r.fail("player_set_scrobbling", "not echoed"),
@@ -957,7 +966,7 @@ fn queue_writes(
     r.check("now_playing_queue appends in order", || {
         c.request(
             "now_playing_queue",
-            json!({ "paths": fixtures, "mode": "last" }),
+            json!({ "srcs": fixtures, "mode": "last" }),
         )?
         .ok()?;
         wait_for_queue(c, start + fixtures.len())?;
@@ -972,10 +981,10 @@ fn queue_writes(
         let (version, _) = queue_tail(c, start)?;
         c.request(
             "now_playing_list_move",
-            json!({ "from": start, "to": start + 2, "version": version }),
+            json!({ "orders": [start], "to": start + 2, "version": version }),
         )?
         .ok()?;
-        let (_, tail) = queue_tail(c, start)?;
+        let (moved_version, tail) = queue_tail(c, start)?;
         let moved = vec![
             fixtures[1].clone(),
             fixtures[2].clone(),
@@ -985,9 +994,24 @@ fn queue_writes(
             tail == moved,
             &format!("after the move {tail:?}, not {moved:?}"),
         )?;
+        c.request(
+            "now_playing_list_move",
+            json!({ "orders": [start + 1, start + 2], "to": start, "version": moved_version }),
+        )?
+        .ok()?;
+        let (_, tail) = queue_tail(c, start)?;
+        let together = vec![
+            fixtures[2].clone(),
+            fixtures[0].clone(),
+            fixtures[1].clone(),
+        ];
+        expect(
+            tail == together,
+            &format!("after moving two {tail:?}, not {together:?}"),
+        )?;
         let stale = c.request(
             "now_playing_list_move",
-            json!({ "from": start, "to": start + 1, "version": version }),
+            json!({ "orders": [start], "to": start + 1, "version": version }),
         )?;
         expect(
             stale.err_code()? == "stale_list",
@@ -1119,7 +1143,7 @@ fn playlist_writes(
     }
     // A run that died before its delete left its playlist; take it first.
     for url in fixture_playlist_urls(c).unwrap_or_default() {
-        let _ = c.request("playlist_delete", json!({ "url": url }));
+        let _ = c.request("playlist_delete", json!({ "playlist_id": url }));
     }
 
     let mut url = String::new();
@@ -1127,12 +1151,17 @@ fn playlist_writes(
         let made = c
             .request(
                 "playlist_create",
-                json!({ "name": FIXTURE_PLAYLIST, "paths": &fixtures[..2] }),
+                json!({ "name": FIXTURE_PLAYLIST, "srcs": &fixtures[..2] }),
             )?
             .ok()?;
-        url = made["url"].as_str().ok_or("no url")?.to_string();
+        url = made["playlist_id"]
+            .as_str()
+            .ok_or("no playlist_id")?
+            .to_string();
         let tracks = |c: &mut V6Client, url: &str| -> Result<Vec<String>, String> {
-            let data = c.request("playlist_tracks", json!({ "url": url }))?.ok()?;
+            let data = c
+                .request("playlist_tracks", json!({ "playlist_id": url }))?
+                .ok()?;
             Ok(srcs(&data["items"]))
         };
         let pick = |order: &[usize]| -> Vec<String> {
@@ -1143,7 +1172,7 @@ fn playlist_writes(
         let added = c
             .request(
                 "playlist_add_tracks",
-                json!({ "url": url, "paths": [&fixtures[2]], "version": made["version"] }),
+                json!({ "playlist_id": url, "srcs": [&fixtures[2]], "version": made["version"] }),
             )?
             .ok()?;
         expect(added["added"] == json!(1), "added is not 1")?;
@@ -1153,14 +1182,14 @@ fn playlist_writes(
         let moved = c
             .request(
                 "playlist_move_tracks",
-                json!({ "url": url, "from_orders": [0], "to_order": 2, "version": added["version"] }),
+                json!({ "playlist_id": url, "orders": [0], "to": 2, "version": added["version"] }),
             )?
             .ok()?;
         expect(tracks(c, &url)? == pick(&[1, 2, 0]), "after move")?;
 
         let stale = c.request(
             "playlist_remove_tracks",
-            json!({ "url": url, "orders": [0], "version": stale_version }),
+            json!({ "playlist_id": url, "orders": [0], "version": stale_version }),
         )?;
         expect(
             stale.err_code()? == "stale_list",
@@ -1170,14 +1199,14 @@ fn playlist_writes(
         let removed = c
             .request(
                 "playlist_remove_tracks",
-                json!({ "url": url, "orders": [0], "version": moved["version"] }),
+                json!({ "playlist_id": url, "orders": [0], "version": moved["version"] }),
             )?
             .ok()?;
         expect(tracks(c, &url)? == pick(&[2, 0]), "after remove")?;
 
         c.request(
             "playlist_set_tracks",
-            json!({ "url": url, "paths": fixtures, "version": removed["version"] }),
+            json!({ "playlist_id": url, "srcs": fixtures, "version": removed["version"] }),
         )?
         .ok()?;
         expect(tracks(c, &url)? == pick(&[0, 1, 2]), "after set")
@@ -1187,14 +1216,15 @@ fn playlist_writes(
         if url.is_empty() {
             return Err("nothing was created to delete".into());
         }
-        c.request("playlist_delete", json!({ "url": url }))?.ok()?;
+        c.request("playlist_delete", json!({ "playlist_id": url }))?
+            .ok()?;
         expect(
             fixture_playlist_urls(c)?.is_empty(),
             "the playlist is still listed",
         )
     });
     for leftover in fixture_playlist_urls(c).unwrap_or_default() {
-        let _ = c.request("playlist_delete", json!({ "url": leftover }));
+        let _ = c.request("playlist_delete", json!({ "playlist_id": leftover }));
     }
 }
 
@@ -1205,7 +1235,7 @@ fn fixture_playlist_urls(c: &mut V6Client) -> Result<Vec<String>, String> {
         .into_iter()
         .flatten()
         .filter(|p| p["name"] == json!(FIXTURE_PLAYLIST))
-        .filter_map(|p| p["url"].as_str().map(String::from))
+        .filter_map(|p| p["playlist_id"].as_str().map(String::from))
         .collect())
 }
 
@@ -1223,7 +1253,7 @@ fn report_unrun_writes(r: &mut Report, has: &impl Fn(&str) -> bool) {
         "now_playing_set_tag",
         "now_playing_set_rating",
         "now_playing_set_lfm",
-        "now_playing_list_search",
+        "now_playing_list_play_match",
         "now_playing_list_play",
         "now_playing_list_clear",
         "library_play_all",
@@ -1262,12 +1292,13 @@ fn restore_enum(
     let other = if cur == a { b } else { a };
     r.check(&format!("{op} + {event} (restore)"), || {
         c.clear_events();
+        let key = event.trim_end_matches("_changed");
         expect(
-            c.request(op, json!({ "mode": other }))?.ok()?["mode"] == json!(other),
-            "mode not echoed",
+            c.request(op, json!({ key: other }))?.ok()?[key] == json!(other),
+            "the value was not echoed",
         )?;
         c.wait_event(event)?;
-        c.request(op, json!({ "mode": cur }))?;
+        c.request(op, json!({ key: cur }))?;
         c.clear_events();
         Ok(())
     });
@@ -1311,7 +1342,7 @@ fn track_schema_check(c: &mut V6Client, ops: &[String]) -> Result<usize, String>
         }
     }
     if ops.iter().any(|o| o == "library_albums") {
-        let newest = json!({ "limit": 20, "sort": "original_year", "order": "desc" });
+        let newest = json!({ "limit": 20, "sort": "original_year", "direction": "desc" });
         if let Ok(d) = c.request("library_albums", newest)?.ok() {
             for item in d["items"].as_array().into_iter().flatten() {
                 check_album_years(item)?;

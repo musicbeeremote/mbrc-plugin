@@ -42,9 +42,9 @@ describe("v6 adapter", () => {
     np.lfm = "Love";
     expect(env(a.toggleMute(np)).op).toBe("player_set_mute");
     expect(env(a.toggleMute(np)).data).toEqual({ muted: true });
-    expect(env(a.toggleShuffle(np)).data).toEqual({ mode: "shuffle" });
-    expect(env(a.toggleRepeat(np)).data).toEqual({ mode: "one" }); // All -> One
-    expect(env(a.toggleLove(np)).data).toEqual({ status: "normal" }); // Love -> normal
+    expect(env(a.toggleShuffle(np)).data).toEqual({ shuffle: "shuffle" });
+    expect(env(a.toggleRepeat(np)).data).toEqual({ repeat: "one" }); // All -> One
+    expect(env(a.toggleLove(np)).data).toEqual({ lfm_status: "normal" }); // Love -> normal
     const seek = env(a.seek(30000.7));
     expect(seek).toMatchObject({ kind: "request", op: "now_playing_seek", data: { position_ms: 30001 } });
     expect(typeof seek.id).toBe("number");
@@ -106,11 +106,11 @@ describe("v6 adapter", () => {
     np.lfm = "Normal";
     // Each setter registers its id; its reply echoes the new canonical value.
     const shufId = env(a.toggleShuffle(np)).id;
-    const shuf = a.fold(rx({ kind: "response", id: shufId, raw: JSON.stringify({ id: shufId, kind: "response", data: { mode: "shuffle" } }) }));
+    const shuf = a.fold(rx({ kind: "response", id: shufId, raw: JSON.stringify({ id: shufId, kind: "response", data: { shuffle: "shuffle" } }) }));
     expect(shuf.patch.shuffle).toBe("shuffle");
 
     const repId = env(a.toggleRepeat(np)).id;
-    const rep = a.fold(rx({ kind: "response", id: repId, raw: JSON.stringify({ id: repId, kind: "response", data: { mode: "all" } }) }));
+    const rep = a.fold(rx({ kind: "response", id: repId, raw: JSON.stringify({ id: repId, kind: "response", data: { repeat: "all" } }) }));
     expect(rep.patch.repeat).toBe("All");
 
     const lfmId = env(a.toggleLove(np)).id;

@@ -106,7 +106,7 @@ const picker = usePlaylistPicker()
 function addSelectedTo() {
   const paths = queue.items.filter((item) => selection.has(item.order)).map((item) => item.src)
   selection.stop()
-  picker.show({ paths })
+  picker.show({ srcs: paths })
 }
 
 function onRowPress(order: number, event: MouseEvent) {

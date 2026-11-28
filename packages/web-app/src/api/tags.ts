@@ -20,7 +20,7 @@ export type TagField = z.infer<typeof TagFieldSchema>
 
 export const NowPlayingTagsSchema = z.object({
   /** Null when nothing is playing. */
-  path: z.string().nullable(),
+  src: z.string().nullable(),
   tags: z.record(z.string(), TagValueSchema),
 })
 export type NowPlayingTags = z.infer<typeof NowPlayingTagsSchema>

@@ -36,7 +36,7 @@ describe('playlist edits', () => {
     await store.remove([3, 1])
 
     expect(sent('playlist_remove_tracks')).toStrictEqual({
-      url: 'playlist://x',
+      playlist_id: 'playlist://x',
       version: 'abc123',
       orders: [3, 1],
     })
@@ -51,7 +51,7 @@ describe('playlist edits', () => {
     call.mockResolvedValueOnce(page(5, 5))
     await store.move(0, 3)
 
-    expect(sent('playlist_move_tracks')).toMatchObject({ from_orders: [0], to_order: 3 })
+    expect(sent('playlist_move_tracks')).toMatchObject({ orders: [0], to: 3 })
   })
 
   it('reads the playlist again and says so when it changed under an edit', async () => {
@@ -90,7 +90,7 @@ describe('playlist edits', () => {
     expect(added).toBe(12)
     expect(lastCall()).toStrictEqual([
       'playlist_add_tracks',
-      { url: 'playlist://other', artist: 'Caravan' },
+      { playlist_id: 'playlist://other', artist: 'Caravan' },
     ])
   })
 
@@ -98,7 +98,7 @@ describe('playlist edits', () => {
     const store = await opened()
     call.mockResolvedValueOnce({ version: 'v', added: 1 })
     call.mockResolvedValueOnce(page(6, 6))
-    await store.addTo('playlist://x', { paths: ['/new.mp3'] })
+    await store.addTo('playlist://x', { srcs: ['/new.mp3'] })
 
     expect(store.total).toBe(6)
   })
@@ -106,7 +106,7 @@ describe('playlist edits', () => {
   /** Saving the queue names it rather than sending every path it holds. */
   it('creates a playlist from the queue and lists it', async () => {
     const store = usePlaylistStore()
-    call.mockResolvedValueOnce({ url: 'C:/p/Tonight.mbp', name: 'Tonight', version: 'v' })
+    call.mockResolvedValueOnce({ playlist_id: 'C:/p/Tonight.mbp', name: 'Tonight', version: 'v' })
     call.mockResolvedValueOnce({ total: 0, offset: 0, items: [] })
     const url = await store.create('Tonight', { source: { now_playing: true } })
 
@@ -117,7 +117,7 @@ describe('playlist edits', () => {
 
   it('files a new playlist in the folder it was made from', async () => {
     const store = usePlaylistStore()
-    call.mockResolvedValueOnce({ url: 'u', name: 'n', version: 'v' })
+    call.mockResolvedValueOnce({ playlist_id: 'u', name: 'n', version: 'v' })
     call.mockResolvedValueOnce({ total: 0, offset: 0, items: [] })
     await store.create('Road', { folder: 'Trips' })
 
@@ -127,7 +127,7 @@ describe('playlist edits', () => {
   /** The playlist exists, so saying otherwise would invite making it twice. */
   it('reports a created playlist as created even when the list cannot be read again', async () => {
     const store = usePlaylistStore()
-    call.mockResolvedValueOnce({ url: 'C:/p/New.mbp', name: 'New', version: 'v' })
+    call.mockResolvedValueOnce({ playlist_id: 'C:/p/New.mbp', name: 'New', version: 'v' })
     call.mockRejectedValueOnce(new Error('offline'))
     await expect(store.create('New')).resolves.toBe('C:/p/New.mbp')
   })
@@ -138,7 +138,7 @@ describe('playlist edits', () => {
     await expect(store.deletePlaylist('playlist://x')).resolves.toBe(false)
 
     expect(store.failure).toBe('host refused')
-    expect(store.url).toBe('playlist://x')
+    expect(store.playlistId).toBe('playlist://x')
     expect(store.tracks).toHaveLength(5)
   })
 
@@ -148,8 +148,8 @@ describe('playlist edits', () => {
     call.mockResolvedValueOnce({ total: 0, offset: 0, items: [] })
     await store.deletePlaylist('playlist://x')
 
-    expect(sent('playlist_delete')).toStrictEqual({ url: 'playlist://x' })
-    expect(store.url).toBe('')
+    expect(sent('playlist_delete')).toStrictEqual({ playlist_id: 'playlist://x' })
+    expect(store.playlistId).toBe('')
     expect(store.tracks).toStrictEqual([])
   })
 })
