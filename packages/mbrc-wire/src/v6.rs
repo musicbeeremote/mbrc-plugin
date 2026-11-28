@@ -186,17 +186,9 @@ pub fn response_error_field(id: u64, code: ErrorCode, message: &str, field: &str
     error_frame(Some(id), code, message, Some(field))
 }
 
-/// A `rate_limited` failure, carrying how long to wait before asking again.
-pub fn response_error_retry(
-    id: u64,
-    code: ErrorCode,
-    message: &str,
-    retry_after_ms: u64,
-) -> String {
-    error_value_frame(
-        Some(id),
-        error_object(code, message, None, Some(retry_after_ms)),
-    )
+/// A failure response carrying an `error` object built by [`error_object`].
+pub fn response_error_object(id: u64, error: Value) -> String {
+    error_value_frame(Some(id), error)
 }
 
 fn error_frame(id: Option<u64>, code: ErrorCode, message: &str, field: Option<&str>) -> String {

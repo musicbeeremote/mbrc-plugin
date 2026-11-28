@@ -105,6 +105,8 @@ pub struct V6Error {
     /// The `data` field at fault, when the error is about one. Reaches the client
     /// as `error.field`, so validation does not have to be read out of prose.
     pub field: Option<String>,
+    /// How long to wait before asking again, on `rate_limited`.
+    pub retry_after_ms: Option<u64>,
 }
 
 impl V6Error {
@@ -113,6 +115,7 @@ impl V6Error {
             code,
             message: message.into(),
             field: None,
+            retry_after_ms: None,
         }
     }
 
@@ -122,7 +125,24 @@ impl V6Error {
             code,
             message: message.into(),
             field: Some(field.to_owned()),
+            retry_after_ms: None,
         }
+    }
+
+    /// The same failure, telling the client how long to wait before asking again.
+    pub fn retry_after(mut self, ms: u64) -> Self {
+        self.retry_after_ms = Some(ms);
+        self
+    }
+
+    /// The `error` object this failure reaches the client as, on every transport.
+    pub fn to_wire(&self) -> Value {
+        mbrc_wire::v6::error_object(
+            self.code,
+            &self.message,
+            self.field.as_deref(),
+            self.retry_after_ms,
+        )
     }
 }
 

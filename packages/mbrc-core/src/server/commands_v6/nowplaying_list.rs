@@ -585,6 +585,24 @@ mod tests {
     /// A misspelled mode used to queue to `next` silently; a closed enum's
     /// unknown value is rejected, not coerced (#118 §2.1).
     #[test]
+    fn queue_without_a_mode_queues_nothing() {
+        let m = MockProviders::default();
+        let err = dispatch(
+            "now_playing_queue",
+            &json!({ "paths": ["x.mp3"] }),
+            &m,
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::MissingField);
+        assert_eq!(err.field.as_deref(), Some("mode"));
+        assert!(!m.recorded().iter().any(|c| c.starts_with("queue")));
+    }
+
+    #[test]
     fn queue_unknown_mode_is_invalid_field() {
         let m = MockProviders::default();
         let err = dispatch(

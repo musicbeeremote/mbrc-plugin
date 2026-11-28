@@ -64,11 +64,16 @@ export type PlaylistSource = { paths: string[] } | LibraryScope | { now_playing:
  */
 export type MediaScope = Omit<LibraryScope, 'genre'>
 
-/** The `version` a playlist page was read at, echoed so a moved list is refused. */
+/**
+ * The `version` a playlist page was read at, echoed so a moved list is refused.
+ *
+ * Required on an edit that names `order`s; an append or a replace names none.
+ */
 interface PlaylistGuard {
   url: string
-  version?: string
+  version: string
 }
+type PlaylistTarget = Omit<PlaylistGuard, 'version'> & Partial<Pick<PlaylistGuard, 'version'>>
 
 /** The `data` each op takes. */
 export interface OpRequests {
@@ -109,11 +114,11 @@ export interface OpRequests {
   tag_values: { key: string }
 
   now_playing_list: PageArgs & { up_next?: boolean; totals?: boolean }
-  now_playing_list_play: { order: number; version?: number }
-  now_playing_list_remove: { orders: number[]; version?: number }
-  now_playing_list_move: { from: number; to: number; version?: number }
-  now_playing_list_clear: { version?: number }
-  now_playing_queue: { paths: string[]; mode?: QueueMode; play?: string }
+  now_playing_list_play: { order: number; version: number }
+  now_playing_list_remove: { orders: number[]; version: number }
+  now_playing_list_move: { from: number; to: number; version: number }
+  now_playing_list_clear: { version: number }
+  now_playing_queue: { paths: string[]; mode: QueueMode; play?: string }
 
   library_genres: PageArgs & LibraryOrder & Pick<LibraryScope, 'query'>
   // `album_artists` browses the tag albums are filed under rather than every
@@ -130,20 +135,20 @@ export interface OpRequests {
   // Answers from what the server has stored and queues the rest; each picture
   // that lands later arrives as `library_artist_image_updated`.
   library_artist_images: { artists: string[] }
-  library_queue: LibraryScope & { mode?: QueueMode; play?: string; shuffle?: boolean }
+  library_queue: LibraryScope & { mode: QueueMode; play?: string; shuffle?: boolean }
 
   podcast_subscriptions: PageArgs
   podcast_subscription: { id: string }
   podcast_episodes: PageArgs & { id: string }
   podcast_episode: { id: string; index: number }
-  podcast_episode_play: { id: string; index: number; mode?: QueueMode }
+  podcast_episode_play: { id: string; index: number; mode: QueueMode }
 
   media_sources: Empty
   media_albums: PageArgs & LibraryOrder & { source: MediaSource } & Omit<MediaScope, 'album'>
   // Without a sort the files come in reading order, so a book's chapters are in sequence.
   media_tracks: PageArgs & LibraryOrder & { source: MediaSource } & MediaScope
   media_queue: { source: MediaSource } & MediaScope & {
-    mode?: QueueMode
+    mode: QueueMode
     play?: string
     shuffle?: boolean
   }
@@ -161,10 +166,10 @@ export interface OpRequests {
   // Without a source the playlist is created empty.
   playlist_create: { name: string; folder?: string } & (PlaylistSource | Empty)
   playlist_delete: { url: string }
-  playlist_add_tracks: PlaylistGuard & PlaylistSource
+  playlist_add_tracks: PlaylistTarget & PlaylistSource
   playlist_remove_tracks: PlaylistGuard & { orders: number[] }
   playlist_move_tracks: PlaylistGuard & { from_orders: number[]; to_order: number }
-  playlist_set_tracks: PlaylistGuard & PlaylistSource
+  playlist_set_tracks: PlaylistTarget & PlaylistSource
 }
 
 /**

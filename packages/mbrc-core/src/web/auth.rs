@@ -118,24 +118,17 @@ impl PairingRefused {
         }
     }
 
-    /// The V6 error code a client branches on.
-    pub fn code(self) -> mbrc_wire::v6::ErrorCode {
+    /// The V6 failure a client is answered with: `invalid_code`, or
+    /// `rate_limited` with the wait rounded up to a whole millisecond.
+    pub fn to_error(self) -> crate::server::commands_v6::V6Error {
+        use crate::server::commands_v6::V6Error;
+        use mbrc_wire::v6::ErrorCode;
         match self {
             PairingRefused::NoCode | PairingRefused::WrongCode => {
-                mbrc_wire::v6::ErrorCode::InvalidCode
+                V6Error::new(ErrorCode::InvalidCode, self.message())
             }
-            PairingRefused::Backoff(_) => mbrc_wire::v6::ErrorCode::RateLimited,
-        }
-    }
-
-    /// How long to wait before offering another code, rounded up to a whole
-    /// millisecond; `None` when only a new code helps.
-    pub fn retry_after_ms(self) -> Option<u64> {
-        match self {
-            PairingRefused::Backoff(wait) => {
-                Some(u64::try_from(wait.as_micros().div_ceil(1000)).unwrap_or(u64::MAX))
-            }
-            PairingRefused::NoCode | PairingRefused::WrongCode => None,
+            PairingRefused::Backoff(wait) => V6Error::new(ErrorCode::RateLimited, self.message())
+                .retry_after(u64::try_from(wait.as_micros().div_ceil(1000)).unwrap_or(u64::MAX)),
         }
     }
 }

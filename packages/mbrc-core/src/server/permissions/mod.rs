@@ -122,7 +122,7 @@ impl Role {
     /// Whether this role may perform `action`.
     pub fn permits(self, action: &Action) -> bool {
         match *action {
-            Action::Read => true,
+            Action::Read | Action::Incomplete => true,
             Action::Change(capability) => self.capabilities().contains(&capability),
             Action::Queue { capability, tracks } => {
                 self.capabilities().contains(&capability)
@@ -139,6 +139,9 @@ impl Role {
 pub enum Action {
     /// Reads state; allowed in every role.
     Read,
+    /// Lacks a field its handler needs, so the handler refuses it before changing
+    /// anything; allowed in every role, so the client is told what is missing.
+    Incomplete,
     /// Changes state under one capability.
     Change(Capability),
     /// Adds tracks to the queue.
@@ -152,10 +155,10 @@ pub enum Action {
 }
 
 impl Action {
-    /// The capability this action needs; `None` for a read.
+    /// The capability this action needs; `None` for a read or an incomplete request.
     pub fn capability(&self) -> Option<Capability> {
         match *self {
-            Action::Read => None,
+            Action::Read | Action::Incomplete => None,
             Action::Change(capability) | Action::Queue { capability, .. } => Some(capability),
         }
     }

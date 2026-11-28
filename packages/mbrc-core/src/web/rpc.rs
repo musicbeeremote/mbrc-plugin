@@ -49,13 +49,22 @@ fn status_for(code: ErrorCode) -> StatusCode {
     }
 }
 
-fn error_response(err: &V6Error) -> Response {
+/// A V6 failure as an HTTP response, with the status its code maps to.
+pub(crate) fn error_response(err: &V6Error) -> Response {
     error_response_with(status_for(err.code), err)
 }
 
-fn error_response_with(status: StatusCode, err: &V6Error) -> Response {
-    let body = mbrc_wire::v6::error_object(err.code, &err.message, err.field.as_deref(), None);
-    (status, Json(json!({ "error": body }))).into_response()
+pub(crate) fn error_response_with(status: StatusCode, err: &V6Error) -> Response {
+    let body = Json(json!({ "error": err.to_wire() }));
+    match err.retry_after_ms {
+        Some(ms) => (
+            status,
+            [(header::RETRY_AFTER, ms.div_ceil(1000).max(1).to_string())],
+            body,
+        )
+            .into_response(),
+        None => (status, body).into_response(),
+    }
 }
 
 /// Whether a `Content-Type` value is JSON, parameters and case aside.
@@ -74,7 +83,10 @@ fn is_json(content_type: &str) -> bool {
 /// A JSON `Content-Type` is mandatory, even on an empty body. It is what forces a
 /// browser to send a CORS preflight, so a cross-site form or `fetch` cannot fire an
 /// op that needs no arguments, such as `player_stop`. An empty body then means `{}`.
-fn request_data(headers: &HeaderMap, body: &[u8]) -> Result<Value, (StatusCode, V6Error)> {
+pub(crate) fn request_data(
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<Value, (StatusCode, V6Error)> {
     let json_declared = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -204,6 +216,16 @@ mod tests {
         assert!(!is_json("text/plain"));
         assert!(!is_json("application/x-www-form-urlencoded"));
         assert!(!is_json("multipart/form-data; boundary=x"));
+    }
+
+    /// A client told to wait reads it from the body or, like a proxy, the header.
+    #[test]
+    fn a_rate_limited_error_carries_its_wait_in_body_and_header() {
+        let err = V6Error::new(ErrorCode::RateLimited, "wait").retry_after(1500);
+        let response = error_response(&err);
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()[header::RETRY_AFTER], "2");
+        assert_eq!(err.to_wire()["retry_after_ms"], 1500);
     }
 
     #[test]

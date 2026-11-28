@@ -330,6 +330,52 @@ fn party_mode_refuses_an_unpaired_caller_with_a_403_forbidden() {
     assert_eq!(value["error"]["code"], "forbidden");
 }
 
+/// Every `/api/pair` failure is a V6 error object a client can branch on.
+#[test]
+fn pairing_over_http_answers_each_refusal_in_the_v6_shape() {
+    let core_slot = std::sync::OnceLock::new();
+    let (port, net) = start_prepared(Config::for_test, |core| {
+        let _ = core_slot.set(Arc::clone(core));
+    });
+    let code = core_slot.get().expect("prepared").pairing.new_code();
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    let post = |content_type: &str, body: &str| {
+        let (status, body) = request(
+            port,
+            &format!(
+                "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\
+                 Content-Type: {content_type}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            ),
+        );
+        let value: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{status}: {e}"));
+        (status, value)
+    };
+
+    let (status, unreadable) = post("application/json", "{not json");
+    assert!(status.starts_with("HTTP/1.1 400"), "{status}");
+    assert_eq!(unreadable["error"]["code"], "malformed_frame");
+
+    let guess = format!(r#"{{"code":"{wrong}"}}"#);
+    let (status, refused) = post("application/json", &guess);
+    assert!(status.starts_with("HTTP/1.1 401"), "{status}");
+    assert_eq!(refused["error"]["code"], "invalid_code");
+
+    let mut last = (String::new(), Value::Null);
+    for _ in 0..4 {
+        last = post("application/json", &guess);
+    }
+    net.stop();
+    let (status, throttled) = last;
+    assert!(status.starts_with("HTTP/1.1 429"), "{status}");
+    assert_eq!(throttled["error"]["code"], "rate_limited");
+    assert!(
+        throttled["error"]["retry_after_ms"]
+            .as_u64()
+            .is_some_and(|ms| ms > 0)
+    );
+}
+
 #[test]
 fn party_mode_lets_a_paired_browser_act_on_the_role_the_host_gave_it() {
     let core_slot = std::sync::OnceLock::new();

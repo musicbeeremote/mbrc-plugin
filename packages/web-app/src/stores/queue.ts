@@ -188,9 +188,9 @@ export const useQueueStore = defineStore('queue', () => {
    * the same list, so a mutation that shifts indices leaves the playing track's
    * own position out of date until something asks again.
    */
-  async function mutate<K extends MutationOp>(op: K, data: OpRequests[K]) {
+  async function mutate<K extends MutationOp>(op: K, data: Omit<OpRequests[K], 'version'>) {
     try {
-      await client.call(op, { ...data, version: version.value })
+      await client.call(op, { ...data, version: version.value } as OpRequests[K])
     } catch (error) {
       await reload().catch(() => undefined)
       // Set after the re-read, which clears both.

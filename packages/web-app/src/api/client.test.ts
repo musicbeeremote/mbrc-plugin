@@ -104,7 +104,7 @@ describe('op correlation', () => {
 
   it('rejects with the protocol error code', async () => {
     const { client, socket } = connectHandshaked()
-    const pending = client.call('now_playing_list_play', { order: 3 })
+    const pending = client.call('now_playing_list_play', { order: 3, version: 0 })
     const {id} = (JSON.parse(socket.sent[1]) as { id: number })
     socket.receive({
       id,

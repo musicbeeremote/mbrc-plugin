@@ -348,6 +348,21 @@ mod tests {
     }
 
     #[test]
+    fn an_episode_played_without_a_mode_queues_nothing() {
+        let m = providers();
+        let err = dispatch(
+            "podcast_episode_play",
+            &json!({ "id": "a", "index": 0 }),
+            &m,
+            None,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::MissingField);
+        assert!(!m.recorded().iter().any(|c| c.starts_with("queue")));
+    }
+
+    #[test]
     fn an_unknown_mode_is_refused_rather_than_coerced() {
         let m = providers();
         let err = dispatch(

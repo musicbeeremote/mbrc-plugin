@@ -201,7 +201,9 @@ Party Mode window does, because that is where the code's role is picked.
 **Redeem a code.** The user reads a six-digit code out of MusicBee's Configure panel;
 it lasts two minutes, and grants the [Party Mode role](#party-mode) it was made for.
 `POST /api/pair` with `{"code":"123456","label":"Firefox"}` answers
-`{"token":"...","role":"host"}` and sets the token as a cookie:
+`{"token":"...","role":"host"}` and sets the token as a cookie. Its body follows the
+[HTTP-RPC rule](#2-http-rpc---post-apiv6op), `Content-Type: application/json` included, and
+every refusal is a V6 error object:
 
 ```
 Set-Cookie: mbrc_token=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000
@@ -318,8 +320,9 @@ covers, lyrics) and changes nothing. An op that served a file's audio would not 
 | `playlist_edit` | `playlist_create`, `playlist_delete`, `playlist_add_tracks`, `playlist_remove_tracks`, `playlist_move_tracks`, `playlist_set_tracks` |
 | `output` | `player_set_output` |
 
-A queueing op is judged by its `mode`, which every one of the four requires. A missing `mode`,
-or one the op would reject, counts as `queue_replace`. A guest may queue exactly one track to the end:
+A queueing op is judged by its `mode`, which every one of the four requires. One without a
+`mode` is answered `missing_field` in every role; a `mode` the op would reject counts as
+`queue_replace`. A guest may queue exactly one track to the end:
 `now_playing_queue` with `mode:"last"` and one path, or `podcast_episode_play` with
 `mode:"last"`. `library_queue` and `media_queue` name a scope whose size only the server
 knows, so a guest may not use either.

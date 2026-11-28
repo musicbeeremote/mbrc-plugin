@@ -8,7 +8,7 @@
 //! - First frame must be `op:"handshake"` (`id:0`); it carries `protocol_version`,
 //!   a required per-install `client_id`, and a `client_type`. Any other frame
 //!   with `id:0` is refused, so a reply with that id always answers the handshake.
-//! - Any non-handshake op before the handshake -> `unauthorized` + close.
+//! - Any non-handshake op before the handshake -> `handshake_required` + close.
 //! - Reject bad *structure* (non-object, missing/mistyped envelope fields, unknown
 //!   `kind`/`op`); *ignore* unknown additive keys inside `data`.
 //! - Success `{id, kind:"response", data}` XOR failure `{id, kind:"response", error}`.
@@ -150,10 +150,7 @@ const PLAYBACK: permissions::Action =
 fn render(id: u64, answer: Result<Value, commands_v6::V6Error>) -> String {
     match answer {
         Ok(data) => v6::response_ok(id, data),
-        Err(e) => match &e.field {
-            Some(field) => v6::response_error_field(id, e.code, &e.message, field),
-            None => v6::response_error(id, e.code, &e.message),
-        },
+        Err(e) => v6::response_error_object(id, e.to_wire()),
     }
 }
 
@@ -623,14 +620,7 @@ impl V6Session {
             .unwrap_or("app");
         let paired = match pairing.redeem(code, label, *peer) {
             Ok(paired) => paired,
-            Err(refused) => {
-                return match refused.retry_after_ms() {
-                    Some(ms) => {
-                        v6::response_error_retry(id, refused.code(), &refused.message(), ms)
-                    }
-                    None => v6::response_error(id, refused.code(), &refused.message()),
-                };
-            }
+            Err(refused) => return render(id, Err(refused.to_error())),
         };
         let principal = Principal::Paired(paired.id);
         let mut reply = json!({ "role": paired.role.as_str(), "token": paired.token });

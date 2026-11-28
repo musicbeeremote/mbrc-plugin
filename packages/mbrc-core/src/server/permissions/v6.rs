@@ -20,12 +20,12 @@ pub fn action(op: &str, data: &Value) -> Option<Action> {
         | "now_playing_seek"
         | "now_playing_list_play"
         | "now_playing_list_search" => change(Playback),
-        "now_playing_queue" => Action::queue(
-            placement(data),
+        "now_playing_queue" => queueing(
+            data,
             data.get("paths").and_then(Value::as_array).map(Vec::len),
         ),
-        "library_queue" | "media_queue" => Action::queue(placement(data), None),
-        "podcast_episode_play" => Action::queue(placement(data), Some(1)),
+        "library_queue" | "media_queue" => queueing(data, None),
+        "podcast_episode_play" => queueing(data, Some(1)),
         "library_play_all" | "playlist_play" => change(QueueReplace),
         "now_playing_list_remove" | "now_playing_list_move" | "now_playing_list_clear" => {
             change(QueueEdit)
@@ -88,11 +88,22 @@ pub fn action(op: &str, data: &Value) -> Option<Action> {
     })
 }
 
+/// What a queueing request needs, `tracks` of them at most when it names a count.
+///
+/// One with no `mode` is [`Action::Incomplete`]: its handler refuses it as
+/// `missing_field` before queueing anything, which tells the client what it
+/// left out where `forbidden` would send it looking for a missing permission.
+fn queueing(data: &Value, tracks: Option<usize>) -> Action {
+    if data.get("mode").is_none() {
+        return Action::Incomplete;
+    }
+    Action::queue(placement(data), tracks)
+}
+
 /// Where a queueing request puts its tracks.
 ///
-/// A `mode` the handler would reject, a missing one included, counts as
-/// replacing the queue, the most privileged placement, so a malformed request
-/// never passes as an append.
+/// A `mode` the handler would reject counts as replacing the queue, the most
+/// privileged placement, so a malformed request never passes as an append.
 fn placement(data: &Value) -> QueueType {
     data.get("mode")
         .and_then(Value::as_str)
@@ -140,19 +151,18 @@ mod tests {
     }
 
     #[test]
-    fn a_queueing_op_without_a_mode_counts_as_replacing_the_queue() {
-        let q = |op, data| action(op, &data).unwrap();
+    fn a_queueing_op_without_a_mode_is_left_to_its_handler() {
+        for (op, data) in [
+            ("now_playing_queue", json!({ "paths": ["a"] })),
+            ("library_queue", json!({ "artist": "x" })),
+            ("media_queue", json!({ "source": "audiobooks" })),
+            ("podcast_episode_play", json!({ "id": "p", "index": 0 })),
+        ] {
+            assert_eq!(action(op, &data), Some(Action::Incomplete), "{op}");
+        }
         assert_eq!(
-            q("now_playing_queue", json!({ "paths": ["a"] })),
-            Action::queue(QueueType::PlayNow, Some(1))
-        );
-        assert_eq!(
-            q("library_queue", json!({ "artist": "x" })),
-            Action::queue(QueueType::PlayNow, None)
-        );
-        assert_eq!(
-            q("podcast_episode_play", json!({ "id": "p", "index": 0 })),
-            Action::queue(QueueType::PlayNow, Some(1))
+            action("now_playing_queue", &json!({ "paths": ["a"], "mode": 5 })),
+            Some(Action::queue(QueueType::PlayNow, Some(1)))
         );
     }
 
@@ -197,7 +207,7 @@ mod tests {
         ));
         assert!(!guest(
             "podcast_episode_play",
-            json!({ "id": "p", "index": 0 })
+            json!({ "id": "p", "index": 0, "mode": "now" })
         ));
         assert!(!guest("playlist_play", json!({ "url": "p" })));
     }
