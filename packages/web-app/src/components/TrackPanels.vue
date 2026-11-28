@@ -127,100 +127,104 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
 </script>
 
 <template>
-  <div class="flex flex-wrap justify-center gap-1">
-    <button
-      class="flex items-center gap-1.5 rounded-control px-2 py-1.5 text-2xs sm:px-3 transition-colors"
-      :class="hasLyrics ? 'text-accent' : 'text-outline hover:text-ink'"
-      @click="openLyrics"
-    >
-      <IconLyrics class="size-4" />
-      {{ $t('player.panel.lyrics') }}
-    </button>
-
-    <button
-      class="flex items-center gap-1.5 rounded-control px-2 py-1.5 text-2xs sm:px-3 text-outline transition-colors hover:text-ink"
-      @click="openDetails"
-    >
-      <IconDetails class="size-4" />
-      {{ $t('player.panel.details') }}
-    </button>
-
-    <button
-      class="flex items-center gap-1.5 rounded-control px-2 py-1.5 text-2xs sm:px-3 text-outline transition-colors hover:text-ink"
-      @click="tags.show()"
-    >
-      <IconTags class="size-4" />
-      {{ $t('player.panel.tags') }}
-    </button>
-
-    <div v-if="permissions.can(Capability.Modes)" ref="playbackRoot" class="relative">
+  <!-- Icon over label until the pane fits all five side by side. Wrapped, they
+       leave the last one stranded on a line of its own. -->
+  <div class="@container w-full">
+    <div class="flex justify-center gap-1">
       <button
-        class="flex items-center gap-1.5 rounded-control px-2 py-1.5 text-2xs sm:px-3 transition-colors"
-        :class="
-          showPlayback || player.stopAfterCurrent
-            ? 'bg-accent-soft text-accent'
-            : 'text-outline hover:text-ink'
-        "
-        :aria-expanded="showPlayback"
-        aria-haspopup="menu"
-        @click="togglePlayback"
+        class="flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs @lg:flex-row @lg:gap-1.5 @lg:px-3 transition-colors"
+        :class="hasLyrics ? 'text-accent' : 'text-outline hover:text-ink'"
+        @click="openLyrics"
       >
-        <IconPlayback class="size-4" />
-        {{ $t('player.panel.playback') }}
+        <IconLyrics class="size-4" />
+        {{ $t('player.panel.lyrics') }}
       </button>
 
-      <div
-        v-if="showPlayback"
-        role="menu"
-        class="absolute right-0 bottom-full z-10 mb-1 w-60 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
+      <button
+        class="flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs @lg:flex-row @lg:gap-1.5 @lg:px-3 text-outline transition-colors hover:text-ink"
+        @click="openDetails"
       >
+        <IconDetails class="size-4" />
+        {{ $t('player.panel.details') }}
+      </button>
+
+      <button
+        class="flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs @lg:flex-row @lg:gap-1.5 @lg:px-3 text-outline transition-colors hover:text-ink"
+        @click="tags.show()"
+      >
+        <IconTags class="size-4" />
+        {{ $t('player.panel.tags') }}
+      </button>
+
+      <div v-if="permissions.can(Capability.Modes)" ref="playbackRoot" class="relative">
         <button
-          role="menuitemcheckbox"
-          :aria-checked="player.stopAfterCurrent"
-          class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
-          :class="player.stopAfterCurrent ? 'text-accent' : 'text-ink-soft'"
-          @click="player.setStopAfterCurrent(!player.stopAfterCurrent)"
+          class="flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs @lg:flex-row @lg:gap-1.5 @lg:px-3 transition-colors"
+          :class="
+            showPlayback || player.stopAfterCurrent
+              ? 'bg-accent-soft text-accent'
+              : 'text-outline hover:text-ink'
+          "
+          :aria-expanded="showPlayback"
+          aria-haspopup="menu"
+          @click="togglePlayback"
         >
-          <IconStopAfter class="size-4 shrink-0" />
-          <span class="truncate">{{ $t('player.action.stopAfterCurrent') }}</span>
-          <IconCheck v-if="player.stopAfterCurrent" class="ml-auto size-4 shrink-0" />
+          <IconPlayback class="size-4" />
+          {{ $t('player.panel.playback') }}
         </button>
+
+        <div
+          v-if="showPlayback"
+          role="menu"
+          class="absolute right-0 bottom-full z-10 mb-1 w-60 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
+        >
+          <button
+            role="menuitemcheckbox"
+            :aria-checked="player.stopAfterCurrent"
+            class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
+            :class="player.stopAfterCurrent ? 'text-accent' : 'text-ink-soft'"
+            @click="player.setStopAfterCurrent(!player.stopAfterCurrent)"
+          >
+            <IconStopAfter class="size-4 shrink-0" />
+            <span class="truncate">{{ $t('player.action.stopAfterCurrent') }}</span>
+            <IconCheck v-if="player.stopAfterCurrent" class="ml-auto size-4 shrink-0" />
+          </button>
+        </div>
       </div>
-    </div>
 
-    <div v-if="permissions.can(Capability.Output)" ref="outputRoot" class="relative">
-      <button
-        class="flex items-center gap-1.5 rounded-control px-2 py-1.5 text-2xs sm:px-3 transition-colors"
-        :class="showOutput ? 'bg-accent-soft text-accent' : 'text-outline hover:text-ink'"
-        :aria-expanded="showOutput"
-        aria-haspopup="menu"
-        @click="toggleOutput"
-      >
-        <IconOutput class="size-4" />
-        {{ $t('player.panel.output') }}
-      </button>
-
-      <div
-        v-if="showOutput"
-        role="menu"
-        class="absolute right-0 bottom-full z-10 mb-1 w-60 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
-      >
-        <p v-if="output.outputs.devices.length === 0" class="px-3 py-2 text-2xs text-outline">
-          {{ $t('player.empty.outputs') }}
-        </p>
+      <div v-if="permissions.can(Capability.Output)" ref="outputRoot" class="relative">
         <button
-          v-for="device in output.outputs.devices"
-          v-else
-          :key="device"
-          role="menuitem"
-          class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
-          :class="device === output.outputs.active ? 'text-accent' : 'text-ink-soft'"
-          @click="output.setOutput(device)"
+          class="flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs @lg:flex-row @lg:gap-1.5 @lg:px-3 transition-colors"
+          :class="showOutput ? 'bg-accent-soft text-accent' : 'text-outline hover:text-ink'"
+          :aria-expanded="showOutput"
+          aria-haspopup="menu"
+          @click="toggleOutput"
         >
-          <IconCheck v-if="device === output.outputs.active" class="size-4 shrink-0" />
-          <span v-else class="size-4 shrink-0" />
-          <span class="truncate">{{ device }}</span>
+          <IconOutput class="size-4" />
+          {{ $t('player.panel.output') }}
         </button>
+
+        <div
+          v-if="showOutput"
+          role="menu"
+          class="absolute right-0 bottom-full z-10 mb-1 w-60 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
+        >
+          <p v-if="output.outputs.devices.length === 0" class="px-3 py-2 text-2xs text-outline">
+            {{ $t('player.empty.outputs') }}
+          </p>
+          <button
+            v-for="device in output.outputs.devices"
+            v-else
+            :key="device"
+            role="menuitem"
+            class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
+            :class="device === output.outputs.active ? 'text-accent' : 'text-ink-soft'"
+            @click="output.setOutput(device)"
+          >
+            <IconCheck v-if="device === output.outputs.active" class="size-4 shrink-0" />
+            <span v-else class="size-4 shrink-0" />
+            <span class="truncate">{{ device }}</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>

@@ -29,7 +29,7 @@ const ICON = {
     :class="
       variant === 'rail'
         ? 'mt-auto flex items-center gap-3 rounded-control px-3 py-2 text-left text-sm'
-        : 'flex w-16 shrink-0 flex-col items-center gap-1 py-2 text-2xs'
+        : 'flex w-12 shrink-0 flex-col items-center gap-1 py-2 text-2xs'
     "
     :aria-label="$t(`common.theme.action.${theme}`)"
     :title="$t(`common.theme.action.${theme}`)"
