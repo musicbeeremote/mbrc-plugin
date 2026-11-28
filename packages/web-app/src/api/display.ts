@@ -20,6 +20,31 @@ export function trackLabel(title: string, src: string): string {
   return file.replace(/\.[^.]+$/u, '') || file
 }
 
+const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const
+
+/** A file size in the reader's locale, in 1024-byte steps as MusicBee counts them: "7.4 MB". */
+export function fileSize(bytes: number, locale: string): string {
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit: BYTE_UNITS[unit],
+    unitDisplay: 'short',
+    maximumFractionDigits: unit === 0 ? 0 : 1,
+  }).format(value)
+}
+
+/** An ISO-8601 instant as a date and time in the reader's locale, or "" when it is not one. */
+export function dateTime(iso: string, locale: string): string {
+  const at = new Date(iso)
+  if (Number.isNaN(at.getTime())) return ''
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at)
+}
+
 /** The URL that renders a cover, or null when the album has none cached. */
 export function coverUrl(hash: string | undefined): string | null {
   return hash ? `/api/cover/${hash}` : null

@@ -127,8 +127,12 @@ pub struct TrackInfo {
     pub multi_artist: String,
 }
 
-/// Extended track metadata (FFI query `NowPlayingDetails`). All values are
-/// strings; camelCase keys match the `nowplayingdetails` wire shape directly.
+/// Extended track metadata (FFI query `NowPlayingDetails`). The serialized
+/// values are strings; camelCase keys match the `nowplayingdetails` wire shape
+/// directly.
+///
+/// The fields marked `skip_serializing` are read from the host for V6 and never
+/// written: the V4 frame is this struct as is, and that shape is frozen.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TrackDetails {
@@ -156,6 +160,15 @@ pub struct TrackDetails {
     pub play_count: String,
     pub skip_count: String,
     pub duration: String,
+    /// The file's length in bytes; 0 or less when unknown, as for a stream.
+    #[serde(skip_serializing)]
+    pub size_bytes: i64,
+    /// `date_modified` as ISO-8601 UTC, empty when MusicBee gave none.
+    #[serde(skip_serializing)]
+    pub date_modified_utc: String,
+    /// `last_played` as ISO-8601 UTC, empty when the track was never played.
+    #[serde(skip_serializing)]
+    pub last_played_utc: String,
 }
 
 /// Cover payload (FFI query `CoverData`). `cover` is omitted on the wire when

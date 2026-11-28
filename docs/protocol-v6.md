@@ -533,6 +533,12 @@ All enums are lowercase strings:
 - **repeat**: `none` \| `all` \| `one`
 - **lfm_status**: `normal` \| `love` \| `ban`
 
+## Empty values
+
+A field with no value keeps its key and its type: text is `""`, a number, date or object is
+`null`, and a list is `[]`. A key is left out only where its op says so, as `cover_hash` is.
+Dates are ISO-8601 UTC strings.
+
 ## Canonical track
 
 Track objects are uniform across every domain (`track_get`, `now_playing_state`,
@@ -790,9 +796,9 @@ timer ends with MusicBee and is not kept across a restart.
 
 | Op | Request `data` | Response |
 |----|----------------|----------|
-| `now_playing_state` | `{include_list_order?}` | `{"track":<canonical\|null>,"list_order":<int\|null>,"position_ms":..,"duration_ms":..,"lfm_status":".."}` |
+| `now_playing_state` | `{include_list_order?}` | `{"track":<canonical\|null>,"list_order":<int\|null>,"position_ms":..,"duration_ms":<int\|null>,"lfm_status":".."}` |
 | `now_playing_details` | `{}` | extended tags - see below |
-| `now_playing_position` | `{}` | `{"position_ms":..,"duration_ms":..}` |
+| `now_playing_position` | `{}` | `{"position_ms":..,"duration_ms":<int\|null>}` |
 | `now_playing_lyrics` | `{}` | `{"type":"synced"\|"plain"\|"none","lines":[{"text":..,"at_ms?":..}]}` |
 | `now_playing_seek` | `{"position_ms":N}` | `{"position_ms":..,"duration_ms":..}` (read back after the seek) |
 | `now_playing_set_rating` | `{"rating":0-5\|null}` | `{"rating":<new>}` |
@@ -807,15 +813,22 @@ timer ends with MusicBee and is not kept across a restart.
   "track_count": 10, "disc_count": 1,        // int | null
   "play_count": 3, "skip_count": 0,
   "channels": 2, "sample_rate": 44100, "bitrate": 320,
-  "publisher": "Label", "composer": "Composer", "comment": "..", "grouping": "..",
-  "rating_album": "..", "encoder": "LAME", "kind": "mp3", "format": "MPEG",
-  "size": "..", "date_modified": "..", "last_played": ".."   // strings, "" when unknown
+  "rating_album": 4.5,                       // float | null (0-5)
+  "size": 7759462,                           // bytes | null (a stream)
+  "date_modified": "2013-05-11T07:23:00Z",   // ISO-8601 UTC | null
+  "last_played": null,                       // ISO-8601 UTC | null (never played)
+  "publisher": "Label", "comment": "..", "grouping": "..",
+  "encoder": "LAME", "kind": "mp3", "format": "MPEG"   // text, "" when unknown
 }
 ```
 
-The seven counts parse to integers and are **`null`** when the tag says nothing, so a client
-never has to tell "0" apart from "absent". The rest are the host's own strings, passed through
-as it formats them.
+The numbers and dates are typed and **`null`** when unknown, so a client never has to tell
+"0" apart from "absent" or read a date written in the PC's locale. The text fields are the
+host's own strings. The composers are on the [track](#canonical-track), as a list.
+
+**Position and length.** `position_ms` is never negative. `duration_ms` is `null` whenever
+there is no known length: nothing is playing (then `track` is `null` too), or a stream is.
+`now_playing_state`, `now_playing_position` and `now_playing_seek` follow the same rule.
 
 `now_playing_lyrics` returns structured lyrics; synced lines carry `at_ms`, plain lines do not,
 and `type:"none"` yields an empty `lines`.
@@ -920,7 +933,8 @@ only the rows it serves. A track the host reports no duration for counts as noth
 
 **`version` and the mutation guard.** MusicBee addresses the queue by index alone, so an
 `order` only means what you read while the list it came from still holds. Every page carries
-the queue's `version`; pass it back on a mutation and a queue that moved in between is refused
+the queue's `version`, an opaque string compared only for equality, which changes when
+MusicBee restarts; pass it back on a mutation and a queue that moved in between is refused
 `stale_list` instead of hitting the wrong slot - re-read the page and retry. **`version` is
 required** on all four mutations; without it the request is `missing_field` and nothing
 changes. `now_playing_list_clear` names no slot, but it is the mutation a client is least able

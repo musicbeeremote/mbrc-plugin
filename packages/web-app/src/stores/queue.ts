@@ -32,7 +32,7 @@ export const useQueueStore = defineStore('queue', () => {
   const items = ref<QueueItem[]>([])
   const total = ref(0)
   const totalDurationMs = ref(0)
-  const version = ref(0)
+  const version = ref('')
   const upNext = ref(false)
   const loading = ref(false)
   const stale = ref(false)

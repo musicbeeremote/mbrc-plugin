@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   coverUrl,
+  dateTime,
+  fileSize,
   formatDuration,
   nowPlayingCoverUrl,
   placeholderHue,
@@ -117,5 +119,26 @@ describe('placeholderHue', () => {
   it('spreads different names apart', () => {
     const names = ['Dibby Dougherty', 'Dontknower', 'GusGus', 'Moonbeam', 'Apparat']
     expect(new Set(names.map((name) => placeholderHue(name))).size).toBe(names.length)
+  })
+})
+
+describe('fileSize', () => {
+  it('counts in 1024-byte steps, as MusicBee does', () => {
+    expect(fileSize(7_759_462, 'en')).toBe('7.4 MB')
+    expect(fileSize(512, 'en')).toBe('512 byte')
+  })
+
+  it("writes the number the reader's way", () => {
+    expect(fileSize(7_759_462, 'de')).toBe('7,4 MB')
+  })
+})
+
+describe('dateTime', () => {
+  it('is empty for a value that is not a date', () => {
+    expect(dateTime('Unknown', 'en')).toBe('')
+  })
+
+  it("shows an instant in the reader's locale", () => {
+    expect(dateTime('2013-05-11T07:23:00Z', 'en')).toMatch(/2013/u)
   })
 })

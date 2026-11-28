@@ -167,20 +167,19 @@ fn run_time_ms(
 
 /// The version a page is served with, and the one a mutation is checked against.
 ///
-/// Zero without a cache, which is the test and no-runtime path: a server that
+/// `"0"` without a cache, which is the test and no-runtime path: a server that
 /// cannot track changes reports the same version forever, so a client's guard
 /// never fires spuriously.
-fn list_version(now_playing: Option<&NowPlayingCache>) -> u64 {
-    now_playing.map_or(0, NowPlayingCache::list_version)
+fn list_version(now_playing: Option<&NowPlayingCache>) -> String {
+    now_playing.map_or_else(|| "0".to_owned(), NowPlayingCache::list_token)
 }
 
-/// Checks an optional `version` against the queue's, then runs the mutation.
+/// Checks the required `version` against the queue's, then runs the mutation.
 ///
-/// The guard is opt-in (#118 §7): a client that sends the `version` it read is
-/// refused `stale_list` when the queue moved under it, rather than mutating a
-/// slot that no longer holds what it saw. Sending none keeps the unguarded
-/// behaviour. The bump is here, not left to MusicBee's asynchronous
-/// notification, which a mutate-then-read would outrun.
+/// A client whose queue moved since it read the `version` is refused
+/// `stale_list` rather than mutating a slot that no longer holds what it saw.
+/// The bump is here, not left to MusicBee's asynchronous notification, which a
+/// mutate-then-read would outrun.
 fn guarded(
     data: &Value,
     now_playing: Option<&NowPlayingCache>,
@@ -194,7 +193,7 @@ fn guarded(
 
 /// Refuses `stale_list` when the request carries a `version` the queue has moved past.
 fn check_version(data: &Value, now_playing: Option<&NowPlayingCache>) -> Result<(), V6Error> {
-    if req_i64(data, "version")? != list_version(now_playing) as i64 {
+    if req_str(data, "version")? != list_version(now_playing) {
         return Err(V6Error::new(
             ErrorCode::StaleList,
             "the now-playing list changed; re-read it and retry",
@@ -532,7 +531,7 @@ mod tests {
         let m = queue_of(5);
         dispatch(
             "now_playing_list_play",
-            &json!({ "order": 3, "version": 0 }),
+            &json!({ "order": 3, "version": "0" }),
             &m,
             None,
             None,
@@ -542,7 +541,7 @@ mod tests {
         .unwrap();
         dispatch(
             "now_playing_list_remove",
-            &json!({ "orders": [2], "version": 0 }),
+            &json!({ "orders": [2], "version": "0" }),
             &m,
             None,
             None,
@@ -552,7 +551,7 @@ mod tests {
         .unwrap();
         dispatch(
             "now_playing_list_move",
-            &json!({ "from": 1, "to": 4, "version": 0 }),
+            &json!({ "from": 1, "to": 4, "version": "0" }),
             &m,
             None,
             None,
@@ -743,25 +742,38 @@ mod tests {
         assert_eq!(out["total_duration_ms"], 90_000);
     }
 
-    /// The page carries the version its `order`s belong to (#118 §7), so a
-    /// client can hand it back and be told the list moved.
+    /// The page carries the version its `order`s belong to, so a client can
+    /// hand it back and be told the list moved.
     #[test]
     fn the_page_carries_the_list_version() {
         let providers: std::sync::Arc<dyn Providers> =
             std::sync::Arc::new(MockProviders::default());
         let cache = NowPlayingCache::new(providers);
         let m = MockProviders::default();
+        let page_version = || {
+            dispatch("now_playing_list", &json!({}), &m, Some(&cache), None, None)
+                .unwrap()
+                .unwrap()["version"]
+                .clone()
+        };
 
-        let out = dispatch("now_playing_list", &json!({}), &m, Some(&cache), None, None)
-            .unwrap()
-            .unwrap();
-        assert_eq!(out["version"], 0);
-
+        let before = page_version();
+        assert!(before.is_string(), "{before}");
+        assert_eq!(before, json!(cache.list_token()));
         cache.bump_list_version();
-        let out = dispatch("now_playing_list", &json!({}), &m, Some(&cache), None, None)
-            .unwrap()
-            .unwrap();
-        assert_eq!(out["version"], 1);
+        assert_ne!(page_version(), before);
+    }
+
+    /// The count restarts with MusicBee, so a version a client kept across a
+    /// restart must not match the new queue at the same count.
+    #[test]
+    fn a_version_from_before_a_restart_never_matches() {
+        let providers: std::sync::Arc<dyn Providers> =
+            std::sync::Arc::new(MockProviders::default());
+        let before = NowPlayingCache::new(std::sync::Arc::clone(&providers));
+        let after = NowPlayingCache::new(providers);
+        assert_eq!(before.list_version(), after.list_version());
+        assert_ne!(before.list_token(), after.list_token());
     }
 
     /// The guard is what makes the version worth carrying: without it a remove
@@ -771,12 +783,13 @@ mod tests {
         let providers: std::sync::Arc<dyn Providers> =
             std::sync::Arc::new(MockProviders::default());
         let cache = NowPlayingCache::new(providers);
-        cache.bump_list_version(); // the client read version 0, the queue moved
+        let read = cache.list_token();
+        cache.bump_list_version();
         let m = queue_of(5);
 
         let err = dispatch(
             "now_playing_list_remove",
-            &json!({ "orders": [2], "version": 0 }),
+            &json!({ "orders": [2], "version": read }),
             &m,
             Some(&cache),
             None,
@@ -801,7 +814,7 @@ mod tests {
 
         dispatch(
             "now_playing_list_remove",
-            &json!({ "orders": [2], "version": 0 }),
+            &json!({ "orders": [2], "version": cache.list_token() }),
             &m,
             Some(&cache),
             None,
@@ -848,7 +861,7 @@ mod tests {
 
         let data = dispatch(
             "now_playing_list_clear",
-            &json!({ "version": 0 }),
+            &json!({ "version": cache.list_token() }),
             &m,
             Some(&cache),
             None,
@@ -868,12 +881,13 @@ mod tests {
         let providers: std::sync::Arc<dyn Providers> =
             std::sync::Arc::new(MockProviders::default());
         let cache = NowPlayingCache::new(providers);
+        let read = cache.list_token();
         cache.bump_list_version();
         let m = MockProviders::default();
 
         let err = dispatch(
             "now_playing_list_clear",
-            &json!({ "version": 0 }),
+            &json!({ "version": read }),
             &m,
             Some(&cache),
             None,
@@ -905,7 +919,7 @@ mod tests {
         let m = queue_of(6);
         dispatch(
             "now_playing_list_remove",
-            &json!({ "orders": [1, 5, 3], "version": 0 }),
+            &json!({ "orders": [1, 5, 3], "version": "0" }),
             &m,
             None,
             None,
@@ -926,7 +940,7 @@ mod tests {
     #[test]
     fn a_batch_reaching_past_the_end_removes_nothing() {
         let m = queue_of(3);
-        let err = remove_err(&m, json!({ "orders": [0, 3], "version": 0 }));
+        let err = remove_err(&m, json!({ "orders": [0, 3], "version": "0" }));
         assert_eq!(err.code, ErrorCode::InvalidField);
         assert!(removals(&m).is_empty());
     }
@@ -964,7 +978,7 @@ mod tests {
 
         let err = dispatch(
             "now_playing_list_remove",
-            &json!({ "orders": [2, 4], "version": 0 }),
+            &json!({ "orders": [2, 4], "version": cache.list_token() }),
             &m,
             Some(&cache),
             None,

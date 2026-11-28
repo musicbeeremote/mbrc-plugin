@@ -134,6 +134,7 @@ export const TrackSchema = z.object({
   track_no: z.number(),
   disc_no: z.number(),
   genre: z.array(z.string()),
+  composer: z.array(z.string()).default([]),
   year: z.number().nullable(),
   /** The first release's year; absent from a plugin that predates it. */
   original_year: z.number().nullable().optional(),
@@ -178,9 +179,9 @@ export interface Page<T> {
   items: T[]
 }
 
-/** A queue page also carries the version its `order` values are valid against. */
+/** A queue page also carries the version its `order` values are valid against: opaque, compared for equality. */
 export const QueuePageSchema = pageSchema(QueueItemSchema).extend({
-  version: z.number(),
+  version: z.string(),
   /** The run time; absent unless `totals` was asked for. */
   total_duration_ms: z.number().nullish(),
 })

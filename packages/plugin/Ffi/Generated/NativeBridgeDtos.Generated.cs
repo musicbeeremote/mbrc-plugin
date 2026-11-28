@@ -68,6 +68,9 @@ namespace MusicBeePlugin.Ffi
         public string playCount { get; set; }
         public string skipCount { get; set; }
         public string duration { get; set; }
+        public long sizeBytes { get; set; }
+        public string dateModifiedUtc { get; set; }
+        public string lastPlayedUtc { get; set; }
     }
 
     public class Cover

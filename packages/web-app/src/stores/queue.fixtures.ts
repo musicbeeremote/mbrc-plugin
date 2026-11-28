@@ -1,12 +1,12 @@
 import type { Page } from '../api/types'
 
-type WireQueuePage = Page<Record<string, unknown>> & { version: number }
+type WireQueuePage = Page<Record<string, unknown>> & { version: string }
 
 /** A page of `count` rows from a queue of `total`, rows ordered from `offset`. */
 export function page(
   count: number,
   total: number,
-  { version = 1, offset = 0 } = {},
+  { version = 'v1', offset = 0 } = {},
 ): WireQueuePage {
   return {
     total,

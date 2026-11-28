@@ -75,16 +75,17 @@ export const TrackDetailsSchema = z.object({
   sample_rate: z.number().nullable(),
   bitrate: z.number().nullable(),
   publisher: z.string(),
-  composer: z.string(),
   comment: z.string(),
   grouping: z.string(),
-  rating_album: z.string(),
+  rating_album: z.number().nullable(),
   encoder: z.string(),
   kind: z.string(),
   format: z.string(),
-  size: z.string(),
-  date_modified: z.string(),
-  last_played: z.string(),
+  /** Bytes; null for a stream. */
+  size: z.number().nullable(),
+  /** ISO-8601 UTC; null when unknown or never played. */
+  date_modified: z.string().nullable(),
+  last_played: z.string().nullable(),
 })
 export type TrackDetails = z.infer<typeof TrackDetailsSchema>
 

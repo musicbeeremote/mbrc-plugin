@@ -44,6 +44,8 @@ pub struct NowPlayingCache {
     state: RwLock<NowPlaying>,
     seeded: AtomicBool,
     list_version: AtomicU64,
+    /// Drawn at start-up, so a `version` read before a restart never matches one after.
+    instance: String,
 }
 
 impl NowPlayingCache {
@@ -53,17 +55,27 @@ impl NowPlayingCache {
             state: RwLock::new(NowPlaying::default()),
             seeded: AtomicBool::new(false),
             list_version: AtomicU64::new(0),
+            instance: crate::library_changes::new_epoch(),
         }
     }
 
-    /// The queue's version, as served with a now-playing list page.
+    /// How many times the queue has changed since start-up.
     ///
     /// MusicBee has no durable handle for a queue entry - it addresses the list
     /// purely by index - so a client's `order` is only meaningful while the list
-    /// it came from still holds. Pairing the two (#118 §7) lets a mutation say
-    /// which list it meant, and be refused rather than hit the wrong slot.
+    /// it came from still holds. Pairing the two lets a mutation say which list
+    /// it meant, and be refused rather than hit the wrong slot.
     pub fn list_version(&self) -> u64 {
         self.list_version.load(Ordering::Acquire)
+    }
+
+    /// The queue's version as a client sees it: opaque, compared for equality.
+    ///
+    /// The count alone restarts at 0 with MusicBee, so a version read before a
+    /// restart could match a different queue after one; the start-up prefix
+    /// rules that out.
+    pub fn list_token(&self) -> String {
+        format!("{}-{}", self.instance, self.list_version())
     }
 
     /// Marks the queue as changed. Bumped from the `NowPlayingListChanged`

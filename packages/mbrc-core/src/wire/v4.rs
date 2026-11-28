@@ -307,6 +307,21 @@ mod tests {
         assert_eq!(V4_CODEC.track_details(&d)["albumArtist"], json!("Real"));
     }
 
+    /// The typed values V6 reads never reach the frozen V4 frame.
+    #[test]
+    fn track_details_leaves_out_what_only_v6_reads() {
+        let d = TrackDetails {
+            size_bytes: 1,
+            date_modified_utc: "2013-05-11T07:23:00Z".into(),
+            last_played_utc: "2013-05-11T07:23:00Z".into(),
+            ..Default::default()
+        };
+        let frame = V4_CODEC.track_details(&d);
+        for key in ["sizeBytes", "dateModifiedUtc", "lastPlayedUtc"] {
+            assert!(frame.get(key).is_none(), "{key}");
+        }
+    }
+
     #[test]
     fn now_playing_list_android_defaults_artist_ios_does_not() {
         let page = Page {

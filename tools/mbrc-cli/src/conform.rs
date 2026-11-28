@@ -445,7 +445,10 @@ fn list_contract(c: &mut V6Client, ops: &[String], allow_writes: bool, r: &mut R
             let data = c
                 .request("now_playing_list", json!({ "offset": 0, "limit": 20 }))?
                 .ok()?;
-            expect(data["version"].is_i64(), "list carries no version")?;
+            expect(
+                data["version"].is_string(),
+                "list carries no string version",
+            )?;
             for (rank, item) in data["items"].as_array().into_iter().flatten().enumerate() {
                 expect(item["order"].is_i64(), "item has no order")?;
                 expect(
@@ -485,7 +488,8 @@ fn list_contract(c: &mut V6Client, ops: &[String], allow_writes: bool, r: &mut R
                 .request("now_playing_list", json!({ "offset": 0, "limit": 2 }))?
                 .ok()?;
             let version = before["version"]
-                .as_i64()
+                .as_str()
+                .map(str::to_owned)
                 .ok_or("list carries no version")?;
             let items = before["items"].as_array().cloned().unwrap_or_default();
             if items.len() < 2 {
@@ -495,7 +499,7 @@ fn list_contract(c: &mut V6Client, ops: &[String], allow_writes: bool, r: &mut R
             let to = items[1]["order"].as_i64().ok_or("item has no order")?;
             let resp = c.request(
                 "now_playing_list_move",
-                json!({ "from": from, "to": to, "version": version - 1 }),
+                json!({ "from": from, "to": to, "version": format!("{version}-stale") }),
             )?;
             let code = resp.err_code()?;
             expect(
@@ -1032,9 +1036,12 @@ fn queue_total(c: &mut V6Client) -> Result<usize, String> {
 }
 
 /// The queue's version and the `src`s from slot `start` to the end.
-fn queue_tail(c: &mut V6Client, start: usize) -> Result<(i64, Vec<String>), String> {
+fn queue_tail(c: &mut V6Client, start: usize) -> Result<(String, Vec<String>), String> {
     let data = read_all(c, "now_playing_list", json!({ "offset": start }))?;
-    let version = data["version"].as_i64().ok_or("no version")?;
+    let version = data["version"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or("no version")?;
     Ok((version, srcs(&data["items"])))
 }
 

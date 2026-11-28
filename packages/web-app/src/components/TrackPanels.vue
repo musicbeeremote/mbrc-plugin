@@ -22,6 +22,7 @@ import EmptyState from './EmptyState.vue'
 import PanelSheet from './PanelSheet.vue'
 import TagEditor from './TagEditor.vue'
 import { Capability } from '../api/permissions'
+import { dateTime, fileSize } from '../api/display'
 
 /**
  * The things about playback worth more than a row of their own.
@@ -42,7 +43,7 @@ import { Capability } from '../api/permissions'
  * at. Lyrics are the exception, fetched with the track, because whether a track
  * has any is on the button before the panel is ever opened.
  */
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const player = usePlayerStore()
 const output = useOutputStore()
 const permissions = usePermissionsStore()
@@ -105,17 +106,17 @@ const detailRows = computed(() => {
       ['bitrate', details.bitrate === null ? '' : `${details.bitrate} kbps`],
       ['sampleRate', details.sample_rate === null ? '' : `${details.sample_rate} Hz`],
       ['channels', details.channels === null ? '' : String(details.channels)],
-      ['size', details.size],
+      ['size', details.size === null ? '' : fileSize(details.size, locale.value)],
       ['kind', details.kind],
       ['publisher', details.publisher],
-      ['composer', details.composer],
+      ['composer', player.track?.composer.join(', ') ?? ''],
       ['grouping', details.grouping],
       ['comment', details.comment],
       ['encoder', details.encoder],
       ['playCount', details.play_count === null ? '' : String(details.play_count)],
       ['skipCount', details.skip_count === null ? '' : String(details.skip_count)],
-      ['lastPlayed', details.last_played],
-      ['dateModified', details.date_modified],
+      ['lastPlayed', details.last_played === null ? '' : dateTime(details.last_played, locale.value)],
+      ['dateModified', details.date_modified === null ? '' : dateTime(details.date_modified, locale.value)],
     ] as const
   )
     .filter(([, value]) => value !== '' && value !== undefined)

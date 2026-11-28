@@ -465,7 +465,7 @@ fn meta_u64(
 }
 
 /// A fresh epoch: 64 random bits as hex.
-fn new_epoch() -> String {
+pub(crate) fn new_epoch() -> String {
     let mut bytes = [0u8; 8];
     if getrandom::fill(&mut bytes).is_err() {
         let nanos = std::time::SystemTime::now()

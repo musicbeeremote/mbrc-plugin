@@ -67,6 +67,21 @@ namespace MusicBeePlugin.Providers
             };
         }
 
+        /// <summary>The length of a local file in bytes, or -1 for a stream or a file that cannot be read.</summary>
+        private static long FileLength(string path)
+        {
+            if (string.IsNullOrEmpty(path) || path.IndexOf("://", StringComparison.Ordinal) >= 0)
+                return -1;
+            try
+            {
+                return new System.IO.FileInfo(path).Length;
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
+        }
+
         public TrackDetails GetNowPlayingTrackDetails()
         {
             // Use bulk API to get comprehensive track details efficiently
@@ -136,6 +151,9 @@ namespace MusicBeePlugin.Providers
             details.playCount = _api.NowPlaying_GetFileProperty(Plugin.FilePropertyType.PlayCount).Cleanup();
             details.skipCount = _api.NowPlaying_GetFileProperty(Plugin.FilePropertyType.SkipCount).Cleanup();
             details.duration = _api.NowPlaying_GetFileProperty(Plugin.FilePropertyType.Duration).Cleanup();
+            details.sizeBytes = FileLength(_api.NowPlaying_GetFileUrl());
+            details.dateModifiedUtc = details.dateModified.ToIso8601Utc();
+            details.lastPlayedUtc = details.lastPlayed.ToIso8601Utc();
 
             return details;
         }

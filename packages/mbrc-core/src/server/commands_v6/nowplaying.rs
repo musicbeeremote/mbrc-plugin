@@ -14,7 +14,9 @@ use mbrc_wire::v6::ErrorCode;
 use super::{OpResult, V6Error, host_error, i32_saturating, opt_bool, req_i64, req_str, track};
 use crate::cover::store::CoverStore;
 use crate::nowplaying::NowPlayingCache;
-use crate::protocol::messages::{LastfmStatus, TrackDetails, TrackInfo, TrackTags};
+use crate::protocol::messages::{
+    LastfmStatus, PlaybackPositionResponse, TrackDetails, TrackInfo, TrackTags,
+};
 use crate::providers::Providers;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
@@ -99,13 +101,23 @@ fn state(
     } else {
         None
     };
+    let position = position_json(&pos);
     Ok(json!({
         "track": track,
         "list_order": list_order,
-        "position_ms": pos.current,
-        "duration_ms": pos.total,
+        "position_ms": position["position_ms"],
+        "duration_ms": position["duration_ms"],
         "lfm_status": lfm_str(lfm),
     }))
+}
+
+/// `{position_ms, duration_ms}`: the position is never negative, and the
+/// duration is `null` when there is no known length (nothing plays, or a stream).
+fn position_json(pos: &PlaybackPositionResponse) -> Value {
+    json!({
+        "position_ms": pos.current.max(0),
+        "duration_ms": (pos.total > 0).then_some(pos.total),
+    })
 }
 
 /// Lays what the player reports for the playing track over its library entry.
@@ -152,8 +164,11 @@ fn details(p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult
     Ok(details_json(&d))
 }
 
+/// The details pane's fields: a count or size is a number, a date is ISO-8601
+/// UTC, and each is `null` when unknown; text is `""` when unknown.
 fn details_json(d: &TrackDetails) -> Value {
     let int = |s: &str| s.trim().parse::<i64>().ok();
+    let iso = |s: &str| (!s.is_empty()).then(|| s.to_owned());
     json!({
         "track_count": int(&d.track_count),
         "disc_count": int(&d.disc_count),
@@ -163,22 +178,20 @@ fn details_json(d: &TrackDetails) -> Value {
         "sample_rate": int(&d.sample_rate),
         "bitrate": int(&d.bitrate),
         "publisher": d.publisher.as_str(),
-        "composer": d.composer.as_str(),
         "comment": d.comment.as_str(),
         "grouping": d.grouping.as_str(),
-        "rating_album": d.rating_album.as_str(),
+        "rating_album": super::track::parse_rating(&d.rating_album),
         "encoder": d.encoder.as_str(),
         "kind": d.kind.as_str(),
         "format": d.format.as_str(),
-        "size": d.size.as_str(),
-        "date_modified": d.date_modified.as_str(),
-        "last_played": d.last_played.as_str(),
+        "size": (d.size_bytes > 0).then_some(d.size_bytes),
+        "date_modified": iso(&d.date_modified_utc),
+        "last_played": iso(&d.last_played_utc),
     })
 }
 
 fn position(p: &dyn Providers) -> OpResult {
-    let pos = p.playback_position().map_err(host_error)?;
-    Ok(json!({ "position_ms": pos.current, "duration_ms": pos.total }))
+    Ok(position_json(&p.playback_position().map_err(host_error)?))
 }
 
 fn lyrics(p: &dyn Providers) -> OpResult {
@@ -195,8 +208,7 @@ fn seek(data: &Value, p: &dyn Providers) -> OpResult {
         ));
     }
     p.set_position(i32_saturating(ms)).map_err(host_error)?;
-    let pos = p.playback_position().map_err(host_error)?;
-    Ok(json!({ "position_ms": pos.current, "duration_ms": pos.total }))
+    Ok(position_json(&p.playback_position().map_err(host_error)?))
 }
 
 /// Set the current track's rating (0-5, or `null` to clear). Returns the read-back
@@ -375,7 +387,7 @@ fn is_metadata_tag(line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::messages::{Lyrics, PlaybackPositionResponse};
+    use crate::protocol::messages::Lyrics;
     use crate::providers::MockProviders;
 
     fn run(op: &str, data: Value, m: &MockProviders) -> OpResult {
@@ -577,6 +589,44 @@ mod tests {
         assert_eq!(out["play_count"], 17);
         assert_eq!(out["bitrate"], 320);
         assert_eq!(out["publisher"], "Label");
+    }
+
+    /// A size is bytes and a date is ISO, not MusicBee's text in the PC's locale
+    /// ("7,4 MB", "11/05/2013 09:23"), which a client cannot read reliably.
+    #[test]
+    fn details_types_sizes_dates_and_the_album_rating() {
+        let m = MockProviders {
+            track_details: TrackDetails {
+                size: "7,4 MB".into(),
+                size_bytes: 7_759_462,
+                date_modified: "11/05/2013 09:23".into(),
+                date_modified_utc: "2013-05-11T07:23:00Z".into(),
+                last_played: "Unknown".into(),
+                rating_album: "4,5".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let out = run("now_playing_details", json!({}), &m).unwrap();
+        assert_eq!(out["size"], 7_759_462);
+        assert_eq!(out["date_modified"], "2013-05-11T07:23:00Z");
+        assert!(out["last_played"].is_null());
+        assert_eq!(out["rating_album"], 4.5);
+        assert!(out.get("composer").is_none(), "composer is on the track");
+    }
+
+    #[test]
+    fn details_of_a_stream_have_no_size() {
+        let m = MockProviders {
+            track_details: TrackDetails {
+                size_bytes: -1,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let out = run("now_playing_details", json!({}), &m).unwrap();
+        assert!(out["size"].is_null());
+        assert!(out["rating_album"].is_null());
     }
 
     #[test]

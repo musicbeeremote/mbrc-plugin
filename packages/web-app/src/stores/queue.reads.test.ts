@@ -37,11 +37,11 @@ describe('a burst of change events', () => {
 
     const first = held()
     call.mockReturnValueOnce(first.promise)
-    call.mockResolvedValue(page(3, 3, { version: 5 }))
+    call.mockResolvedValue(page(3, 3, { version: 'v5' }))
 
     for (let i = 0; i < 4; i += 1) changed()
-    first.resolve(page(3, 3, { version: 1 }))
-    await vi.waitFor(() => expect(queue.version).toBe(5))
+    first.resolve(page(3, 3, { version: 'v1' }))
+    await vi.waitFor(() => expect(queue.version).toBe('v5'))
 
     expect(call).toHaveBeenCalledTimes(2)
   })
@@ -55,12 +55,12 @@ describe('a burst of change events', () => {
 
     const first = held()
     call.mockReturnValueOnce(first.promise)
-    call.mockResolvedValue(page(3, 3, { version: 5 }))
+    call.mockResolvedValue(page(3, 3, { version: 'v5' }))
 
     changed()
     changed()
     first.reject(new Error('timed out'))
-    await vi.waitFor(() => expect(queue.version).toBe(5))
+    await vi.waitFor(() => expect(queue.version).toBe('v5'))
 
     expect(queue.failure).toBe('')
   })
@@ -77,7 +77,7 @@ describe('a burst of change events', () => {
 
   it('reads once when nothing arrives while it runs', async () => {
     const queue = useQueueStore()
-    call.mockResolvedValue(page(3, 3, { version: 2 }))
+    call.mockResolvedValue(page(3, 3, { version: 'v2' }))
 
     await queue.load()
 

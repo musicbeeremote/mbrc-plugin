@@ -174,6 +174,9 @@ impl Providers for FixtureProviders {
             play_count: "1".into(),
             skip_count: "0".into(),
             duration: "240000".into(),
+            size_bytes: 1,
+            date_modified_utc: "2024-01-02T03:04:05Z".into(),
+            last_played_utc: "2024-01-02T03:04:05Z".into(),
         })
     }
     fn cover(&self) -> HostResult<Cover> {
