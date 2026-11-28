@@ -523,9 +523,7 @@ pub(super) struct QueueRequest<'d> {
 impl<'d> QueueRequest<'d> {
     pub(super) fn parse(data: &'d Value) -> Result<Self, V6Error> {
         Ok(Self {
-            mode: super::nowplaying_list::parse_queue_type(
-                opt_str(data, "mode")?.unwrap_or("last"),
-            )?,
+            mode: super::nowplaying_list::parse_queue_type(super::req_str(data, "mode")?)?,
             play: opt_str(data, "play")?.unwrap_or(""),
             shuffle: opt_bool(data, "shuffle")?.unwrap_or(false),
         })
@@ -1321,7 +1319,10 @@ mod tests {
         let tracks = run("library_tracks", json!({ "artist": "Gadiel" }));
         assert_eq!(tracks["total"], 2, "the solo track and the guest spot");
 
-        let queued = run("library_queue", json!({ "artist": "Wisin & Yandel" }));
+        let queued = run(
+            "library_queue",
+            json!({ "artist": "Wisin & Yandel", "mode": "last" }),
+        );
         assert_eq!(queued["count"], 1);
     }
 
@@ -2141,20 +2142,11 @@ mod tests {
         );
     }
 
-    /// A scope with no `mode` joins the end of the queue, as the docs say, rather
-    /// than cutting in front of what is already waiting.
+    /// Each queueing op used to default `mode` differently; none guesses now.
     #[test]
-    fn a_scope_queued_without_a_mode_goes_to_the_end() {
-        let m = MockProviders {
-            album_tracks: vec![Track {
-                src: "a.mp3".into(),
-                artist: "Miles Davis".into(),
-                album: "Kind of Blue".into(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        dispatch(
+    fn a_scope_queued_without_a_mode_is_refused() {
+        let m = MockProviders::default();
+        let err = dispatch(
             "library_queue",
             &json!({ "album": "Kind of Blue", "artist": "Miles Davis" }),
             &m,
@@ -2162,12 +2154,10 @@ mod tests {
             None,
         )
         .unwrap()
-        .unwrap();
-        assert!(
-            m.recorded().contains(&"queue(Last,[a.mp3],)".to_string()),
-            "{:?}",
-            m.recorded()
-        );
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::MissingField);
+        assert_eq!(err.field.as_deref(), Some("mode"));
+        assert!(m.recorded().iter().all(|c| !c.starts_with("queue(")));
     }
 
     #[test]

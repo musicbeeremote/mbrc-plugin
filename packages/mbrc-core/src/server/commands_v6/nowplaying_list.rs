@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::{
-    OpResult, V6Error, host_error, i32_saturating, opt_bool, opt_i64, page_args, page_json,
+    OpResult, V6Error, host_error, i32_saturating, opt_bool, opt_str, page_args, page_json,
     req_i64, req_str, req_str_array, track,
 };
 use crate::cover::store::CoverStore;
@@ -194,13 +194,13 @@ fn guarded(
 
 /// Refuses `stale_list` when the request carries a `version` the queue has moved past.
 fn check_version(data: &Value, now_playing: Option<&NowPlayingCache>) -> Result<(), V6Error> {
-    match opt_i64(data, "version")? {
-        Some(expected) if expected != list_version(now_playing) as i64 => Err(V6Error::new(
+    if req_i64(data, "version")? != list_version(now_playing) as i64 {
+        return Err(V6Error::new(
             ErrorCode::StaleList,
             "the now-playing list changed; re-read it and retry",
-        )),
-        _ => Ok(()),
+        ));
     }
+    Ok(())
 }
 
 fn bump_version(now_playing: Option<&NowPlayingCache>) {
@@ -325,8 +325,8 @@ fn search(data: &Value, p: &dyn Providers) -> OpResult {
 
 fn queue(data: &Value, p: &dyn Providers) -> OpResult {
     let paths = req_str_array(data, "paths")?;
-    let mode = data.get("mode").and_then(Value::as_str).unwrap_or("next");
-    let play = data.get("play").and_then(Value::as_str).unwrap_or("");
+    let mode = req_str(data, "mode")?;
+    let play = opt_str(data, "play")?.unwrap_or("");
     p.queue(parse_queue_type(mode)?, paths, play)
         .map_err(host_error)?;
     Ok(json!({}))
@@ -532,7 +532,7 @@ mod tests {
         let m = queue_of(5);
         dispatch(
             "now_playing_list_play",
-            &json!({ "order": 3 }),
+            &json!({ "order": 3, "version": 0 }),
             &m,
             None,
             None,
@@ -542,7 +542,7 @@ mod tests {
         .unwrap();
         dispatch(
             "now_playing_list_remove",
-            &json!({ "orders": [2] }),
+            &json!({ "orders": [2], "version": 0 }),
             &m,
             None,
             None,
@@ -552,7 +552,7 @@ mod tests {
         .unwrap();
         dispatch(
             "now_playing_list_move",
-            &json!({ "from": 1, "to": 4 }),
+            &json!({ "from": 1, "to": 4, "version": 0 }),
             &m,
             None,
             None,
@@ -797,27 +797,28 @@ mod tests {
         assert_eq!(cache.list_version(), 1);
     }
 
-    /// A client that sends no version keeps the unguarded behaviour, so the
-    /// field is additive rather than a new requirement.
+    /// An `order` only means what the client read while the queue is unchanged,
+    /// so no mutation runs without the `version` it was read at.
     #[test]
-    fn a_mutation_without_a_version_is_not_guarded() {
-        let providers: std::sync::Arc<dyn Providers> =
-            std::sync::Arc::new(MockProviders::default());
-        let cache = NowPlayingCache::new(providers);
-        cache.bump_list_version();
+    fn a_mutation_without_a_version_is_refused_and_touches_nothing() {
         let m = queue_of(5);
-
-        dispatch(
-            "now_playing_list_remove",
-            &json!({ "orders": [2] }),
-            &m,
-            Some(&cache),
-            None,
-            None,
-        )
-        .unwrap()
-        .unwrap();
-        assert!(m.recorded().contains(&"remove_list_item(2)".to_string()));
+        for (op, data) in [
+            ("now_playing_list_play", json!({ "order": 1 })),
+            ("now_playing_list_remove", json!({ "orders": [2] })),
+            ("now_playing_list_move", json!({ "from": 1, "to": 4 })),
+            ("now_playing_list_clear", json!({})),
+        ] {
+            let err = dispatch(op, &data, &m, None, None, None)
+                .unwrap()
+                .unwrap_err();
+            assert_eq!(err.code, ErrorCode::MissingField, "{op}");
+            assert_eq!(err.field.as_deref(), Some("version"), "{op}");
+        }
+        assert!(
+            m.recorded().iter().all(|c| !c.contains("list")),
+            "{:?}",
+            m.recorded()
+        );
     }
 
     #[test]
@@ -829,7 +830,7 @@ mod tests {
 
         let data = dispatch(
             "now_playing_list_clear",
-            &json!({}),
+            &json!({ "version": 0 }),
             &m,
             Some(&cache),
             None,
@@ -886,7 +887,7 @@ mod tests {
         let m = queue_of(6);
         dispatch(
             "now_playing_list_remove",
-            &json!({ "orders": [1, 5, 3] }),
+            &json!({ "orders": [1, 5, 3], "version": 0 }),
             &m,
             None,
             None,
@@ -907,7 +908,7 @@ mod tests {
     #[test]
     fn a_batch_reaching_past_the_end_removes_nothing() {
         let m = queue_of(3);
-        let err = remove_err(&m, json!({ "orders": [0, 3] }));
+        let err = remove_err(&m, json!({ "orders": [0, 3], "version": 0 }));
         assert_eq!(err.code, ErrorCode::InvalidField);
         assert!(removals(&m).is_empty());
     }
@@ -953,7 +954,7 @@ mod tests {
         )
         .unwrap()
         .unwrap_err();
-        assert_eq!(err.code, ErrorCode::Unavailable);
+        assert_eq!(err.code, ErrorCode::PreconditionFailed);
         assert_eq!(removals(&m), ["remove_list_item(4)"]);
         assert_eq!(cache.list_version(), 1);
     }

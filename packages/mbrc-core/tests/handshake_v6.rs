@@ -114,7 +114,7 @@ fn server_rejects_v6_handshake_missing_client_id() {
 }
 
 #[test]
-fn v6_op_before_handshake_is_unauthorized_and_closes() {
+fn v6_op_before_handshake_is_handshake_required_and_closes() {
     let (port, net) = harness::start();
 
     let (mut writer, mut reader) = connect(port, Duration::from_secs(3));
@@ -126,7 +126,7 @@ fn v6_op_before_handshake_is_unauthorized_and_closes() {
 
     let err = read_frame(&mut reader);
     assert_eq!(err["id"], 5);
-    assert_eq!(err["error"]["code"], "unauthorized");
+    assert_eq!(err["error"]["code"], "handshake_required");
 
     let mut rest = String::new();
     let n = reader.read_line(&mut rest).unwrap_or(0);

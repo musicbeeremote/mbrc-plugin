@@ -13,7 +13,6 @@ import type { V6Error } from './types'
 export function isAuthFailure(error: unknown): boolean {
   const code = (error as V6Error | undefined)?.code
   return (
-    code === ErrorCode.Unauthorized ||
     code === ErrorCode.PairingRequired ||
     code === ErrorCode.InvalidToken
   )

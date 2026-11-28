@@ -332,14 +332,17 @@ pub(crate) fn req_str_array(data: &Value, field: &str) -> Result<Vec<String>, V6
 
 /// The V6 failure for a call into MusicBee that did not answer.
 ///
-/// MusicBee declining or being out of reach is `unavailable`, a precondition a
-/// client can show and retry; a failure is `internal_error`. A plain string is
-/// the core's own failure.
+/// MusicBee declining is `precondition_failed`: repeating the same request fails
+/// again until its state moves. Being out of reach is `unavailable`, worth a
+/// retry later. A failure is `internal_error`; a plain string is the core's own.
 pub(crate) fn host_error(e: impl Into<HostError>) -> V6Error {
     match e.into() {
         HostError::Refused(detail) => {
             tracing::debug!(%detail, "MusicBee declined a request");
-            V6Error::new(ErrorCode::Unavailable, "MusicBee declined the request")
+            V6Error::new(
+                ErrorCode::PreconditionFailed,
+                "MusicBee declined the request",
+            )
         }
         HostError::Unreachable(detail) => {
             tracing::debug!(%detail, "MusicBee is out of reach");
@@ -418,12 +421,12 @@ mod tests {
         }
     }
 
-    /// MusicBee declining or being out of reach is a precondition a client can
-    /// show; only a failure is `internal_error`, and only it carries its detail.
+    /// MusicBee declining needs something to change first, being out of reach is
+    /// worth a retry, and only a failure is `internal_error` and carries its detail.
     #[test]
     fn a_host_error_reaches_the_client_as_its_kind() {
         let refused = host_error(HostError::Refused("execute_command Play".into()));
-        assert_eq!(refused.code, ErrorCode::Unavailable);
+        assert_eq!(refused.code, ErrorCode::PreconditionFailed);
         assert_eq!(refused.message, "MusicBee declined the request");
 
         let unreachable = host_error(HostError::Unreachable("callback is null".into()));

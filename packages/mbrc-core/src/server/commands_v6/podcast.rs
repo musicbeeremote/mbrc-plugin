@@ -102,7 +102,7 @@ fn episode(data: &Value, p: &dyn Providers) -> OpResult {
 /// what the application itself allows.
 fn episode_play(data: &Value, p: &dyn Providers) -> OpResult {
     let found = one_episode(data, p)?;
-    let mode = data.get("mode").and_then(Value::as_str).unwrap_or("now");
+    let mode = req_str(data, "mode")?;
     let queue_type = parse_queue_type(mode)?;
     if found.url.is_empty() {
         return Err(not_found("that episode has no url to play".to_string()));
@@ -313,7 +313,7 @@ mod tests {
         let m = providers();
         dispatch(
             "podcast_episode_play",
-            &json!({ "id": "a", "index": 1 }),
+            &json!({ "id": "a", "index": 1, "mode": "now" }),
             &m,
             None,
         )

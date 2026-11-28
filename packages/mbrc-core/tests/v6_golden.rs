@@ -83,6 +83,8 @@ fn suites() -> Vec<(&'static str, Vec<Case>)> {
 /// so each reply's `version` is the fixture playlist's own: these lock shapes.
 fn playlist_cases(page: &Value) -> Vec<Case> {
     let url = "playlist://x";
+    // The mock playlist's contents never change, so neither does its version.
+    let version = "50ebc7b4be6f7850";
     vec![
         case("playlist_list", "playlist_list", page.clone()),
         case(
@@ -98,12 +100,12 @@ fn playlist_cases(page: &Value) -> Vec<Case> {
         case(
             "playlist_remove_tracks",
             "playlist_remove_tracks",
-            json!({ "url": url, "orders": [0] }),
+            json!({ "url": url, "orders": [0], "version": version }),
         ),
         case(
             "playlist_move_tracks",
             "playlist_move_tracks",
-            json!({ "url": url, "from_orders": [0], "to_order": 1 }),
+            json!({ "url": url, "from_orders": [0], "to_order": 1, "version": version }),
         ),
         case(
             "playlist_set_tracks",

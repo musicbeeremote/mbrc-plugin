@@ -88,11 +88,17 @@ pub enum ErrorCode {
     /// The `op` is not a known operation.
     UnknownOp,
     /// A request arrived before the handshake completed.
-    Unauthorized,
-    /// The server requires pairing and this client has not paired.
+    HandshakeRequired,
+    /// The server requires pairing and this client has not paired, or was unpaired.
     PairingRequired,
-    /// The connection is not permitted (address filter / connection cap).
+    /// A pairing code that is wrong, expired or already spent.
+    InvalidCode,
+    /// Too many attempts: retry after the error's `retry_after_ms`.
+    RateLimited,
+    /// The op is not permitted in this connection's state (a repeat handshake).
     NotAllowed,
+    /// This client already holds as many connections as the server allows.
+    TooManyConnections,
     /// Party Mode is on and this client's role does not allow the op.
     Forbidden,
     /// The `client_id` is already held by an installation that presented a
@@ -108,8 +114,12 @@ pub enum ErrorCode {
     Internal,
     /// The requested resource (track, cover, ...) does not exist.
     NotFound,
-    /// The action is unavailable in the current configuration (e.g. scrobbling
-    /// with no last.fm account) - a precondition, not an internal failure.
+    /// Something has to change before the request can succeed: the user sets
+    /// up last.fm, the playlist is one that can be edited, or MusicBee's state
+    /// moves on. Repeating it as it is fails again.
+    PreconditionFailed,
+    /// Temporarily out of reach (the library index is being built, MusicBee
+    /// cannot be reached): worth repeating later.
     Unavailable,
 }
 
@@ -122,15 +132,19 @@ impl ErrorCode {
             Self::MissingField => "missing_field",
             Self::InvalidField => "invalid_field",
             Self::UnknownOp => "unknown_op",
-            Self::Unauthorized => "unauthorized",
+            Self::HandshakeRequired => "handshake_required",
             Self::PairingRequired => "pairing_required",
+            Self::InvalidCode => "invalid_code",
+            Self::RateLimited => "rate_limited",
             Self::NotAllowed => "not_allowed",
+            Self::TooManyConnections => "too_many_connections",
             Self::Forbidden => "forbidden",
             Self::InvalidToken => "invalid_token",
             Self::StaleList => "stale_list",
             Self::StaleTrack => "stale_track",
             Self::Internal => "internal_error",
             Self::NotFound => "not_found",
+            Self::PreconditionFailed => "precondition_failed",
             Self::Unavailable => "unavailable",
         }
     }
@@ -172,13 +186,42 @@ pub fn response_error_field(id: u64, code: ErrorCode, message: &str, field: &str
     error_frame(Some(id), code, message, Some(field))
 }
 
+/// A `rate_limited` failure, carrying how long to wait before asking again.
+pub fn response_error_retry(
+    id: u64,
+    code: ErrorCode,
+    message: &str,
+    retry_after_ms: u64,
+) -> String {
+    error_value_frame(
+        Some(id),
+        error_object(code, message, None, Some(retry_after_ms)),
+    )
+}
+
 fn error_frame(id: Option<u64>, code: ErrorCode, message: &str, field: Option<&str>) -> String {
+    error_value_frame(id, error_object(code, message, field, None))
+}
+
+/// The `error` object of a failure: `code` and `message`, plus `field` and
+/// `retry_after_ms` only when they apply.
+pub fn error_object(
+    code: ErrorCode,
+    message: &str,
+    field: Option<&str>,
+    retry_after_ms: Option<u64>,
+) -> Value {
     let mut error = json!({ "code": code.as_str(), "message": message });
-    if let Some(field) = field
-        && let Some(obj) = error.as_object_mut()
-    {
-        obj.insert("field".to_owned(), json!(field));
+    if let Some(field) = field {
+        error["field"] = json!(field);
     }
+    if let Some(ms) = retry_after_ms {
+        error["retry_after_ms"] = json!(ms);
+    }
+    error
+}
+
+fn error_value_frame(id: Option<u64>, error: Value) -> String {
     serde_json::to_string(&json!({
         "id": id,
         "kind": "response",
@@ -339,6 +382,8 @@ pub struct WireError {
     pub message: String,
     /// The `data` field at fault, when the server named one.
     pub field: Option<String>,
+    /// How long to wait before asking again, on `rate_limited`.
+    pub retry_after_ms: Option<u64>,
 }
 
 /// A parsed server response: the echoed `id` and either the success `data` or a
@@ -371,6 +416,7 @@ pub fn parse_response(line: &str) -> Option<IncomingResponse> {
                 .unwrap_or_default()
                 .to_string(),
             field: err.get("field").and_then(Value::as_str).map(str::to_owned),
+            retry_after_ms: err.get("retry_after_ms").and_then(Value::as_u64),
         }),
         None => Ok(obj.get("data").cloned().unwrap_or(Value::Null)),
     };

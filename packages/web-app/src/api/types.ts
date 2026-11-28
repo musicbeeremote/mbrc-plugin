@@ -82,15 +82,19 @@ export const ErrorCode = {
   MissingField: 'missing_field',
   InvalidField: 'invalid_field',
   UnknownOp: 'unknown_op',
-  Unauthorized: 'unauthorized',
+  HandshakeRequired: 'handshake_required',
   PairingRequired: 'pairing_required',
+  InvalidCode: 'invalid_code',
+  RateLimited: 'rate_limited',
   NotAllowed: 'not_allowed',
+  TooManyConnections: 'too_many_connections',
   Forbidden: 'forbidden',
   InvalidToken: 'invalid_token',
   StaleList: 'stale_list',
   StaleTrack: 'stale_track',
   Internal: 'internal_error',
   NotFound: 'not_found',
+  PreconditionFailed: 'precondition_failed',
   Unavailable: 'unavailable',
 } as const
 export const ErrorCodeSchema = z.enum(ErrorCode)
@@ -107,6 +111,7 @@ export const V6ErrorSchema = z.object({
   code: z.union([ErrorCodeSchema, z.string()]),
   message: z.string(),
   field: z.string().optional(),
+  retry_after_ms: z.number().optional(),
 })
 export type V6Error = z.infer<typeof V6ErrorSchema>
 

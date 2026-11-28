@@ -387,7 +387,7 @@ impl V6Session {
             tracing::debug!(op = %req.op, "v6 command before handshake; closing");
             return Outcome::reply_and_close(v6::response_error(
                 req.id,
-                ErrorCode::Unauthorized,
+                ErrorCode::HandshakeRequired,
                 "handshake required before any other op",
             ));
         }
@@ -624,7 +624,12 @@ impl V6Session {
         let paired = match pairing.redeem(code, label, *peer) {
             Ok(paired) => paired,
             Err(refused) => {
-                return v6::response_error(id, ErrorCode::Unauthorized, &refused.message());
+                return match refused.retry_after_ms() {
+                    Some(ms) => {
+                        v6::response_error_retry(id, refused.code(), &refused.message(), ms)
+                    }
+                    None => v6::response_error(id, refused.code(), &refused.message()),
+                };
             }
         };
         let principal = Principal::Paired(paired.id);
@@ -1052,7 +1057,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_pairing_code_is_unauthorized() {
+    fn a_wrong_pairing_code_is_invalid_code() {
         let clients = identities("pair-wrong");
         let pairing = Arc::new(Pairing::default());
         let code = pairing.new_code();
@@ -1061,7 +1066,30 @@ mod tests {
             .with_pairing(&pairing, LAN);
         handshake_with(&mut s, &clients, None);
         let wrong = if code == "000000" { "111111" } else { "000000" };
-        assert_eq!(pair_with(&mut s, wrong)["error"]["code"], "unauthorized");
+        assert_eq!(pair_with(&mut s, wrong)["error"]["code"], "invalid_code");
+    }
+
+    /// Past the free wrong codes an address must wait, and is told for how long.
+    #[test]
+    fn a_wrong_code_past_the_free_ones_is_rate_limited_with_the_wait() {
+        let clients = identities("pair-throttled");
+        let pairing = Arc::new(Pairing::default());
+        let code = pairing.new_code();
+        let mut s = V6Session::default()
+            .with_party_mode(&party_gate())
+            .with_pairing(&pairing, LAN);
+        handshake_with(&mut s, &clients, None);
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+        let mut last = Value::Null;
+        for _ in 0..5 {
+            last = pair_with(&mut s, wrong);
+        }
+        assert_eq!(last["error"]["code"], "rate_limited");
+        assert!(
+            last["error"]["retry_after_ms"]
+                .as_u64()
+                .is_some_and(|ms| ms > 0)
+        );
     }
 
     #[test]
@@ -1327,11 +1355,14 @@ mod tests {
     }
 
     #[test]
-    fn op_before_handshake_is_unauthorized_and_closes() {
+    fn op_before_handshake_is_handshake_required_and_closes() {
         let mut s = V6Session::default();
         let out = feed(&mut s, r#"{"id":1,"kind":"request","op":"ping","data":{}}"#);
         assert!(out.close);
-        assert_eq!(parse(&out.replies[0])["error"]["code"], "unauthorized");
+        assert_eq!(
+            parse(&out.replies[0])["error"]["code"],
+            "handshake_required"
+        );
     }
 
     #[test]

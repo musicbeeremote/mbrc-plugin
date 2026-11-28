@@ -273,7 +273,7 @@ fn editable_files(data: &Value, p: &dyn Providers, url: &str) -> Result<Playlist
     let files = known_files(p, url)?;
     if !editable(&files.kind) {
         return Err(V6Error::new(
-            ErrorCode::Unavailable,
+            ErrorCode::PreconditionFailed,
             "this playlist is not a list of tracks that can be edited",
         ));
     }
@@ -286,6 +286,13 @@ fn editable_files(data: &Value, p: &dyn Providers, url: &str) -> Result<Playlist
         ));
     }
     Ok(files)
+}
+
+/// [`editable_files`] for an edit that names `order`s, which only mean what the
+/// client read while the playlist is unchanged, so `version` is required.
+fn indexed_files(data: &Value, p: &dyn Providers, url: &str) -> Result<PlaylistFiles, V6Error> {
+    req_str(data, "version")?;
+    editable_files(data, p, url)
 }
 
 /// A playlist the host knows, or `not_found`: nothing reaches a host write
@@ -436,7 +443,7 @@ fn check_in_range(highest: i32, len: usize, field: &str) -> Result<(), V6Error> 
 fn remove_tracks(data: &Value, p: &dyn Providers) -> OpResult {
     let url = req_str(data, "url")?;
     let orders = orders_highest_first(data, "orders")?;
-    let files = editable_files(data, p, url)?;
+    let files = indexed_files(data, p, url)?;
     check_in_range(orders[0], files.paths.len(), "orders")?;
     let gone: BTreeSet<usize> = orders.iter().map(|&o| o as usize).collect();
     let kept = files
@@ -455,7 +462,7 @@ fn move_tracks(data: &Value, p: &dyn Providers) -> OpResult {
     let mut from = orders_highest_first(data, "from_orders")?;
     from.reverse();
     let to = req_i64(data, "to_order")?;
-    let files = editable_files(data, p, url)?;
+    let files = indexed_files(data, p, url)?;
     let len = files.paths.len();
     check_in_range(from[from.len() - 1], len, "from_orders")?;
     let room = len - from.len();
@@ -1040,7 +1047,7 @@ mod tests {
         let out = edit(
             &m,
             "playlist_remove_tracks",
-            json!({ "url": URL, "orders": [3, 1] }),
+            json!({ "url": URL, "orders": [3, 1], "version": version(&m) }),
         )
         .unwrap();
         assert_eq!(written(&m), ["/a", "/c", "/e"]);
@@ -1055,7 +1062,7 @@ mod tests {
         edit(
             &m,
             "playlist_remove_tracks",
-            json!({ "url": URL, "orders": [2] }),
+            json!({ "url": URL, "orders": [2], "version": version(&m) }),
         )
         .unwrap();
         assert_eq!(written(&m), ["/a", "/b"]);
@@ -1069,7 +1076,7 @@ mod tests {
         let out = edit(
             &m,
             "playlist_remove_tracks",
-            json!({ "url": URL, "orders": [0] }),
+            json!({ "url": URL, "orders": [0], "version": version(&m) }),
         )
         .unwrap();
         assert_eq!(out["version"], version(&m));
@@ -1107,7 +1114,7 @@ mod tests {
         let err = edit(
             &m,
             "playlist_remove_tracks",
-            json!({ "url": URL, "orders": [0, 2] }),
+            json!({ "url": URL, "orders": [0, 2], "version": version(&m) }),
         )
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidField);
@@ -1116,14 +1123,35 @@ mod tests {
     }
 
     /// An auto playlist is a rule, not a list; writing paths to it would replace the rule.
+    /// An `order` only means what the client read while the playlist is unchanged.
     #[test]
-    fn an_auto_playlist_is_refused_unavailable() {
+    fn an_edit_that_names_orders_needs_the_version_they_were_read_at() {
+        let m = mbp(&["/a", "/b", "/c"]);
+        for (op, data) in [
+            (
+                "playlist_remove_tracks",
+                json!({ "url": URL, "orders": [0] }),
+            ),
+            (
+                "playlist_move_tracks",
+                json!({ "url": URL, "from_orders": [0], "to_order": 1 }),
+            ),
+        ] {
+            let err = edit(&m, op, data).unwrap_err();
+            assert_eq!(err.code, ErrorCode::MissingField, "{op}");
+            assert_eq!(err.field.as_deref(), Some("version"), "{op}");
+        }
+        assert_eq!(writes(&m), 0);
+    }
+
+    #[test]
+    fn an_auto_playlist_is_refused_as_a_failed_precondition() {
         let mut m = mbp(&["/a"]);
         m.playlist_files.kind = "Auto".into();
         for (op, data) in [
             (
                 "playlist_remove_tracks",
-                json!({ "url": URL, "orders": [0] }),
+                json!({ "url": URL, "orders": [0], "version": "x" }),
             ),
             (
                 "playlist_add_tracks",
@@ -1135,12 +1163,12 @@ mod tests {
             ),
             (
                 "playlist_move_tracks",
-                json!({ "url": URL, "from_orders": [0], "to_order": 0 }),
+                json!({ "url": URL, "from_orders": [0], "to_order": 0, "version": "x" }),
             ),
         ] {
             assert_eq!(
                 edit(&m, op, data).unwrap_err().code,
-                ErrorCode::Unavailable,
+                ErrorCode::PreconditionFailed,
                 "{op}"
             );
         }
@@ -1166,7 +1194,7 @@ mod tests {
         edit(
             &m,
             "playlist_move_tracks",
-            json!({ "url": URL, "from_orders": from, "to_order": to }),
+            json!({ "url": URL, "from_orders": from, "to_order": to, "version": version(&m) }),
         )
         .unwrap();
         written(&m)
@@ -1207,7 +1235,7 @@ mod tests {
         let err = edit(
             &m,
             "playlist_move_tracks",
-            json!({ "url": URL, "from_orders": [0, 1], "to_order": 2 }),
+            json!({ "url": URL, "from_orders": [0, 1], "to_order": 2, "version": version(&m) }),
         )
         .unwrap_err();
         assert_eq!(err.field.as_deref(), Some("to_order"));
@@ -1495,7 +1523,7 @@ mod tests {
     }
 
     #[test]
-    fn a_write_the_host_refuses_is_unavailable() {
+    fn a_write_the_host_refuses_is_a_failed_precondition() {
         let mut m = mbp(&["/a"]);
         m.refuse_playlist_writes = true;
         let err = edit(
@@ -1504,7 +1532,7 @@ mod tests {
             json!({ "url": URL, "paths": ["/b"] }),
         )
         .unwrap_err();
-        assert_eq!(err.code, ErrorCode::Unavailable);
+        assert_eq!(err.code, ErrorCode::PreconditionFailed);
     }
 
     #[test]

@@ -131,12 +131,15 @@ a browser, a proxy and `curl` all read it correctly:
 | Error code | Status |
 |---|---|
 | `malformed_frame`, `missing_field`, `invalid_field`, `unsupported_version` | 400 |
-| `unauthorized`, `pairing_required`, `invalid_token` | 401 |
+| `pairing_required`, `invalid_code`, `invalid_token` | 401 |
 | `not_allowed`, `forbidden` | 403 |
 | `unknown_op`, `not_found` | 404 |
-| `stale_list`, `stale_track` | 409 |
+| `stale_list`, `stale_track`, `precondition_failed` | 409 |
+| `rate_limited` | 429, with `Retry-After` |
 | `unavailable` | 503 |
 | `internal_error` | 500 |
+
+`handshake_required` and `too_many_connections` happen only on a socket.
 
 **`handshake`, `ping` and `pair` are not offered here.** The first two are meaningless
 without a connection to hold their state, and a browser pairs through `POST /api/pair`;
@@ -219,7 +222,8 @@ and the V6 [`pair`](#pair) op share the count:
 - **Per code:** the tenth wrong code from any mix of addresses voids the live code, and the
   panel says so. That bounds a guess at ten in a million per code.
 
-A refusal while waiting is still 401 / `unauthorized`, with a message saying how long.
+A wrong, expired or spent code is 401 / `invalid_code`. A refusal while waiting is 429 /
+`rate_limited`, with the wait in `retry_after_ms` (and `Retry-After`, in seconds, on HTTP).
 
 A V6 app on a socket redeems a code with the [`pair`](#pair) op instead, and keeps the token
 it answers with.
@@ -314,9 +318,8 @@ covers, lyrics) and changes nothing. An op that served a file's audio would not 
 | `playlist_edit` | `playlist_create`, `playlist_delete`, `playlist_add_tracks`, `playlist_remove_tracks`, `playlist_move_tracks`, `playlist_set_tracks` |
 | `output` | `player_set_output` |
 
-A queueing op is judged by its **effective** mode, defaults included: `now_playing_queue`
-defaults to `next`, `library_queue` and `media_queue` to `last`, `podcast_episode_play` to `now`. A `mode` the
-op would reject counts as `queue_replace`. A guest may queue exactly one track to the end:
+A queueing op is judged by its `mode`, which every one of the four requires. A missing `mode`,
+or one the op would reject, counts as `queue_replace`. A guest may queue exactly one track to the end:
 `now_playing_queue` with `mode:"last"` and one path, or `podcast_episode_play` with
 `mode:"last"`. `library_queue` and `media_queue` name a scope whose size only the server
 knows, so a guest may not use either.
@@ -376,7 +379,7 @@ the panel under its `client_name`.
 
 `pair` is answered whatever the caller's role, since pairing is how a guest stops being
 one. A wrong or expired code, or an address that must wait (see
-[wrong codes](#wrong-codes)), is `unauthorized`. On a browser's WebSocket it is `not_allowed`: a
+[wrong codes](#wrong-codes)), is `invalid_code` or `rate_limited`. On a browser's WebSocket it is `not_allowed`: a
 browser pairs through `POST /api/pair`. It is not offered over HTTP-RPC.
 
 ## Discovery
@@ -440,7 +443,7 @@ addresses before connecting.
 The client should use `capabilities.ops` / `capabilities.events` to degrade gracefully rather
 than assume an op exists. A validation failure replies with a typed error (echoing the
 handshake's `id`) and closes the connection. A second handshake on an established connection is a protocol error
-(`not_allowed`); any non-handshake op *before* the handshake is `unauthorized` + close.
+(`not_allowed`); any non-handshake op *before* the handshake is `handshake_required` + close.
 
 ### `client_token` - telling two installs with the same id apart
 
@@ -491,23 +494,32 @@ when the failure is about one named `data` field** (`missing_field`, `invalid_fi
 friends), so validation can be handled without parsing the message - a client can point at the
 offending input directly. Its absence means the error is not about a single field.
 
-| Code | Meaning |
-|------|---------|
-| `malformed_frame` | not a JSON object / not a valid envelope |
-| `unsupported_version` | handshake `protocol_version` is not 6 |
-| `missing_field` | a required `data` field is absent |
-| `invalid_field` | a field has the wrong type or an unaccepted value |
-| `invalid_token` | the `client_id` is held by an installation with a different `client_token` - generate a new `client_id` and retry |
-| `unknown_op` | no such op |
-| `unauthorized` | op sent before the handshake, or a pairing code that is wrong, expired or must wait |
-| `pairing_required` | the server requires pairing and this client has not paired, or was unpaired |
-| `not_allowed` | op not permitted in the current state (a repeat handshake), or the connection was refused by the per-client cap - sent instead of the handshake acceptance, then the socket closes |
-| `forbidden` | Party Mode is on and this client's role does not allow the op, and the message names the capability it needs; or the device is not allowed to [close MusicBee, sleep or shut down](#auto-shutdown) the PC |
-| `not_found` | the requested resource does not exist (e.g. an unknown cover hash) |
-| `stale_list` | the queue or playlist moved since the `version` the request carried |
-| `stale_track` | a write named a track that is no longer the one playing; nothing was written |
-| `unavailable` | a precondition is unmet (e.g. scrobbling with no last.fm account), MusicBee declined the request (a playlist that is gone, a slot it would not remove), or the plugin cannot reach MusicBee right now; worth showing, and worth retrying later |
-| `internal_error` | an unexpected host/plugin failure: MusicBee threw, or its answer could not be read |
+Each code has a **retry class**, which is what a client's control flow should branch on:
+
+| Code | Meaning | Retry |
+|------|---------|-------|
+| `malformed_frame` | not a JSON object / not a valid envelope | never: fix the request |
+| `unsupported_version` | handshake `protocol_version` is not 6 | never |
+| `missing_field` | a required `data` field is absent | never: fix the request |
+| `invalid_field` | a field has the wrong type or an unaccepted value | never: fix the request |
+| `unknown_op` | no such op on this transport | never |
+| `handshake_required` | an op sent before the handshake; the socket closes | after a handshake, on a new connection |
+| `pairing_required` | the server requires pairing and this client has not paired, or was unpaired | after [pairing](#pair) |
+| `invalid_code` | a pairing code that is wrong, expired or already spent | with a new code from the user |
+| `rate_limited` | too many wrong pairing codes from this address; `retry_after_ms` says how long to wait | after `retry_after_ms` |
+| `invalid_token` | the `client_id` is held by an installation with a different `client_token` | with a new `client_id` |
+| `not_allowed` | not permitted in this connection's state: a repeat handshake, or `pair` on a browser's WebSocket | never on this connection |
+| `too_many_connections` | this client already holds as many connections as the server allows; sent instead of the handshake acceptance, then the socket closes | after closing another connection |
+| `forbidden` | Party Mode is on and this client's role does not allow the op, and the message names the capability it needs; or the device is not allowed to [close MusicBee, sleep or shut down](#auto-shutdown) the PC | never, until the role changes |
+| `not_found` | the requested resource does not exist (e.g. an unknown cover hash) | never; re-read what points at it |
+| `stale_list` | the queue or playlist moved since the `version` the request carried; nothing was changed | after re-reading it |
+| `stale_track` | a write named a track that is no longer the one playing; nothing was written | after re-reading what plays |
+| `precondition_failed` | something has to change first: no last.fm account for scrobbling, a playlist that cannot be edited, a file MusicBee will not write, or MusicBee declined the request | not as it is; show the message |
+| `unavailable` | out of reach for now: the library index is being built, or the plugin cannot reach MusicBee | later, with backoff |
+| `internal_error` | an unexpected host/plugin failure: MusicBee threw, or its answer could not be read | at most once |
+
+`retry_after_ms` is present only on `rate_limited`. A code a client does not know is a failure
+of that request with no retry.
 
 ## Enumerations
 
@@ -659,7 +671,7 @@ read what it is sent: a connection that stops reading may be closed.
 - **Not safe to repeat:** `player_play_pause`, `player_next`, `player_previous`, every op that
   queues (`now_playing_queue`, `library_queue`, `media_queue`, `library_play_all`,
   `playlist_play`, `podcast_episode_play`), `playlist_create`, `system_set_auto_shutdown`
-  (a repeat starts the timer again), and a queue or playlist edit sent without `version`.
+  (a repeat starts the timer again), and `playlist_add_tracks` sent without `version`.
 - **Order.** Responses may arrive in any order. An event a request causes may arrive before
   or after that request's response, and the connection that sent the request receives it
   too, like every other subscriber.
@@ -733,7 +745,7 @@ timer ends with MusicBee and is not kept across a restart.
 | `player_set_mute` | `{"muted":bool}` | `{"muted":<new>}` |
 | `player_set_shuffle` | `{"mode":"off"\|"shuffle"\|"autodj"}` | `{"mode":<new>}` |
 | `player_set_repeat` | `{"mode":"none"\|"all"\|"one"}` | `{"mode":<new>}` |
-| `player_set_scrobbling` | `{"enabled":bool}` | `{"enabled":<new>}` (`unavailable` if enabling without a last.fm account) |
+| `player_set_scrobbling` | `{"enabled":bool}` | `{"enabled":<new>}` (`precondition_failed` if enabling without a last.fm account) |
 | `player_set_stop_after_current` | `{"enabled":bool}` | `{"enabled":<new>}` |
 | `player_output` | `{}` | `{"active":"Speakers","devices":["Speakers","Headphones"]}` |
 | `player_set_output` | `{"device":"<name>"}` | `{"active":<new>,"devices":[...]}` |
@@ -856,7 +868,7 @@ not the string it displays.
   the first to give it a second value. The wrong shape is `invalid_field`. `""` or `[]` clears
   the field. `path` is required: when it is no longer the playing track, the reply is
   `stale_track` and nothing is written, so a slow tap never tags the next song. A commit
-  MusicBee refuses (a read-only file, a stream) is `unavailable` with its reason, and so is a
+  MusicBee refuses (a read-only file, a stream) is `precondition_failed` with its reason, and so is a
   write that left the field as it was although another value was sent: MusicBee answers such a
   write with success (a custom field it has no tag for, or a file with an edit of its own
   pending). A value MusicBee stores in its own form, a date read back as its year, has still
@@ -891,12 +903,12 @@ way in either.
 | Op | Request `data` | Response |
 |----|----------------|----------|
 | `now_playing_list` | `{offset?, limit?, up_next?, totals?}` | `{total, offset, version, items}` - canonical tracks + `order` + `position` + `play_position` |
-| `now_playing_list_play` | `{"order":N, "version?":V}` | `{}` |
-| `now_playing_list_remove` | `{"orders":[N,..], "version?":V}` | `{}` - removes every listed slot |
-| `now_playing_list_move` | `{"from":N,"to":M, "version?":V}` | `{}` - `from`/`to` are `order` values |
-| `now_playing_list_clear` | `{"version?":V}` | `{}` - empties the queue |
+| `now_playing_list_play` | `{"order":N, "version":V}` | `{}` |
+| `now_playing_list_remove` | `{"orders":[N,..], "version":V}` | `{}` - removes every listed slot |
+| `now_playing_list_move` | `{"from":N,"to":M, "version":V}` | `{}` - `from`/`to` are `order` values |
+| `now_playing_list_clear` | `{"version":V}` | `{}` - empties the queue |
 | `now_playing_list_search` | `{"query":"<text>"}` | `{}` - plays the first queued track, of any kind, whose artist or title contains `query` |
-| `now_playing_queue` | `{"paths":[..],"mode?":"next"\|"last"\|"now"\|"add_all","play?":"<path>"}` | `{}` |
+| `now_playing_queue` | `{"paths":[..],"mode":"next"\|"last"\|"now"\|"add_all","play?":"<path>"}` | `{}` |
 
 `totals: true` adds **`total_duration_ms`**, how long what `total` counts runs: the whole
 queue in the default view, everything still to play under `up_next`. Opt-in because it is the
@@ -906,17 +918,17 @@ only the rows it serves. A track the host reports no duration for counts as noth
 **`version` and the mutation guard.** MusicBee addresses the queue by index alone, so an
 `order` only means what you read while the list it came from still holds. Every page carries
 the queue's `version`; pass it back on a mutation and a queue that moved in between is refused
-`stale_list` instead of hitting the wrong slot - re-read the page and retry. The field is
-optional: send none and the mutation is unguarded, as before. `now_playing_list_clear` takes
-it too: it is the mutation a client is least able to undo, so a queue that moved since the
-page it was read from is worth refusing.
+`stale_list` instead of hitting the wrong slot - re-read the page and retry. **`version` is
+required** on all four mutations; without it the request is `missing_field` and nothing
+changes. `now_playing_list_clear` names no slot, but it is the mutation a client is least able
+to undo, so a queue that moved since the page it was read from is worth refusing.
 
 **Removing several tracks.** `now_playing_list_remove` takes the `order`s of every slot to
 remove, so a multi-select is one request: send the `order` values exactly as the page listed
 them, and the server removes the highest first so no removal shifts a slot still to go. The
 batch is checked whole before anything is removed: an empty list, a negative or repeated
 `order`, or one past the end of the queue is `invalid_field` and removes nothing. If MusicBee
-refuses a removal part way through, the reply is `internal_error`, some slots may already be
+refuses a removal part way through, the reply is `precondition_failed`, some slots may already be
 gone, and the `version` has moved, so re-read the list.
 
 > `mode` is `snake_case` like every other V6 enum, so the last one is **`add_all`** - V4 spells
@@ -942,7 +954,7 @@ podcasts are never listed, counted or queued here, and an edit to one of them do
 | `library_tracks` | `{offset?, limit?, query?, sort?, order?, genre?, artist?, album?}` | page of [canonical tracks](#canonical-track) |
 | `library_radio` | `{offset?, limit?}` | page of `{"name":..,"url":..}` |
 | `library_play_all` | `{shuffle?}` | `{}` |
-| `library_queue` | `{mode?, play?, shuffle?, genre?, artist?, album?, query?}` | `{"count":N}` |
+| `library_queue` | `{mode, play?, shuffle?, genre?, artist?, album?, query?}` | `{"count":N}` |
 | `library_changes` | `{since?, after?, limit?}` | `{epoch, generation, resync, total, items, next}` - see [Library sync](#library-sync) |
 
 **Scope.** `genre`, `artist` and `album` narrow a listing to what they name, and
@@ -985,7 +997,7 @@ containing it - and by the named order once one is asked for.
 
 **`library_queue`** queues what a scope selects without the client naming the tracks:
 the server resolves the scope and answers how many it queued. `mode` is `now`, `next`
-or `last` (default `last`); `play` names one `src` to start from; `shuffle` shuffles
+or `last`, and is required; `play` names one `src` to start from; `shuffle` shuffles
 the selection rather than turning the player's shuffle mode on.
 
 **Banned tracks.** A track banned in MusicBee (love/ban set to ban) is still listed and
@@ -1102,8 +1114,8 @@ already at that pair can skip the read.
 | `playlist_create` | `{"name":"..", folder?, <tracks>?}` | `{url, name, version}` |
 | `playlist_delete` | `{"url":"<path>"}` | `{}` |
 | `playlist_add_tracks` | `{"url":"<path>", <tracks>, version?}` | `{version, added}` - appends |
-| `playlist_remove_tracks` | `{"url":"<path>", "orders":[N,..], version?}` | `{version, removed}` |
-| `playlist_move_tracks` | `{"url":"<path>", "from_orders":[N,..], "to_order":M, version?}` | `{version}` |
+| `playlist_remove_tracks` | `{"url":"<path>", "orders":[N,..], version}` | `{version, removed}` |
+| `playlist_move_tracks` | `{"url":"<path>", "from_orders":[N,..], "to_order":M, version}` | `{version}` |
 | `playlist_set_tracks` | `{"url":"<path>", <tracks>, version?}` | `{version}` - replaces the contents |
 
 `playlist_tracks` answers one playlist as a page of [canonical tracks](#canonical-track),
@@ -1140,7 +1152,7 @@ with `editable: false`. Only a missing `url` is an error on a read; an edit or a
 
 **`editable`** says whether a playlist holds a list of tracks that can be changed. An
 auto playlist is a rule MusicBee evaluates, not a list, so every edit of one is
-`unavailable`; `playlist_delete` still removes it. Hide edit actions where `editable`
+`precondition_failed`; `playlist_delete` still removes it. Hide edit actions where `editable`
 is false rather than offering one that will be refused.
 
 **`<tracks>`** names the tracks to add, set or create with, in exactly one of three ways:
@@ -1158,8 +1170,10 @@ Naming two of them is `invalid_field`; naming none is `missing_field`, except on
 
 **`version` guards every edit** the way it guards the queue: send the `version` of the
 page the `order`s came from, and a playlist that changed since - from another client or
-in MusicBee - is refused `stale_list` with nothing written. Re-read and retry. Without a
-`version` the edit is unguarded. Every edit replies with the new `version`, which is the
+in MusicBee - is refused `stale_list` with nothing written. Re-read and retry.
+`playlist_remove_tracks` and `playlist_move_tracks` name `order`s, so they require it.
+`playlist_add_tracks` and `playlist_set_tracks` name none, so for them it is optional, and
+without it the edit is unguarded. Every edit replies with the new `version`, which is the
 one the next `playlist_tracks` serves, so a client can edit again without re-reading.
 
 **Positions are `order` values.** `playlist_remove_tracks` takes the `order`s of every
@@ -1188,7 +1202,7 @@ is the ordinary queue command with a URL the core resolved.
 | `podcast_subscription` | `{"id":"<id>"}` | one `subscription` |
 | `podcast_episodes` | `{"id":"<id>", offset?, limit?}` | `{total, offset, items}` of `episode` |
 | `podcast_episode` | `{"id":"<id>","index":N}` | one `episode` |
-| `podcast_episode_play` | `{"id":"<id>","index":N,"mode?":"now"\|"next"\|"last"}` | `{}` |
+| `podcast_episode_play` | `{"id":"<id>","index":N,"mode":"now"\|"next"\|"last"}` | `{}` |
 
 ```json
 // subscription
@@ -1219,8 +1233,8 @@ opens nothing. Unlike the now-playing queue there is **no version token**: Music
 nothing about podcasts, so nothing could keep one honest. Acting on an index a feed refresh
 has shifted reaches a neighbouring episode, which is all the drift can cost.
 
-`mode` defaults to **`now`**, where the queueing ops default to `next`: asking for one episode
-of one podcast is asking to hear it. **Download state does not gate playing.** MusicBee streams
+`mode` is required, as on every queueing op: `now` plays the episode, `next` and `last` queue
+it. **Download state does not gate playing.** MusicBee streams
 a feed URL exactly as it does from its own window, so a client may play any episode it can see.
 
 `image_hash` is the subscription's artwork in the same content-addressed store album art uses
@@ -1257,7 +1271,7 @@ any of them is an ordinary library file, so items are the canonical
 | `media_sources` | `{}` | `{"items":[{"source":"audiobooks","count":42}, ..]}` |
 | `media_albums` | `{source, offset?, limit?, artist?, query?, sort?, order?}` | page of album |
 | `media_tracks` | `{source, album?, artist?, offset?, limit?, query?, sort?, order?}` | page of `track` |
-| `media_queue` | `{source, album?, artist?, query?, mode?, play?, shuffle?}` | `{"count":N}` |
+| `media_queue` | `{source, album?, artist?, query?, mode, play?, shuffle?}` | `{"count":N}` |
 
 ```json
 { "id": 7, "kind": "request", "op": "media_albums", "data": { "source": "audiobooks", "offset": 0, "limit": 100 } }
@@ -1281,7 +1295,7 @@ first. Without a `sort` it reads in order: album artist, album, then disc and tr
 book's chapters come in sequence.
 
 **`media_queue`** queues what `media_tracks` would list for the same filters, in reading
-order, with `mode` (default `last`), `play` and `shuffle` as [`library_queue`](#library)
+order, with `mode` (required), `play` and `shuffle` as [`library_queue`](#library)
 takes them. A banned track never reaches it: MusicBee's listing of a category leaves banned
 files out.
 

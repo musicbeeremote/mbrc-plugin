@@ -141,7 +141,7 @@ fn set_scrobbling(data: &Value, p: &dyn Providers) -> OpResult {
     let enabled = req_bool(data, "enabled")?;
     if enabled && !p.has_lastfm_account().map_err(host_error)? {
         return Err(V6Error::new(
-            ErrorCode::Unavailable,
+            ErrorCode::PreconditionFailed,
             "scrobbling requires a configured last.fm account",
         ));
     }
@@ -316,10 +316,10 @@ mod tests {
     }
 
     #[test]
-    fn enabling_scrobbling_without_lastfm_is_unavailable() {
+    fn enabling_scrobbling_without_lastfm_is_a_failed_precondition() {
         let m = mock(); // has_lastfm_account defaults false
         let err = run("player_set_scrobbling", json!({ "enabled": true }), &m).unwrap_err();
-        assert_eq!(err.code, ErrorCode::Unavailable);
+        assert_eq!(err.code, ErrorCode::PreconditionFailed);
         // The set command was never attempted.
         assert!(!m.recorded().iter().any(|c| c.starts_with("set_scrobble")));
     }

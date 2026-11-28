@@ -150,13 +150,13 @@ fn set_tag(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> Op
             ));
         }
         _ => {
-            return Err(V6Error::new(ErrorCode::Unavailable, result.reason));
+            return Err(V6Error::new(ErrorCode::PreconditionFailed, result.reason));
         }
     }
     refresh_rows(p, cache, &[path.to_owned()]);
     if refused(&stored, &result.value, &result.previous) {
         return Err(V6Error::new(
-            ErrorCode::Unavailable,
+            ErrorCode::PreconditionFailed,
             format!(
                 "MusicBee accepted {} but kept {:?}; a custom field holds a value only once it is set up in MusicBee's tag preferences",
                 field.key, result.value
@@ -611,7 +611,7 @@ mod tests {
     /// Seen on a playing file with a pending edit in MusicBee: the write
     /// reports success and the read-back is the value it already had.
     #[test]
-    fn a_write_musicbee_answered_with_its_old_value_is_unavailable() {
+    fn a_write_musicbee_answered_with_its_old_value_is_a_failed_precondition() {
         let mut m = library();
         m.dropped_fields = vec![CUSTOM2];
         let err = run(
@@ -620,7 +620,7 @@ mod tests {
             &m,
         )
         .unwrap_err();
-        assert_eq!(err.code, ErrorCode::Unavailable);
+        assert_eq!(err.code, ErrorCode::PreconditionFailed);
         assert!(err.message.contains("Bass; Cello"), "{}", err.message);
     }
 
@@ -644,7 +644,7 @@ mod tests {
     /// MusicBee accepts a value for a custom field it has no tag for, and keeps
     /// nothing; the read-back is what tells.
     #[test]
-    fn a_value_musicbee_did_not_keep_is_unavailable() {
+    fn a_value_musicbee_did_not_keep_is_a_failed_precondition() {
         let mut m = library();
         m.dropped_fields = vec![48];
         let err = run(
@@ -653,7 +653,7 @@ mod tests {
             &m,
         )
         .unwrap_err();
-        assert_eq!(err.code, ErrorCode::Unavailable);
+        assert_eq!(err.code, ErrorCode::PreconditionFailed);
         assert!(err.message.contains("custom3"), "{}", err.message);
 
         let cleared = run(

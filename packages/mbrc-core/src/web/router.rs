@@ -204,11 +204,24 @@ async fn pair(State(state): State<WebState>, Json(body): Json<Value>) -> Respons
             )
                 .into_response()
         }
-        Err(refused) => (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": { "code": "unauthorized", "message": refused.message() } })),
-        )
-            .into_response(),
+        Err(refused) => {
+            let error = mbrc_wire::v6::error_object(
+                refused.code(),
+                &refused.message(),
+                None,
+                refused.retry_after_ms(),
+            );
+            let body = Json(json!({ "error": error }));
+            match refused.retry_after_ms() {
+                Some(ms) => (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [(header::RETRY_AFTER, ms.div_ceil(1000).max(1).to_string())],
+                    body,
+                )
+                    .into_response(),
+                None => (StatusCode::UNAUTHORIZED, body).into_response(),
+            }
+        }
     }
 }
 

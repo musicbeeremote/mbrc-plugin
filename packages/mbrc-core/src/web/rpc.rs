@@ -33,13 +33,17 @@ fn status_for(code: ErrorCode) -> StatusCode {
         ErrorCode::MalformedFrame
         | ErrorCode::MissingField
         | ErrorCode::InvalidField
-        | ErrorCode::UnsupportedVersion => StatusCode::BAD_REQUEST,
-        ErrorCode::Unauthorized | ErrorCode::PairingRequired | ErrorCode::InvalidToken => {
+        | ErrorCode::UnsupportedVersion
+        | ErrorCode::HandshakeRequired => StatusCode::BAD_REQUEST,
+        ErrorCode::PairingRequired | ErrorCode::InvalidCode | ErrorCode::InvalidToken => {
             StatusCode::UNAUTHORIZED
         }
         ErrorCode::NotAllowed | ErrorCode::Forbidden => StatusCode::FORBIDDEN,
         ErrorCode::UnknownOp | ErrorCode::NotFound => StatusCode::NOT_FOUND,
-        ErrorCode::StaleList | ErrorCode::StaleTrack => StatusCode::CONFLICT,
+        ErrorCode::StaleList | ErrorCode::StaleTrack | ErrorCode::PreconditionFailed => {
+            StatusCode::CONFLICT
+        }
+        ErrorCode::RateLimited | ErrorCode::TooManyConnections => StatusCode::TOO_MANY_REQUESTS,
         ErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
     }
@@ -50,10 +54,7 @@ fn error_response(err: &V6Error) -> Response {
 }
 
 fn error_response_with(status: StatusCode, err: &V6Error) -> Response {
-    let mut body = json!({ "code": err.code.as_str(), "message": err.message });
-    if let Some(field) = &err.field {
-        body["field"] = Value::String(field.clone());
-    }
+    let body = mbrc_wire::v6::error_object(err.code, &err.message, err.field.as_deref(), None);
     (status, Json(json!({ "error": body }))).into_response()
 }
 
@@ -208,9 +209,15 @@ mod tests {
     #[test]
     fn every_error_code_maps_to_its_class_of_status() {
         assert_eq!(status_for(ErrorCode::InvalidField), StatusCode::BAD_REQUEST);
+        assert_eq!(status_for(ErrorCode::InvalidCode), StatusCode::UNAUTHORIZED);
         assert_eq!(
-            status_for(ErrorCode::Unauthorized),
-            StatusCode::UNAUTHORIZED
+            status_for(ErrorCode::RateLimited),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        // A refusal a proxy must not retry on its own.
+        assert_eq!(
+            status_for(ErrorCode::PreconditionFailed),
+            StatusCode::CONFLICT
         );
         assert_eq!(status_for(ErrorCode::NotAllowed), StatusCode::FORBIDDEN);
         assert_eq!(status_for(ErrorCode::Forbidden), StatusCode::FORBIDDEN);
@@ -234,15 +241,20 @@ mod tests {
             ErrorCode::MissingField,
             ErrorCode::InvalidField,
             ErrorCode::UnknownOp,
-            ErrorCode::Unauthorized,
+            ErrorCode::HandshakeRequired,
             ErrorCode::PairingRequired,
+            ErrorCode::InvalidCode,
+            ErrorCode::RateLimited,
             ErrorCode::NotAllowed,
+            ErrorCode::TooManyConnections,
             ErrorCode::Forbidden,
             ErrorCode::InvalidToken,
             ErrorCode::StaleList,
             ErrorCode::Internal,
             ErrorCode::NotFound,
+            ErrorCode::PreconditionFailed,
             ErrorCode::Unavailable,
+            ErrorCode::StaleTrack,
         ] {
             assert!(status_for(code).is_client_error() || status_for(code).is_server_error());
         }

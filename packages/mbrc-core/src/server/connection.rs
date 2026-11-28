@@ -181,7 +181,7 @@ impl Proto {
         match self {
             Proto::V6(_) => Some(mbrc_wire::v6::response_error(
                 0,
-                mbrc_wire::v6::ErrorCode::NotAllowed,
+                mbrc_wire::v6::ErrorCode::TooManyConnections,
                 "this client already holds the maximum number of connections",
             )),
             Proto::Pending | Proto::Legacy(_) => None,
@@ -727,7 +727,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&frame).expect("a JSON frame");
         assert_eq!(v["id"], 0);
         assert_eq!(v["kind"], "response");
-        assert_eq!(v["error"]["code"], "not_allowed");
+        assert_eq!(v["error"]["code"], "too_many_connections");
         assert!(v.get("data").is_none(), "a refusal is not also a success");
     }
 

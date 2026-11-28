@@ -117,6 +117,27 @@ impl PairingRefused {
             ),
         }
     }
+
+    /// The V6 error code a client branches on.
+    pub fn code(self) -> mbrc_wire::v6::ErrorCode {
+        match self {
+            PairingRefused::NoCode | PairingRefused::WrongCode => {
+                mbrc_wire::v6::ErrorCode::InvalidCode
+            }
+            PairingRefused::Backoff(_) => mbrc_wire::v6::ErrorCode::RateLimited,
+        }
+    }
+
+    /// How long to wait before offering another code, rounded up to a whole
+    /// millisecond; `None` when only a new code helps.
+    pub fn retry_after_ms(self) -> Option<u64> {
+        match self {
+            PairingRefused::Backoff(wait) => {
+                Some(u64::try_from(wait.as_micros().div_ceil(1000)).unwrap_or(u64::MAX))
+            }
+            PairingRefused::NoCode | PairingRefused::WrongCode => None,
+        }
+    }
 }
 
 /// A browser that has just paired.

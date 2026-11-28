@@ -64,7 +64,7 @@ describe('the handshake', () => {
     client.connect()
     const socket = FakeSocket.last as FakeSocket
     socket.open()
-    socket.receive({ id: 0, kind: 'response', error: { code: 'unauthorized', message: 'no' } })
+    socket.receive({ id: 0, kind: 'response', error: { code: 'pairing_required', message: 'no' } })
     expect(client.connected).toBe(false)
   })
 
@@ -166,7 +166,7 @@ describe('a refused token', () => {
     socket.receive({
       id: 0,
       kind: 'response',
-      error: { code: 'unauthorized', message: 'pair this browser first' },
+      error: { code: 'pairing_required', message: 'pair this browser first' },
     })
 
     expect(asked).toHaveLength(1)

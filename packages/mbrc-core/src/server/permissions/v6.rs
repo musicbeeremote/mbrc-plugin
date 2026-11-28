@@ -21,11 +21,11 @@ pub fn action(op: &str, data: &Value) -> Option<Action> {
         | "now_playing_list_play"
         | "now_playing_list_search" => change(Playback),
         "now_playing_queue" => Action::queue(
-            placement(data, "next"),
+            placement(data),
             data.get("paths").and_then(Value::as_array).map(Vec::len),
         ),
-        "library_queue" | "media_queue" => Action::queue(placement(data, "last"), None),
-        "podcast_episode_play" => Action::queue(placement(data, "now"), Some(1)),
+        "library_queue" | "media_queue" => Action::queue(placement(data), None),
+        "podcast_episode_play" => Action::queue(placement(data), Some(1)),
         "library_play_all" | "playlist_play" => change(QueueReplace),
         "now_playing_list_remove" | "now_playing_list_move" | "now_playing_list_clear" => {
             change(QueueEdit)
@@ -88,17 +88,16 @@ pub fn action(op: &str, data: &Value) -> Option<Action> {
     })
 }
 
-/// Where a queueing request puts its tracks, with the op's own default.
+/// Where a queueing request puts its tracks.
 ///
-/// A `mode` the handler would reject counts as replacing the queue, the most
-/// privileged placement, so a malformed request never passes as an append.
-fn placement(data: &Value, default: &str) -> QueueType {
-    let mode = match data.get("mode") {
-        None | Some(Value::Null) => default,
-        Some(Value::String(mode)) => mode,
-        Some(_) => return QueueType::PlayNow,
-    };
-    parse_queue_type(mode).unwrap_or(QueueType::PlayNow)
+/// A `mode` the handler would reject, a missing one included, counts as
+/// replacing the queue, the most privileged placement, so a malformed request
+/// never passes as an append.
+fn placement(data: &Value) -> QueueType {
+    data.get("mode")
+        .and_then(Value::as_str)
+        .and_then(|mode| parse_queue_type(mode).ok())
+        .unwrap_or(QueueType::PlayNow)
 }
 
 #[cfg(test)]
@@ -141,15 +140,15 @@ mod tests {
     }
 
     #[test]
-    fn each_queueing_op_is_judged_by_its_own_default_mode() {
+    fn a_queueing_op_without_a_mode_counts_as_replacing_the_queue() {
         let q = |op, data| action(op, &data).unwrap();
         assert_eq!(
             q("now_playing_queue", json!({ "paths": ["a"] })),
-            Action::queue(QueueType::Next, Some(1))
+            Action::queue(QueueType::PlayNow, Some(1))
         );
         assert_eq!(
             q("library_queue", json!({ "artist": "x" })),
-            Action::queue(QueueType::Last, None)
+            Action::queue(QueueType::PlayNow, None)
         );
         assert_eq!(
             q("podcast_episode_play", json!({ "id": "p", "index": 0 })),

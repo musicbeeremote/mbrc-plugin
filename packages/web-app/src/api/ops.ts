@@ -80,7 +80,7 @@ export interface OpRequests {
   player_stop: Empty
   player_next: Empty
   player_previous: Empty
-  // Refused with `unavailable` when no last.fm account is configured, which
+  // Refused with `precondition_failed` when no last.fm account is configured, which
   // is a state the server knows and the client cannot.
   player_set_scrobbling: { enabled: boolean }
   player_set_stop_after_current: { enabled: boolean }
