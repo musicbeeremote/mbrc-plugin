@@ -1060,7 +1060,7 @@ fn broadcast_server_shutdown(core: &Core) {
 /// broadcast, where a library change is cache maintenance and nothing more.
 pub(crate) fn broadcast_library_changed(core: &Core) {
     let data = match core.metadata_cache.changes().head() {
-        Some(head) => serde_json::json!({ "epoch": head.epoch, "generation": head.generation }),
+        Some(head) => serde_json::json!({ "head": head.token() }),
         None => serde_json::json!({}),
     };
     core.v6_broadcaster
@@ -1324,8 +1324,7 @@ mod tests {
         broadcast_library_changed(&core);
         let ev = next_event(&mut rx);
         assert_eq!(ev["event"], "library_changed");
-        assert_eq!(ev["data"]["epoch"], head.epoch.as_str());
-        assert_eq!(ev["data"]["generation"], 1);
+        assert_eq!(ev["data"], serde_json::json!({ "head": head.token() }));
     }
 
     /// A switch to another library must not let a syncing client carry on from

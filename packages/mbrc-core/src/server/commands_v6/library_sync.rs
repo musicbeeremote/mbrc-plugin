@@ -1,15 +1,16 @@
 //! `library_changes`: what moved in the library since a client last read it.
 //!
 //! For a client that keeps its own copy of the library (#15). It reads the
-//! whole library once, keeps the `{epoch, generation}` cursor the read ends
-//! with, and from then on asks only for what moved after it. The change log
-//! behind it is [`crate::library_changes`].
+//! whole library once, keeps the opaque `cursor` the last page hands out, and
+//! from then on asks only for what moved after it. The cursor is withheld until
+//! the last page, so a client cannot store one that skips the rest of a read.
+//! The change log behind it is [`crate::library_changes`].
 
 use serde_json::{Value, json};
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, page_limit, track};
+use super::{OpResult, V6Error, opt_str, page_limit, track};
 use crate::cover::store::CoverStore;
 use crate::library_changes::{Change, ChangePage, Continuation, Cursor, ReadFrom};
 use crate::metadata_cache::{CachedTags, MetadataCache};
@@ -41,13 +42,12 @@ pub fn changes(
     };
 
     Ok(match page {
-        ChangePage::Resync { head } => json!({
-            "epoch": head.epoch,
-            "generation": head.generation,
+        ChangePage::Resync { .. } => json!({
             "resync": true,
             "total": 0,
             "items": [],
             "next": null,
+            "cursor": null,
         }),
         ChangePage::Changes {
             head,
@@ -55,12 +55,11 @@ pub fn changes(
             changes,
             next,
         } => json!({
-            "epoch": head.epoch,
-            "generation": head.generation,
             "resync": false,
             "total": total,
             "items": items(&changes, p, store, cache)?,
-            "next": next.map(continuation_json),
+            "next": next.as_ref().map(Continuation::token),
+            "cursor": next.is_none().then(|| head.token()),
         }),
     })
 }
@@ -100,89 +99,31 @@ fn items(
         .collect())
 }
 
-/// The optional `since` cursor: `{ epoch, generation }`.
+/// The optional `since` cursor.
+///
+/// One this server cannot read names no run of its log, so it is answered the
+/// way a cursor from another library is: `resync`.
 fn cursor_arg(data: &Value) -> Result<Option<Cursor>, V6Error> {
-    let Some(since) = object_arg(data, "since")? else {
-        return Ok(None);
-    };
-    Ok(Some(Cursor {
-        epoch: field_str(since, "since", "epoch")?,
-        generation: field_u64(since, "since", "generation")?,
+    Ok(opt_str(data, "since")?.map(|token| {
+        Cursor::from_token(token).unwrap_or(Cursor {
+            epoch: String::new(),
+            generation: 0,
+        })
     }))
 }
 
 /// The optional `after` continuation: a previous page's `next`, passed back as is.
 fn continuation_arg(data: &Value) -> Result<Option<Continuation>, V6Error> {
-    let Some(after) = object_arg(data, "after")? else {
+    let Some(token) = opt_str(data, "after")? else {
         return Ok(None);
     };
-    let since = match after.get("since") {
-        None | Some(Value::Null) => None,
-        Some(_) => Some(field_u64(after, "after", "since")?),
-    };
-    Ok(Some(Continuation {
-        epoch: field_str(after, "after", "epoch")?,
-        since,
-        until: field_u64(after, "after", "until")?,
-        total: field_u64(after, "after", "total")?,
-        generation: field_u64(after, "after", "generation")?,
-        src: field_str(after, "after", "src")?,
-    }))
-}
-
-fn continuation_json(c: Continuation) -> Value {
-    json!({
-        "epoch": c.epoch,
-        "since": c.since,
-        "until": c.until,
-        "total": c.total,
-        "generation": c.generation,
-        "src": c.src,
+    Continuation::from_token(token).map(Some).ok_or_else(|| {
+        V6Error::field(
+            ErrorCode::InvalidField,
+            "after",
+            "after must be a next this server handed out",
+        )
     })
-}
-
-fn object_arg<'a>(data: &'a Value, field: &str) -> Result<Option<&'a Value>, V6Error> {
-    match data.get(field) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v @ Value::Object(_)) => Ok(Some(v)),
-        Some(_) => Err(V6Error::field(
-            ErrorCode::InvalidField,
-            field,
-            format!("{field} must be an object"),
-        )),
-    }
-}
-
-fn field_str(obj: &Value, parent: &str, field: &str) -> Result<String, V6Error> {
-    match obj.get(field) {
-        Some(Value::String(s)) => Ok(s.clone()),
-        None => Err(V6Error::field(
-            ErrorCode::MissingField,
-            &format!("{parent}.{field}"),
-            format!("missing required field: {parent}.{field}"),
-        )),
-        Some(_) => Err(V6Error::field(
-            ErrorCode::InvalidField,
-            &format!("{parent}.{field}"),
-            format!("{parent}.{field} must be a string"),
-        )),
-    }
-}
-
-fn field_u64(obj: &Value, parent: &str, field: &str) -> Result<u64, V6Error> {
-    match obj.get(field) {
-        Some(v) if v.as_u64().is_some() => Ok(v.as_u64().unwrap_or_default()),
-        None => Err(V6Error::field(
-            ErrorCode::MissingField,
-            &format!("{parent}.{field}"),
-            format!("missing required field: {parent}.{field}"),
-        )),
-        Some(_) => Err(V6Error::field(
-            ErrorCode::InvalidField,
-            &format!("{parent}.{field}"),
-            format!("{parent}.{field} must be a non-negative integer"),
-        )),
-    }
 }
 
 #[cfg(test)]
@@ -242,9 +183,9 @@ mod tests {
 
         let out = call(json!({}), &m, &cache).unwrap();
         assert_eq!(out["resync"], false);
-        assert_eq!(out["generation"], 1);
         assert_eq!(out["total"], 2);
         assert_eq!(out["next"], Value::Null);
+        assert!(out["cursor"].is_string());
         assert_eq!(
             srcs(&out),
             vec![
@@ -263,9 +204,8 @@ mod tests {
         let first = call(json!({}), &m, &cache).unwrap();
 
         cache.record_changes(Some(&library(&["/a.mp3", "/c.mp3"])), &[]);
-        let since = json!({ "epoch": first["epoch"], "generation": first["generation"] });
-        let out = call(json!({ "since": since }), &m, &cache).unwrap();
-        assert_eq!(out["generation"], 2);
+        let out = call(json!({ "since": first["cursor"] }), &m, &cache).unwrap();
+        assert_ne!(out["cursor"], first["cursor"]);
         assert_eq!(
             srcs(&out),
             vec![
@@ -288,26 +228,26 @@ mod tests {
             let out = call(request.clone(), &m, &cache).unwrap();
             seen.extend(srcs(&out).into_iter().map(|(_, s)| s));
             if out["next"].is_null() {
+                assert!(out["cursor"].is_string());
                 break;
             }
+            assert_eq!(out["cursor"], Value::Null, "a cursor before the last page");
             request = json!({ "limit": 2, "after": out["next"] });
         }
         assert_eq!(seen, library(&all));
     }
 
     #[test]
-    fn a_cursor_from_another_library_is_told_to_resync() {
+    fn a_cursor_from_another_library_or_none_this_server_made_is_told_to_resync() {
         let cache = cache("resync");
         cache.record_changes(Some(&library(&["/a.mp3"])), &[]);
         let m = mock(&[("/a.mp3", "A")]);
-        let out = call(
-            json!({ "since": { "epoch": "not-this-one", "generation": 1 } }),
-            &m,
-            &cache,
-        )
-        .unwrap();
-        assert_eq!(out["resync"], true);
-        assert_eq!(out["items"], json!([]));
+        for since in ["c1.not-this-one.1", "something else"] {
+            let out = call(json!({ "since": since }), &m, &cache).unwrap();
+            assert_eq!(out["resync"], true, "{since}");
+            assert_eq!(out["items"], json!([]));
+            assert_eq!(out["cursor"], Value::Null);
+        }
     }
 
     #[test]
@@ -318,20 +258,22 @@ mod tests {
     }
 
     #[test]
-    fn a_malformed_cursor_names_the_field() {
+    fn a_cursor_that_is_not_a_string_or_an_unknown_next_names_the_field() {
         let cache = cache("malformed");
         cache.record_changes(Some(&library(&["/a.mp3"])), &[]);
-        let err = call(
-            json!({ "since": { "epoch": "e", "generation": -1 } }),
-            &MockProviders::default(),
-            &cache,
-        )
-        .unwrap_err();
-        assert_eq!(err.code, ErrorCode::InvalidField);
-        assert_eq!(err.field.as_deref(), Some("since.generation"));
-
-        let err = call(json!({ "since": 3 }), &MockProviders::default(), &cache).unwrap_err();
-        assert_eq!(err.field.as_deref(), Some("since"));
+        let m = MockProviders::default();
+        for (data, field) in [
+            (json!({ "since": 3 }), "since"),
+            (
+                json!({ "since": { "epoch": "e", "generation": 1 } }),
+                "since",
+            ),
+            (json!({ "after": "p1.not-a-page" }), "after"),
+        ] {
+            let err = call(data, &m, &cache).unwrap_err();
+            assert_eq!(err.code, ErrorCode::InvalidField);
+            assert_eq!(err.field.as_deref(), Some(field));
+        }
     }
 
     #[test]

@@ -355,8 +355,9 @@ fn tag_contract(c: &mut V6Client, ops: &[String], r: &mut Report) {
     });
 }
 
-/// `library_changes`: a full read pages to its end, its cursor answers with
-/// nothing older than itself, and a cursor from another library is told to resync.
+/// `library_changes`: a full read pages to its end and only its last page hands
+/// out a cursor, that cursor answers without a resync, and a cursor from another
+/// library is told to resync.
 fn library_sync_contract(c: &mut V6Client, ops: &[String], r: &mut Report) {
     if !ops.iter().any(|o| o == "library_changes") {
         r.skip("library sync", "library_changes not advertised");
@@ -374,45 +375,37 @@ fn library_sync_contract(c: &mut V6Client, ops: &[String], r: &mut Report) {
     };
     r.check("library sync", || {
         let data = first.ok()?;
-        expect(data["epoch"].is_string(), "epoch not a string")?;
-        expect(
-            data["generation"].is_u64(),
-            "generation not an unsigned int",
-        )?;
         expect(
             data["resync"] == json!(false),
             "a first read asked to resync",
         )?;
         expect(data["total"].is_u64(), "total not an unsigned int")?;
         let data_total = data["total"].clone();
-        let cursor = json!({ "epoch": data["epoch"], "generation": data["generation"] });
 
         let mut page = data;
         let mut pages = 1;
-        while !page["next"].is_null() && pages < 3 {
-            for item in page["items"].as_array().ok_or("items not an array")? {
-                expect(
-                    item["change"] == json!("upsert"),
-                    "a first read served a delete",
-                )?;
-                check_track(&item["track"])?;
+        while !page["next"].is_null() {
+            expect(page["cursor"].is_null(), "a cursor before the last page")?;
+            if pages < 3 {
+                for item in page["items"].as_array().ok_or("items not an array")? {
+                    expect(
+                        item["change"] == json!("upsert"),
+                        "a first read served a delete",
+                    )?;
+                    check_track(&item["track"])?;
+                }
             }
+            let limit = if pages < 3 { 2 } else { 5000 };
             let resp = c.request(
                 "library_changes",
-                json!({ "limit": 2, "after": page["next"] }),
+                json!({ "limit": limit, "after": page["next"] }),
             )?;
             page = resp.ok()?;
-            expect(
-                page["epoch"] == cursor["epoch"],
-                "epoch moved between pages",
-            )?;
             expect(page["total"] == data_total, "total moved between pages")?;
-            expect(
-                page["generation"] == cursor["generation"],
-                "cursor moved between pages",
-            )?;
             pages += 1;
         }
+        let cursor = page["cursor"].clone();
+        expect(cursor.is_string(), "the last page handed out no cursor")?;
 
         let since = c
             .request("library_changes", json!({ "since": cursor }))?
@@ -421,19 +414,17 @@ fn library_sync_contract(c: &mut V6Client, ops: &[String], r: &mut Report) {
             since["resync"] == json!(false),
             "its own cursor asked to resync",
         )?;
-        expect(
-            since["generation"].as_u64() >= cursor["generation"].as_u64(),
-            "the log went backwards",
-        )?;
 
-        let foreign = json!({ "epoch": "not-this-library", "generation": 0 });
-        let other = c
-            .request("library_changes", json!({ "since": foreign }))?
-            .ok()?;
-        expect(
-            other["resync"] == json!(true),
-            "a foreign epoch was answered",
-        )
+        for foreign in ["c1.not-this-library.0", "not a cursor"] {
+            let other = c
+                .request("library_changes", json!({ "since": foreign }))?
+                .ok()?;
+            expect(
+                other["resync"] == json!(true),
+                &format!("the cursor {foreign:?} was answered"),
+            )?;
+        }
+        Ok(())
     });
 }
 

@@ -18,6 +18,9 @@
 
 use std::ops::Bound;
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
 use redb::{
     Durability, ReadOnlyTable, ReadTransaction, ReadableTable, TableDefinition, WriteTransaction,
 };
@@ -66,6 +69,55 @@ pub struct Continuation {
     pub total: u64,
     pub generation: u64,
     pub src: String,
+}
+
+impl Cursor {
+    /// The opaque string a client stores and sends back as `since`.
+    ///
+    /// The same string is the `head` on `library_changed`, so a client compares
+    /// the two to skip a read with nothing in it.
+    pub fn token(&self) -> String {
+        format!("c1.{}.{}", self.epoch, self.generation)
+    }
+
+    /// The cursor a [`Cursor::token`] names, or `None` for one this server cannot read.
+    pub fn from_token(token: &str) -> Option<Self> {
+        let (epoch, generation) = token.strip_prefix("c1.")?.rsplit_once('.')?;
+        Some(Self {
+            epoch: epoch.to_owned(),
+            generation: generation.parse().ok()?,
+        })
+    }
+}
+
+impl Continuation {
+    /// The opaque string a page hands out as `next`, to come back as `after`.
+    pub fn token(&self) -> String {
+        let fields = serde_json::json!([
+            self.epoch,
+            self.since,
+            self.until,
+            self.total,
+            self.generation,
+            self.src
+        ]);
+        format!("p1.{}", URL_SAFE_NO_PAD.encode(fields.to_string()))
+    }
+
+    /// The continuation a [`Continuation::token`] names, or `None` for one this
+    /// server cannot read.
+    pub fn from_token(token: &str) -> Option<Self> {
+        let bytes = URL_SAFE_NO_PAD.decode(token.strip_prefix("p1.")?).ok()?;
+        let (epoch, since, until, total, generation, src) = serde_json::from_slice(&bytes).ok()?;
+        Some(Self {
+            epoch,
+            since,
+            until,
+            total,
+            generation,
+            src,
+        })
+    }
 }
 
 /// One filed change: the path, and whether it is in the library now.
@@ -737,5 +789,33 @@ mod tests {
         assert_eq!(log.record(Some(&paths(&["/a"])), &[]), None);
         assert_eq!(log.head(), None);
         assert!(log.read(ReadFrom::Start, 10).is_none());
+    }
+
+    #[test]
+    fn a_token_names_the_cursor_or_continuation_it_was_made_from() {
+        let cursor = Cursor {
+            epoch: "9f2c41d07a8be335".into(),
+            generation: 57,
+        };
+        assert_eq!(Cursor::from_token(&cursor.token()), Some(cursor));
+        let page = Continuation {
+            epoch: "9f2c41d07a8be335".into(),
+            since: None,
+            until: 57,
+            total: 212,
+            generation: 44,
+            src: "C:/Music/a.b.mp3".into(),
+        };
+        assert_eq!(Continuation::from_token(&page.token()), Some(page));
+    }
+
+    #[test]
+    fn a_token_this_server_did_not_make_reads_as_none() {
+        for token in ["", "c1.", "c1.e.x", "c2.e.1", "9f2c41d07a8be335"] {
+            assert_eq!(Cursor::from_token(token), None, "{token}");
+        }
+        for token in ["", "p1.", "p1.!!", "p1.e30", "c1.e.1"] {
+            assert_eq!(Continuation::from_token(token), None, "{token}");
+        }
     }
 }

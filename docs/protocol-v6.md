@@ -983,7 +983,7 @@ podcasts are never listed, counted or queued here, and an edit to one of them do
 | `library_radio` | `{offset?, limit?}` | page of `{"name":..,"url":..}` |
 | `library_play_all` | `{shuffled?}` | `{}` |
 | `library_queue` | `{mode, play?, shuffled?, genre?, artist?, album?, query?}` | `{"count":N}` |
-| `library_changes` | `{since?, after?, limit?}` | `{epoch, generation, resync, total, items, next}` - see [Library sync](#library-sync) |
+| `library_changes` | `{since?, after?, limit?}` | `{resync, total, items, next, cursor}` - see [Library sync](#library-sync) |
 
 **Scope.** `genre`, `artist` and `album` narrow a listing to what they name, and
 combine. An **empty string is an answer, not an absence**: `{"artist":""}` names the
@@ -1093,33 +1093,46 @@ missing `image_source` as unknown.
 only what moved since it last looked. It is a cursor read, not a page:
 
 ```json
-→ {"id":9,"kind":"request","op":"library_changes","data":{"since":{"epoch":"9f2c41d07a8be335","generation":41},"limit":1000}}
+→ {"id":9,"kind":"request","op":"library_changes","data":{"since":"c1.9f2c41d07a8be335.41","limit":1000}}
 ← {"id":9,"kind":"response","data":{
-     "epoch":"9f2c41d07a8be335","generation":57,"resync":false,"total":212,
+     "resync":false,"total":212,
      "items":[{"change":"upsert","track":{<canonical track>}},
               {"change":"delete","src":"C:\\Music\\gone.mp3"}],
-     "next":{"epoch":"9f2c41d07a8be335","since":41,"until":57,"total":212,"generation":44,"src":"C:\\Music\\b.mp3"}}}
+     "next":"<opaque page token>",
+     "cursor":null}}
 ```
 
 - **First sync:** omit `since`. Every track in the library comes back as an `upsert`;
   deletes are left out because there is nothing to delete yet.
-- **Paging:** while `next` is non-null, send the same op with `after` set to `next`,
-  unchanged (it is opaque). `limit` follows the [paging rule](#pagination): 1000 by
-  default or for `0`, at most 5000.
+- **Paging:** while `next` is non-null, send the same op with `after` set to `next`. `limit`
+  follows the [paging rule](#pagination): 1000 by default or for `0`, at most 5000.
+- **The cursor:** only the last page, the one whose `next` is null, carries a `cursor`; every
+  earlier page has `"cursor":null`. Store it and pass it as `since` next time. A read that
+  stops part way leaves the stored cursor as it was, so the next read starts from there
+  again.
+- **Opaque:** `cursor` and `next` are strings to store and send back unchanged. Never build,
+  parse or compare them for order; a server may change what is inside them.
 - **Progress:** `total` is how many items the whole read holds, the same on every page
   (it travels in `next`, so a resumed read keeps it). On a first sync it is the number of
   tracks in the library. It is counted when the read starts, so treat it as an upper
   bound: a track removed during the read can leave the last page short.
-- **The cursor:** once `next` is null, store `{epoch, generation}` from the response.
-  Every page of one read reports the same pair. Pass it as `since` next time.
 - **Applying:** `upsert` inserts or replaces the track keyed by `src`; `delete` removes it.
-  A track changed several times since the cursor appears once, as its latest state.
-- **`resync: true`** (with no items) means the cursor cannot be answered: the epoch is from
-  another library (MusicBee switched libraries), or the deletes it would need were
-  forgotten. Drop the local copy and sync again without `since`. Up to 10,000 deletes are
-  remembered.
+  Apply each item idempotently. A track changed several times since the cursor appears once
+  in a read, as its latest state, but it can appear again in a later read, and nothing
+  promises an order between the items of a read.
+- **`resync: true`** (with no items and `"cursor":null`) means the cursor cannot be answered:
+  it is from another library (MusicBee switched libraries), it is not one this server can
+  read, or the deletes it would need were forgotten. Drop the local copy and sync again
+  without `since`. Up to 10,000 deletes are remembered. A server may start over this way at
+  any time, for instance to send a field it did not send before to rows that did not change,
+  so a client must handle it on any read.
 - **`unavailable`** means the library index is still being built (first start, or a library
   switch). Retry when `library_changed` arrives.
+- **Covers.** A row's `cover_hash` is the cover known when the page was served. Covers are
+  filed outside the change log, so a row is not sent again when only its cover changes: on
+  `cover_cache_changed`, re-read the covers a client shows from the browse ops.
+- **`library_changed`** carries `head`, the cursor a read started now would end with. When it
+  equals the stored cursor there is nothing to read. Compare the two only for equality.
 
 **Where changes come from.** While the plugin runs, only from what MusicBee reports.
 `RatingChanged` names the file, which is filed as an edit. `TagsChanged`, `FileAddedToLibrary`
@@ -1128,9 +1141,8 @@ order, and file the edited, added or removed tracks. Notifications are collected
 seconds from the first one and applied as one pass, so a burst of edits is a few passes. Every start re-lists the library
 and asks MusicBee what was edited since the last pass, which covers the time the plugin was not
 running. A change MusicBee does not report, such as a file edited outside it that it never
-notices, is not synced. Play counts are not part of the track and are not tracked. Each pass bumps
-`generation` and broadcasts `library_changed` with the new `{epoch, generation}`, so a client
-already at that pair can skip the read.
+notices, is not synced. Play counts are not part of the track and are not tracked. Each pass broadcasts
+`library_changed` with the new `head`, so a client already at that cursor can skip the read.
 
 ### Playlist
 
@@ -1365,7 +1377,7 @@ of three kinds, and the table says which:
 | `now_playing_tags_changed` | marker | `{"src":..}` | the playing track's tags were edited, from a client or in MusicBee -> re-query `now_playing_tags`. Sent about two seconds after the edit, once MusicBee has applied it: it reports an edit to the playing file before applying it |
 | `now_playing_list_changed` | marker | `{}` | the queue changed -> re-query `now_playing_list`. Sent once per burst, about 150ms after the first change, so a multi-step edit such as play-now is one event; the list `version` still moves with every step |
 | `cover_cache_changed` | marker | `{"building":bool}` | album-cover cache changed (`building` = a build is in progress vs finished) -> re-resolve `cover_hash` |
-| `library_changed` | marker | `{"epoch":..,"generation":N}`, or `{}` before the index is built | the library changed (add/scan/switch) -> re-browse, or read [`library_changes`](#library-sync) if the pair differs from the stored cursor |
+| `library_changed` | marker | `{"head":..}`, or `{}` before the index is built | the library changed (add/scan/switch) -> re-browse, or read [`library_changes`](#library-sync) if `head` differs from the stored cursor |
 | `media_changed` | marker | `{"source":"audiobooks"\|"videos"\|"inbox"}` | that [media](#media) source's files or their tags changed -> re-read it. One event per source per check |
 | `library_artist_image_updated` | value | `{"artist":..,"image_hash":..,"image_source"?:..,"image_credit"?:{..}}` | a picture queued by [`library_artist_images`](#artist-pictures) was stored. Sent once per name it was asked for under, so "A" and "A feat. B" each get one |
 | `library_artist_images_cleared` | marker | `{}` | the user deleted every stored artist picture -> drop each `image_hash` held, since its file is gone, and send [`library_artist_images`](#artist-pictures) again for the artists on screen |
