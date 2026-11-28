@@ -7,6 +7,7 @@ import IconDetails from '~icons/lucide/info'
 import IconLyrics from '~icons/lucide/mic-vocal'
 import IconOutput from '~icons/lucide/speaker'
 import IconPlayback from '~icons/lucide/sliders-horizontal'
+import IconScrobble from '~icons/lucide/radio-tower'
 import IconStopAfter from '~icons/lucide/circle-stop'
 import IconTags from '~icons/lucide/tags'
 
@@ -32,7 +33,8 @@ import { Capability } from '../api/permissions'
  * A mode belongs here rather than in the transport row for two reasons: the row
  * seats two controls either side of the play button and a sixth would push it
  * off centre, and no icon says "stop after this track" on its own. Every player
- * that ships this one either writes it out or hides it in a menu.
+ * that ships this one either writes it out or hides it in a menu. Scrobbling sits
+ * beside it: a player setting, not something said about the track.
  *
  * Details and outputs fetch only while open: they are per-track, and would
  * otherwise be round trips on every track change for panels nobody has looked
@@ -188,6 +190,28 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
             <span class="truncate">{{ $t('player.action.stopAfterCurrent') }}</span>
             <IconCheck v-if="player.stopAfterCurrent" class="ml-auto size-4 shrink-0" />
           </button>
+          <!-- The only setting here that needs an account, so the only one the
+               server can refuse; the reason is shown under it. -->
+          <button
+            role="menuitemcheckbox"
+            :aria-checked="player.scrobbling"
+            :aria-describedby="player.scrobblingRefusal ? 'scrobble-refusal' : undefined"
+            class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
+            :class="player.scrobbling ? 'text-accent' : 'text-ink-soft'"
+            @click="player.setScrobbling(!player.scrobbling)"
+          >
+            <IconScrobble class="size-4 shrink-0" />
+            <span class="truncate">{{ $t('player.action.scrobble') }}</span>
+            <IconCheck v-if="player.scrobbling" class="ml-auto size-4 shrink-0" />
+          </button>
+          <p
+            v-if="player.scrobblingRefusal"
+            id="scrobble-refusal"
+            class="px-3 pb-2 text-2xs text-outline"
+            role="status"
+          >
+            {{ player.scrobblingRefusal }}
+          </p>
         </div>
       </div>
 

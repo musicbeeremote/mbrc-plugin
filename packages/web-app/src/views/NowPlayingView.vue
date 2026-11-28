@@ -10,7 +10,6 @@ import IconMusic from '~icons/lucide/music'
 import IconPause from '~icons/lucide/pause'
 import IconPlay from '~icons/lucide/play'
 import IconRepeat from '~icons/lucide/repeat'
-import IconScrobble from '~icons/lucide/radio-tower'
 import IconRepeatOne from '~icons/lucide/repeat-1'
 import IconShuffle from '~icons/lucide/shuffle'
 import IconSkipBack from '~icons/lucide/skip-back'
@@ -183,190 +182,178 @@ function cycleRepeat() {
         <p class="truncate text-xs text-outline">{{ player.track?.album }}</p>
       </div>
 
-      <!-- A stream has no length, so there is no position to show or seek to.
-           A bar pinned at zero under a rising clock is worse than no bar. -->
-      <div v-if="isLive" class="flex w-full max-w-sm items-center justify-center gap-2 lg:max-w-lg">
-        <span class="size-1.5 rounded-full bg-accent"></span>
-        <span class="text-2xs font-medium tracking-wide text-accent uppercase">
-          {{ $t('player.live') }}
-        </span>
-        <span class="text-2xs tabular-nums text-outline">{{ formatDuration(seekValue) }}</span>
-      </div>
-
-      <div v-else class="w-full max-w-sm lg:max-w-lg">
-        <input
-          type="range"
-          class="w-full disabled:opacity-40"
-          :aria-label="$t('player.position')"
-          :aria-valuetext="`${formatDuration(seekValue)} / ${formatDuration(player.durationMs)}`"
-          min="0"
-          :max="player.durationMs || 1"
-          v-model.number="seekValue"
-          :disabled="!player.durationMs || !permissions.can(Capability.Playback)"
-          @pointerdown="seeking = true"
-          @change="commitSeek"
-        />
-        <div class="flex justify-between text-2xs tabular-nums text-outline">
-          <span>{{ formatDuration(seekValue) }}</span>
-          <span>{{ formatDuration(player.durationMs) }}</span>
+      <!-- Rows used together sit closer than the groups do, so the pane reads as
+           a few blocks rather than a stack of equal rows: position with
+           transport, volume with the track's rating. -->
+      <div class="flex w-full max-w-sm flex-col items-center gap-2 lg:max-w-lg">
+        <!-- A stream has no length, so there is no position to show or seek to.
+             A bar pinned at zero under a rising clock is worse than no bar. -->
+        <div v-if="isLive" class="flex w-full max-w-sm items-center justify-center gap-2 lg:max-w-lg">
+          <span class="size-1.5 rounded-full bg-accent"></span>
+          <span class="text-2xs font-medium tracking-wide text-accent uppercase">
+            {{ $t('player.live') }}
+          </span>
+          <span class="text-2xs tabular-nums text-outline">{{ formatDuration(seekValue) }}</span>
         </div>
-        <div class="sr-only" role="progressbar" :aria-valuenow="Math.round(progress)">
-          {{ Math.round(progress) }}%
-        </div>
-      </div>
 
-      <div class="flex w-full max-w-sm items-center justify-center gap-5 sm:gap-6 lg:max-w-lg">
-        <button
-          v-if="permissions.can(Capability.Modes)"
-          class="tap-target p-2 transition-colors"
-          :class="
-            player.shuffle !== ShuffleMode.Off
-              ? 'text-accent'
-              : 'text-outline hover:text-ink'
-"
-          :aria-label="shuffleLabel"
-          :title="shuffleLabel"
-          :aria-pressed="player.shuffle !== ShuffleMode.Off"
-          @click="player.cycleShuffle()"
-        >
-          <IconAutoDj v-if="player.shuffle === ShuffleMode.AutoDj" class="size-5" />
-          <IconShuffle v-else class="size-5" />
-        </button>
-        <button
-          v-if="permissions.can(Capability.Playback)"
-          class="p-2 transition-transform active:scale-90"
-          :aria-label="$t('player.action.previous')"
-          @click="player.previous()"
-        >
-          <IconSkipBack class="size-7 fill-current" />
-        </button>
-        <button
-          v-if="permissions.can(Capability.Playback)"
-          class="rounded-full bg-accent p-4 text-on-accent shadow-lg transition-transform active:scale-95"
-          :aria-label="$t('player.action.playPause')"
-          @click="player.playPause()"
-        >
-          <IconPause v-if="player.playState === PlayState.Playing" class="size-7 fill-current" />
-          <IconPlay v-else class="size-7 fill-current" />
-        </button>
-        <button
-          v-if="permissions.can(Capability.Playback)"
-          class="p-2 transition-transform active:scale-90"
-          :aria-label="$t('player.action.next')"
-          @click="player.next()"
-        >
-          <IconSkipForward class="size-7 fill-current" />
-        </button>
-        <button
-          v-if="permissions.can(Capability.Modes)"
-          class="tap-target p-2 transition-colors"
-          :class="
-            player.repeat !== RepeatMode.None
-              ? 'text-accent'
-              : 'text-outline hover:text-ink'
-"
-          :aria-label="$t('player.action.repeat')"
-          :aria-pressed="player.repeat !== RepeatMode.None"
-          @click="cycleRepeat"
-        >
-          <IconRepeatOne v-if="player.repeat === RepeatMode.One" class="size-5" />
-          <IconRepeat v-else class="size-5" />
-        </button>
-      </div>
-
-      <div class="flex w-full max-w-sm items-center gap-3 lg:max-w-lg">
-        <button
-          class="tap-target text-outline transition-colors hover:text-ink disabled:opacity-40"
-          :aria-label="$t('player.action.mute')"
-          :disabled="!permissions.can(Capability.Volume)"
-          @click="player.setMuted(!player.muted)"
-        >
-          <IconVolumeOff v-if="player.muted" class="size-5" />
-          <IconVolume v-else class="size-5" />
-        </button>
-        <input
-          type="range"
-          class="flex-1 disabled:opacity-40"
-          :aria-label="$t('player.volume')"
-          min="0"
-          max="100"
-          v-model.number="volumeValue"
-          :disabled="!permissions.can(Capability.Volume)"
-          @change="player.setVolume(volumeValue)"
-        />
-        <span class="w-8 text-right text-2xs tabular-nums text-outline">
-          {{ player.shownVolume }}
-        </span>
-      </div>
-
-      <div class="flex items-center gap-1">
-        <StarRating
-          :rating="player.rating"
-          :label="(stars) => $t('player.action.rate', { stars })"
-          :readonly="!permissions.can(Capability.LibraryEdit)"
-          @set="player.setRating"
-        />
-        <span class="mx-2 h-5 w-px bg-outline/50"></span>
-        <!-- Love and ban write MusicBee's own Love rating, so they work with
-             or without a last.fm account, and a track already loved shows it
-             rather than making you remember. -->
-        <button
-          class="p-1 transition-colors disabled:opacity-40"
-          :class="
-            player.lastfm === LastfmStatus.Love
-              ? 'text-rose-500'
-              : 'text-outline hover:text-rose-500'
-          "
-          :aria-pressed="player.lastfm === LastfmStatus.Love"
-          :aria-label="$t('player.action.love')"
-          :disabled="!permissions.can(Capability.LibraryEdit)"
-          @click="player.setLastfm(LastfmStatus.Love)"
-        >
-          <IconHeart
-            class="size-5"
-            :class="{ 'fill-current': player.lastfm === LastfmStatus.Love }"
+        <div v-else class="w-full max-w-sm lg:max-w-lg">
+          <input
+            type="range"
+            class="w-full disabled:opacity-40"
+            :aria-label="$t('player.position')"
+            :aria-valuetext="`${formatDuration(seekValue)} / ${formatDuration(player.durationMs)}`"
+            min="0"
+            :max="player.durationMs || 1"
+            v-model.number="seekValue"
+            :disabled="!player.durationMs || !permissions.can(Capability.Playback)"
+            @pointerdown="seeking = true"
+            @change="commitSeek"
           />
-        </button>
-        <button
-          class="p-1 transition-colors disabled:opacity-40"
-          :class="player.lastfm === LastfmStatus.Ban ? 'text-ink' : 'text-outline hover:text-ink'"
-          :aria-pressed="player.lastfm === LastfmStatus.Ban"
-          :aria-label="$t('player.action.ban')"
-          :disabled="!permissions.can(Capability.LibraryEdit)"
-          @click="player.setLastfm(LastfmStatus.Ban)"
-        >
-          <IconBan class="size-5" />
-        </button>
+          <div class="flex justify-between text-2xs tabular-nums text-outline">
+            <span>{{ formatDuration(seekValue) }}</span>
+            <span>{{ formatDuration(player.durationMs) }}</span>
+          </div>
+          <div class="sr-only" role="progressbar" :aria-valuenow="Math.round(progress)">
+            {{ Math.round(progress) }}%
+          </div>
+        </div>
 
-        <!-- Scrobbling is the odd one out: a player setting rather than a tag
-             on the track, and the only one the server can refuse, since it is
-             the only one that needs an account. -->
-        <button
-          class="p-1 transition-colors disabled:opacity-40"
-          :class="player.scrobbling ? 'text-accent' : 'text-outline hover:text-ink'"
-          :aria-pressed="player.scrobbling"
-          :aria-label="$t('player.action.scrobble')"
-          :title="player.scrobblingRefusal ?? $t('player.action.scrobble')"
-          :disabled="!permissions.can(Capability.Modes)"
-          @click="player.setScrobbling(!player.scrobbling)"
-        >
-          <IconScrobble class="size-5" />
-        </button>
-
-        <button
-          v-if="player.track?.src && permissions.can(Capability.PlaylistEdit)"
-          class="ml-auto p-1 text-outline transition-colors hover:text-ink"
-          :aria-label="$t('playlists.action.addTo')"
-          :title="$t('playlists.action.addTo')"
-          @click="picker.show({ paths: [player.track.src] })"
-        >
-          <IconListPlus class="size-5" />
-        </button>
+        <div class="flex w-full max-w-sm items-center justify-center gap-5 sm:gap-6 lg:max-w-lg">
+          <button
+            v-if="permissions.can(Capability.Modes)"
+            class="tap-target p-2 transition-colors"
+            :class="
+              player.shuffle !== ShuffleMode.Off
+                ? 'text-accent'
+                : 'text-outline hover:text-ink'
+  "
+            :aria-label="shuffleLabel"
+            :title="shuffleLabel"
+            :aria-pressed="player.shuffle !== ShuffleMode.Off"
+            @click="player.cycleShuffle()"
+          >
+            <IconAutoDj v-if="player.shuffle === ShuffleMode.AutoDj" class="size-5" />
+            <IconShuffle v-else class="size-5" />
+          </button>
+          <button
+            v-if="permissions.can(Capability.Playback)"
+            class="p-2 transition-transform active:scale-90"
+            :aria-label="$t('player.action.previous')"
+            @click="player.previous()"
+          >
+            <IconSkipBack class="size-7 fill-current" />
+          </button>
+          <button
+            v-if="permissions.can(Capability.Playback)"
+            class="rounded-full bg-accent p-4 text-on-accent shadow-lg transition-transform active:scale-95"
+            :aria-label="$t('player.action.playPause')"
+            @click="player.playPause()"
+          >
+            <IconPause v-if="player.playState === PlayState.Playing" class="size-7 fill-current" />
+            <IconPlay v-else class="size-7 fill-current" />
+          </button>
+          <button
+            v-if="permissions.can(Capability.Playback)"
+            class="p-2 transition-transform active:scale-90"
+            :aria-label="$t('player.action.next')"
+            @click="player.next()"
+          >
+            <IconSkipForward class="size-7 fill-current" />
+          </button>
+          <button
+            v-if="permissions.can(Capability.Modes)"
+            class="tap-target p-2 transition-colors"
+            :class="
+              player.repeat !== RepeatMode.None
+                ? 'text-accent'
+                : 'text-outline hover:text-ink'
+  "
+            :aria-label="$t('player.action.repeat')"
+            :aria-pressed="player.repeat !== RepeatMode.None"
+            @click="cycleRepeat"
+          >
+            <IconRepeatOne v-if="player.repeat === RepeatMode.One" class="size-5" />
+            <IconRepeat v-else class="size-5" />
+          </button>
+        </div>
       </div>
 
-      <p v-if="player.scrobblingRefusal" class="text-2xs text-outline" role="status">
-        {{ player.scrobblingRefusal }}
-      </p>
+      <div class="flex w-full max-w-sm flex-col items-center gap-1 lg:max-w-lg">
+        <div class="flex w-full max-w-sm items-center gap-3 lg:max-w-lg">
+          <button
+            class="tap-target text-outline transition-colors hover:text-ink disabled:opacity-40"
+            :aria-label="$t('player.action.mute')"
+            :disabled="!permissions.can(Capability.Volume)"
+            @click="player.setMuted(!player.muted)"
+          >
+            <IconVolumeOff v-if="player.muted" class="size-5" />
+            <IconVolume v-else class="size-5" />
+          </button>
+          <input
+            type="range"
+            class="flex-1 disabled:opacity-40"
+            :aria-label="$t('player.volume')"
+            min="0"
+            max="100"
+            v-model.number="volumeValue"
+            :disabled="!permissions.can(Capability.Volume)"
+            @change="player.setVolume(volumeValue)"
+          />
+          <span class="w-8 text-right text-2xs tabular-nums text-outline">
+            {{ player.shownVolume }}
+          </span>
+        </div>
+
+        <div class="flex items-center gap-1">
+          <StarRating
+            :rating="player.rating"
+            :label="(stars) => $t('player.action.rate', { stars })"
+            :readonly="!permissions.can(Capability.LibraryEdit)"
+            @set="player.setRating"
+          />
+          <span class="mx-2 h-5 w-px bg-outline/50"></span>
+          <!-- Love and ban write MusicBee's own Love rating, so they work with
+               or without a last.fm account, and a track already loved shows it
+               rather than making you remember. -->
+          <button
+            class="p-2 transition-colors disabled:opacity-40"
+            :class="
+              player.lastfm === LastfmStatus.Love
+                ? 'text-rose-500'
+                : 'text-outline hover:text-rose-500'
+            "
+            :aria-pressed="player.lastfm === LastfmStatus.Love"
+            :aria-label="$t('player.action.love')"
+            :disabled="!permissions.can(Capability.LibraryEdit)"
+            @click="player.setLastfm(LastfmStatus.Love)"
+          >
+            <IconHeart
+              class="size-5"
+              :class="{ 'fill-current': player.lastfm === LastfmStatus.Love }"
+            />
+          </button>
+          <button
+            class="p-2 transition-colors disabled:opacity-40"
+            :class="player.lastfm === LastfmStatus.Ban ? 'text-ink' : 'text-outline hover:text-ink'"
+            :aria-pressed="player.lastfm === LastfmStatus.Ban"
+            :aria-label="$t('player.action.ban')"
+            :disabled="!permissions.can(Capability.LibraryEdit)"
+            @click="player.setLastfm(LastfmStatus.Ban)"
+          >
+            <IconBan class="size-5" />
+          </button>
+
+          <button
+            v-if="player.track?.src && permissions.can(Capability.PlaylistEdit)"
+            class="p-2 text-outline transition-colors hover:text-ink"
+            :aria-label="$t('playlists.action.addTo')"
+            :title="$t('playlists.action.addTo')"
+            @click="picker.show({ paths: [player.track.src] })"
+          >
+            <IconListPlus class="size-5" />
+          </button>
+        </div>
+      </div>
 
       <TrackPanels />
     </div>
