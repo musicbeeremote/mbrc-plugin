@@ -58,6 +58,7 @@
     "replace": "Replace timer",
     "cancel": "Cancel timer",
     "cannotCancel": "This browser is not allowed to cancel this timer.",
+    "guarded": "Only a device ticked under Access in the plugin settings can cancel or replace this timer.",
     "powerHint": "Closing MusicBee, sleep and shut down need this browser ticked under Access in the plugin settings.",
     "noneOffered": "Party Mode is on: this browser cannot set a timer."
   },

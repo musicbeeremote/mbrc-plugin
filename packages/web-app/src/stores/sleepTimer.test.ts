@@ -122,19 +122,56 @@ describe('the sleep timer', () => {
 
     await sleep.cancel()
 
-    expect(sleep.refusal).toBe('not on the list')
+    expect(sleep.failure).toBe('not on the list')
     expect(sleep.action).toBe('sleep')
 
     call.mockResolvedValue({ ...OFF, power_allowed: true })
     await sleep.cancel()
-    expect(sleep.refusal).toBeNull()
+    expect(sleep.failure).toBeNull()
   })
 
-  it('lets a failure that is not a refusal through', async () => {
+  it('keeps a transport failure as text too, so the button is not silent', async () => {
     const sleep = useSleepTimerStore()
     call.mockRejectedValue(new Error('socket closed'))
 
-    await expect(sleep.cancel()).rejects.toThrow('socket closed')
+    await sleep.cancel()
+
+    expect(sleep.failure).toContain('socket closed')
+  })
+
+  it('keeps what it showed when a read fails, and clears an old failure', async () => {
+    const sleep = useSleepTimerStore()
+    sleep.apply(SLEEP)
+    call.mockRejectedValue(new OpError({ code: 'forbidden', message: 'not on the list' }))
+    await sleep.cancel()
+
+    call.mockRejectedValue(new OpError({ code: 'unknown_op', message: 'no such op' }))
+    await sleep.refresh()
+
+    expect(sleep.action).toBe('sleep')
+    expect(sleep.failure).toBeNull()
+  })
+
+  // Responses and events arrive in either order: a reply sent before the timer
+  // fired must not bring it back after the event said it is gone.
+  it('lets an event that overtook a reply decide the timer', async () => {
+    const sleep = useSleepTimerStore()
+    sleep.bind()
+    sleep.apply({ ...SLEEP, action: PowerAction.Stop })
+    const answer: { resolve?: (value: unknown) => void } = {}
+    call.mockReturnValue(
+      new Promise((resolve) => {
+        answer.resolve = resolve
+      }),
+    )
+
+    const reading = sleep.refresh()
+    handler('auto_shutdown_changed')(OFF)
+    answer.resolve?.({ ...SLEEP, action: PowerAction.Stop, power_allowed: true })
+    await reading
+
+    expect(sleep.action).toBeNull()
+    expect(sleep.powerAllowed).toBe(true)
   })
 })
 
@@ -177,6 +214,19 @@ describe('what the sleep timer offers', () => {
 
     sleep.apply(SLEEP)
     expect(sleep.relevant).toBe(true)
+  })
+
+  it('offers nothing while a power timer set by a granted device runs', async () => {
+    const sleep = useSleepTimerStore()
+    sleep.apply(SLEEP)
+
+    expect(sleep.guarded).toBe(true)
+    expect(sleep.offered).toStrictEqual([])
+
+    call.mockResolvedValue({ ...SLEEP, power_allowed: true })
+    await sleep.refresh()
+    expect(sleep.guarded).toBe(false)
+    expect(sleep.offered).toStrictEqual(['stop', 'close', 'sleep', 'shutdown'])
   })
 
   it('cancels a power timer only with the grant, and a stop timer only with playback', () => {

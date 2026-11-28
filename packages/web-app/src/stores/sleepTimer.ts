@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
 import { client } from '../api/client'
-import { OpError } from '../api/parse'
+import { reasonOf } from '../api/parse'
 import { Op, WireEvent } from '../api/ops'
 import type { OpRequests } from '../api/ops'
 import { Capability } from '../api/permissions'
@@ -24,6 +24,9 @@ export const MAX_MINUTES = 1440
  *
  * `powerAllowed` starts false: offering sleep or shut down before the server has
  * said this device may is offering a button that will be refused.
+ *
+ * Replies and events may arrive in either order, so a reply to a request that
+ * an event overtook updates the grant only and leaves the timer to the event.
  */
 export const useSleepTimerStore = defineStore('sleepTimer', () => {
   const permissions = usePermissionsStore()
@@ -32,8 +35,10 @@ export const useSleepTimerStore = defineStore('sleepTimer', () => {
   /** When the countdown reaches zero, in `Date.now()` time; null with no timer. */
   const deadline = ref<number | null>(null)
   const powerAllowed = ref(false)
-  /** Why the last set or cancel was refused, until the next one lands. */
-  const refusal = ref<string | null>(null)
+  /** Why the last set or cancel did not land, until the next read or request. */
+  const failure = ref<string | null>(null)
+  /** Counts applied events, so a reply can tell that one overtook it. */
+  let events = 0
 
   const action = computed(() => timer.value?.action ?? null)
 
@@ -57,9 +62,15 @@ export const useSleepTimerStore = defineStore('sleepTimer', () => {
     deadline.value = status.action === null ? null : at + status.remaining_ms
   }
 
-  function applyStatus(status: AutoShutdownStatus) {
-    apply(status)
+  /** Applies a reply to a request sent when `events` stood at `sent`. */
+  function applyReply(status: AutoShutdownStatus, sent: number) {
+    if (events === sent) apply(status)
     powerAllowed.value = status.power_allowed
+  }
+
+  function applyEvent(status: AutoShutdown) {
+    events += 1
+    apply(status)
   }
 
   /** A power timer is guarded by the device grant, a stop timer by the Playback capability. */
@@ -69,24 +80,43 @@ export const useSleepTimerStore = defineStore('sleepTimer', () => {
 
   const mayCancel = computed(() => action.value !== null && maySet(action.value))
 
+  /** Whether the running timer is one only a device with the grant may replace. */
+  const guarded = computed(
+    () => action.value !== null && action.value !== PowerAction.Stop && !powerAllowed.value,
+  )
+
   /** The actions worth offering, in the order the menu lists them. */
-  const offered = computed(() => Object.values(PowerAction).filter((kind) => maySet(kind)))
+  const offered = computed(() =>
+    guarded.value ? [] : Object.values(PowerAction).filter((kind) => maySet(kind)),
+  )
 
   /** Whether the timer is worth a place on screen: something to set, or one running. */
   const relevant = computed(() => offered.value.length > 0 || action.value !== null)
 
+  /**
+   * Reads the status again; a failed read keeps what is shown.
+   *
+   * A server that predates the timer answers `unknown_op` here, which leaves
+   * the timer off and the power actions hidden.
+   */
   async function refresh() {
-    applyStatus(await client.call(Op.SystemAutoShutdown))
+    failure.value = null
+    const sent = events
+    try {
+      applyReply(await client.call(Op.SystemAutoShutdown), sent)
+    } catch {
+      // The next connect reads again.
+    }
   }
 
-  /** Sends one set or cancel, keeping a refusal as text instead of throwing it. */
+  /** Sends one set or cancel, keeping why it failed as text instead of throwing it. */
   async function send(data: OpRequests[typeof Op.SystemSetAutoShutdown]) {
+    const sent = events
     try {
-      applyStatus(await client.call(Op.SystemSetAutoShutdown, data))
-      refusal.value = null
+      applyReply(await client.call(Op.SystemSetAutoShutdown, data), sent)
+      failure.value = null
     } catch (error) {
-      if (!(error instanceof OpError)) throw error
-      refusal.value = error.message
+      failure.value = reasonOf(error)
     }
   }
 
@@ -112,17 +142,18 @@ export const useSleepTimerStore = defineStore('sleepTimer', () => {
     client.on(WireEvent.ConnectionChanged, (data) => {
       if (data.connected) void refresh()
     })
-    client.on(WireEvent.AutoShutdownChanged, (status) => apply(status))
+    client.on(WireEvent.AutoShutdownChanged, applyEvent)
   }
 
   return {
     timer,
     action,
     powerAllowed,
-    refusal,
+    failure,
     remainingMs,
     offered,
     mayCancel,
+    guarded,
     relevant,
     remainingAt,
     apply,

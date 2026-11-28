@@ -128,7 +128,7 @@ const CHOICE =
         {{ $t('player.sleep.cancel') }}
       </button>
       <p v-else-if="sleep.action" class="mt-2 text-sm text-ink-soft">
-        {{ $t('player.sleep.cannotCancel') }}
+        {{ sleep.guarded ? $t('player.sleep.guarded') : $t('player.sleep.cannotCancel') }}
       </p>
     </section>
 
@@ -194,8 +194,10 @@ const CHOICE =
         </button>
       </div>
     </form>
-    <p v-else class="text-sm text-ink-soft">{{ $t('player.sleep.noneOffered') }}</p>
+    <p v-else-if="!sleep.guarded" class="text-sm text-ink-soft">
+      {{ $t('player.sleep.noneOffered') }}
+    </p>
 
-    <p v-if="sleep.refusal" class="text-sm text-danger" role="alert">{{ sleep.refusal }}</p>
+    <p v-if="sleep.failure" class="text-sm text-danger" role="alert">{{ sleep.failure }}</p>
   </div>
 </template>
