@@ -80,7 +80,7 @@ onBeforeUnmount(() => {
     @click.stop="toggle"
   >
     <IconSettings class="size-5 shrink-0" />
-    {{ $t('common.settings.label') }}
+    <span class="max-w-full truncate">{{ $t('common.settings.label') }}</span>
   </button>
 
   <Teleport to="body">

@@ -40,9 +40,16 @@ const CONTROL =
 /** The keys a focused control answers itself. */
 const CONTROL_KEYS = new Set([' ', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'])
 
+/**
+ * Whether a keyboard-focused control should get the key instead.
+ *
+ * Keyboard focus only: a button keeps focus after a click, and taking space from
+ * the page then would replay that click instead of playing or pausing.
+ */
 function belongsToControl(target: EventTarget | null, key: string): boolean {
   if (!CONTROL_KEYS.has(key) || !(target instanceof Element)) return false
-  return target.closest(CONTROL) !== null
+  const control = target.closest(CONTROL)
+  return control !== null && control.matches(':focus-visible')
 }
 
 export function useShortcuts(transport: () => Transport): void {

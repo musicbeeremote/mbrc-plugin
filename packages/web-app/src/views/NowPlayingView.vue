@@ -34,11 +34,12 @@ const { t } = useI18n()
 const expanded = ref(false)
 const expandedArt = ref<HTMLElement | null>(null)
 
-// Focused on open so Escape reaches it: a key handler on an unfocused div never fires.
+const artButton = ref<HTMLElement | null>(null)
+
+// Focused on open so Escape reaches it, and handed back on close so the reader keeps their place.
 watch(expanded, async (open) => {
-  if (!open) return
   await nextTick()
-  expandedArt.value?.focus()
+  ;(open ? expandedArt : artButton).value?.focus()
 })
 
 const player = usePlayerStore()
@@ -157,6 +158,7 @@ function cycleRepeat() {
         class="flex min-h-0 w-full max-w-xs flex-1 items-center justify-center sm:max-w-sm lg:max-w-lg"
       >
         <button
+          ref="artButton"
           class="flex h-full max-h-80 min-h-40 w-full items-center justify-center transition-transform sm:max-h-96 lg:max-h-128 enabled:hover:scale-[1.02]"
           :disabled="!cover"
           :aria-label="$t('player.art.expand')"

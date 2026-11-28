@@ -36,6 +36,6 @@ const ICON = {
     @click="cycle"
   >
     <component :is="ICON[theme]" class="size-5 shrink-0" />
-    {{ $t(`common.theme.label.${theme}`) }}
+    <span class="max-w-full truncate">{{ $t(`common.theme.label.${theme}`) }}</span>
   </button>
 </template>

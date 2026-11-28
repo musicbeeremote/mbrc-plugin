@@ -85,6 +85,7 @@ describe('the transport shortcuts', () => {
     const unmount = bound(t)
     const button = document.createElement('button')
     document.body.append(button)
+    button.focus()
 
     const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
     button.dispatchEvent(space)
