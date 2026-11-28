@@ -15,6 +15,7 @@ import type { TagValue } from './tags'
 import type {
   Empty,
   LastfmStatus,
+  PowerAction,
   QueryField,
   QueueMode,
   RepeatMode,
@@ -78,6 +79,16 @@ type PlaylistTarget = Omit<PlaylistGuard, 'version'> & Partial<Pick<PlaylistGuar
 /** The `data` each op takes. */
 export interface OpRequests {
   system_info: Empty
+  system_auto_shutdown: Empty
+  // Not safe to repeat: a resend restarts the countdown from the full minutes.
+  system_set_auto_shutdown:
+    | {
+        action: PowerAction
+        minutes: number
+        fade_out?: boolean
+        complete_last_track?: boolean
+      }
+    | { action: 'cancel' }
 
   player_play: Empty
   player_pause: Empty
@@ -181,6 +192,8 @@ export interface OpRequests {
  */
 export const Op = {
   SystemInfo: 'system_info',
+  SystemAutoShutdown: 'system_auto_shutdown',
+  SystemSetAutoShutdown: 'system_set_auto_shutdown',
 
   PlayerPlay: 'player_play',
   PlayerPause: 'player_pause',
@@ -280,6 +293,7 @@ export const WireEvent = {
   LibraryArtistImagesCleared: 'library_artist_images_cleared',
   ServerShutdown: 'server_shutdown',
   PermissionsChanged: 'permissions_changed',
+  AutoShutdownChanged: 'auto_shutdown_changed',
 } as const
 
 export type EventName = (typeof WireEvent)[keyof typeof WireEvent]

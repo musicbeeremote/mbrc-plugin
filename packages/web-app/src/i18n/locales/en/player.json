@@ -29,6 +29,38 @@
     "output": "Output",
     "playback": "Playback"
   },
+  "sleep": {
+    "title": "Sleep timer",
+    "off": "No timer set",
+    "menuOff": "Off",
+    "status": {
+      "stop": "Stops playback in {time}",
+      "close": "Closes MusicBee in {time}",
+      "sleep": "Sleeps the PC in {time}",
+      "shutdown": "Shuts down the PC in {time}"
+    },
+    "waiting": "Letting this track finish, {time} left",
+    "finalCountdown": "MusicBee is showing its warning. Cancel now to keep it running.",
+    "then": "When it runs out",
+    "action": {
+      "stop": "Stop playback",
+      "close": "Close MusicBee",
+      "sleep": "Sleep the PC",
+      "shutdown": "Shut down the PC"
+    },
+    "after": "After",
+    "minutes": "{n} min",
+    "custom": "Minutes",
+    "range": "1 to {max}",
+    "completeLastTrack": "Let the last track finish",
+    "fadeOut": "Fade out over the last 30 seconds",
+    "start": "Start timer",
+    "replace": "Replace timer",
+    "cancel": "Cancel timer",
+    "cannotCancel": "This browser is not allowed to cancel this timer.",
+    "powerHint": "Closing MusicBee, sleep and shut down need this browser ticked under Access in the plugin settings.",
+    "noneOffered": "Party Mode is on: this browser cannot set a timer."
+  },
   "empty": {
     "lyrics": "No lyrics for this track",
     "details": "No extra details for this track",

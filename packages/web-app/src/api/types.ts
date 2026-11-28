@@ -52,6 +52,21 @@ export const LastfmStatus = {
 export const LastfmStatusSchema = z.enum(LastfmStatus)
 export type LastfmStatus = z.infer<typeof LastfmStatusSchema>
 
+/**
+ * What the auto-shutdown timer does when it runs out.
+ *
+ * `Stop` needs only what stopping playback needs; the other three need this
+ * device ticked under Access in the plugin's settings.
+ */
+export const PowerAction = {
+  Stop: 'stop',
+  Close: 'close',
+  Sleep: 'sleep',
+  Shutdown: 'shutdown',
+} as const
+export const PowerActionSchema = z.enum(PowerAction)
+export type PowerAction = z.infer<typeof PowerActionSchema>
+
 /** Note `AddAll` is `add_all`: V6 is snake_case where V4 spelled it `add-all`. */
 export const QueueMode = {
   Next: 'next',

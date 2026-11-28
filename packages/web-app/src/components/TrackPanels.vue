@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { onClickOutside, onKeyStroke, usePreferredReducedMotion } from '@vueuse/core'
+import { onClickOutside, onKeyStroke, useIntervalFn, usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import IconCheck from '~icons/lucide/check'
@@ -9,6 +9,7 @@ import IconLyrics from '~icons/lucide/mic-vocal'
 import IconOutput from '~icons/lucide/speaker'
 import IconPlayback from '~icons/lucide/sliders-horizontal'
 import IconScrobble from '~icons/lucide/radio-tower'
+import IconSleep from '~icons/lucide/moon'
 import IconStopAfter from '~icons/lucide/circle-stop'
 import IconTags from '~icons/lucide/tags'
 
@@ -16,13 +17,15 @@ import { activeLyricLine } from '../composables/lyrics'
 import { useOutputStore } from '../stores/output'
 import { usePlayerStore } from '../stores/player'
 import { usePermissionsStore } from '../stores/permissions'
+import { useSleepTimerStore } from '../stores/sleepTimer'
 import { useTagsStore } from '../stores/tags'
 
 import EmptyState from './EmptyState.vue'
 import PanelSheet from './PanelSheet.vue'
+import SleepTimerPanel from './SleepTimerPanel.vue'
 import TagEditor from './TagEditor.vue'
 import { Capability } from '../api/permissions'
-import { dateTime, fileSize } from '../api/display'
+import { dateTime, fileSize, formatDuration } from '../api/display'
 
 /**
  * The things about playback worth more than a row of their own.
@@ -38,6 +41,9 @@ import { dateTime, fileSize } from '../api/display'
  * that ships this one either writes it out or hides it in a menu. Scrobbling sits
  * beside it: a player setting, not something said about the track.
  *
+ * The sleep timer is a mode too, but setting one takes more room than a menu
+ * row, so its row says what is set and opens a sheet.
+ *
  * Details and outputs fetch only while open: they are per-track, and would
  * otherwise be round trips on every track change for panels nobody has looked
  * at. Lyrics are the exception, fetched with the track, because whether a track
@@ -48,6 +54,7 @@ const player = usePlayerStore()
 const output = useOutputStore()
 const permissions = usePermissionsStore()
 const tags = useTagsStore()
+const sleep = useSleepTimerStore()
 
 const motion = usePreferredReducedMotion()
 
@@ -59,6 +66,7 @@ const showLyrics = ref(false)
 const showDetails = ref(false)
 const showOutput = ref(false)
 const showPlayback = ref(false)
+const showSleep = ref(false)
 
 const outputRoot = ref<HTMLElement | null>(null)
 const playbackRoot = ref<HTMLElement | null>(null)
@@ -84,6 +92,32 @@ function toggleOutput() {
 function togglePlayback() {
   showPlayback.value = !showPlayback.value
 }
+
+/** The grant behind `power_allowed` changes with no event, so opening the sheet reads it again. */
+function openSleep() {
+  showPlayback.value = false
+  showSleep.value = true
+  void sleep.refresh()
+}
+
+/** Whether the menu holds anything this browser may use or should see. */
+const showPlaybackMenu = computed(
+  () => permissions.can(Capability.Modes) || sleep.offered.length > 0 || sleep.action !== null,
+)
+
+// Ticks only while a countdown is on screen.
+const now = ref(Date.now())
+const clock = useIntervalFn(() => (now.value = Date.now()), 1000, { immediate: false })
+watch(
+  () => sleep.action !== null && (showPlayback.value || showSleep.value),
+  (ticking) => {
+    now.value = Date.now()
+    if (ticking) clock.resume()
+    else clock.pause()
+  },
+  { immediate: true },
+)
+const sleepRemaining = computed(() => sleep.remainingAt(now.value))
 
 /** The synced line the playhead is in, so the words follow the music. */
 const activeLine = computed(() => activeLyricLine(player.lyrics, player.positionMs))
@@ -169,11 +203,11 @@ onKeyStroke('Escape', () => {
         {{ $t('player.panel.tags') }}
       </button>
 
-      <div v-if="permissions.can(Capability.Modes)" ref="playbackRoot" class="relative">
+      <div v-if="showPlaybackMenu" ref="playbackRoot" class="relative">
         <button
           :class="[
             CHIP,
-            showPlayback || player.stopAfterCurrent
+            showPlayback || player.stopAfterCurrent || sleep.action !== null
               ? 'bg-accent-soft text-accent'
               : 'text-outline hover:text-ink',
           ]"
@@ -190,39 +224,57 @@ onKeyStroke('Escape', () => {
           role="menu"
           class="absolute right-0 bottom-full z-10 mb-1 w-60 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
         >
+          <template v-if="permissions.can(Capability.Modes)">
+            <button
+              role="menuitemcheckbox"
+              :aria-checked="player.stopAfterCurrent"
+              class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
+              :class="player.stopAfterCurrent ? 'text-accent' : 'text-ink-soft'"
+              @click="player.setStopAfterCurrent(!player.stopAfterCurrent)"
+            >
+              <IconStopAfter class="size-4 shrink-0" />
+              <span class="truncate">{{ $t('player.action.stopAfterCurrent') }}</span>
+              <IconCheck v-if="player.stopAfterCurrent" class="ml-auto size-4 shrink-0" />
+            </button>
+            <!-- The only setting here that needs an account, so the only one the
+                 server can refuse; the reason is shown under it. -->
+            <button
+              role="menuitemcheckbox"
+              :aria-checked="player.scrobbling"
+              :aria-describedby="player.scrobblingRefusal ? 'scrobble-refusal' : undefined"
+              class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
+              :class="player.scrobbling ? 'text-accent' : 'text-ink-soft'"
+              @click="player.setScrobbling(!player.scrobbling)"
+            >
+              <IconScrobble class="size-4 shrink-0" />
+              <span class="truncate">{{ $t('player.action.scrobble') }}</span>
+              <IconCheck v-if="player.scrobbling" class="ml-auto size-4 shrink-0" />
+            </button>
+            <p
+              v-if="player.scrobblingRefusal"
+              id="scrobble-refusal"
+              class="px-3 pb-2 text-2xs text-outline"
+              role="status"
+            >
+              {{ player.scrobblingRefusal }}
+            </p>
+          </template>
           <button
-            role="menuitemcheckbox"
-            :aria-checked="player.stopAfterCurrent"
+            role="menuitem"
+            aria-haspopup="dialog"
             class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
-            :class="player.stopAfterCurrent ? 'text-accent' : 'text-ink-soft'"
-            @click="player.setStopAfterCurrent(!player.stopAfterCurrent)"
+            :class="sleep.action ? 'text-accent' : 'text-ink-soft'"
+            @click="openSleep"
           >
-            <IconStopAfter class="size-4 shrink-0" />
-            <span class="truncate">{{ $t('player.action.stopAfterCurrent') }}</span>
-            <IconCheck v-if="player.stopAfterCurrent" class="ml-auto size-4 shrink-0" />
+            <IconSleep class="size-4 shrink-0" />
+            <span class="truncate">{{ $t('player.sleep.title') }}</span>
+            <span
+              class="ml-auto shrink-0 text-2xs tabular-nums"
+              :class="sleep.action ? '' : 'text-outline'"
+            >
+              {{ sleep.action ? formatDuration(sleepRemaining) : $t('player.sleep.menuOff') }}
+            </span>
           </button>
-          <!-- The only setting here that needs an account, so the only one the
-               server can refuse; the reason is shown under it. -->
-          <button
-            role="menuitemcheckbox"
-            :aria-checked="player.scrobbling"
-            :aria-describedby="player.scrobblingRefusal ? 'scrobble-refusal' : undefined"
-            class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
-            :class="player.scrobbling ? 'text-accent' : 'text-ink-soft'"
-            @click="player.setScrobbling(!player.scrobbling)"
-          >
-            <IconScrobble class="size-4 shrink-0" />
-            <span class="truncate">{{ $t('player.action.scrobble') }}</span>
-            <IconCheck v-if="player.scrobbling" class="ml-auto size-4 shrink-0" />
-          </button>
-          <p
-            v-if="player.scrobblingRefusal"
-            id="scrobble-refusal"
-            class="px-3 pb-2 text-2xs text-outline"
-            role="status"
-          >
-            {{ player.scrobblingRefusal }}
-          </p>
         </div>
       </div>
 
@@ -290,6 +342,10 @@ onKeyStroke('Escape', () => {
         {{ line.text || ' ' }}
       </p>
     </div>
+  </PanelSheet>
+
+  <PanelSheet :open="showSleep" :title="$t('player.sleep.title')" @close="showSleep = false">
+    <SleepTimerPanel :remaining-ms="sleepRemaining" />
   </PanelSheet>
 
   <PanelSheet :open="tags.open" :title="trackTitle" @close="tags.hide()">

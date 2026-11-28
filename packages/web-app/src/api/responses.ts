@@ -24,6 +24,7 @@ import {
   PlaylistEntrySchema,
   PlaylistPageSchema,
   PlayStateSchema,
+  PowerActionSchema,
   PodcastEpisodeSchema,
   PodcastSubscriptionSchema,
   QueuePageSchema,
@@ -103,6 +104,33 @@ export const SystemInfoSchema = z.object({
 })
 export type SystemInfo = z.infer<typeof SystemInfoSchema>
 
+/**
+ * The auto-shutdown timer, as the event carries it.
+ *
+ * `action` is null when no timer is set, which is the one way the server says
+ * "off"; `remaining_ms` counts from when the status was sent. The two options
+ * echo what the timer was set with.
+ */
+export const AutoShutdownSchema = z.object({
+  active: z.boolean(),
+  action: PowerActionSchema.nullable(),
+  remaining_ms: z.number(),
+  final_countdown: z.boolean(),
+  waiting_for_track: z.boolean(),
+  fade_out: z.boolean(),
+  complete_last_track: z.boolean(),
+})
+export type AutoShutdown = z.infer<typeof AutoShutdownSchema>
+
+/**
+ * The timer as the two ops answer it, with whether this device may power off.
+ *
+ * Only the ops carry `power_allowed`: it is per device, and an event goes to
+ * every subscriber, so its absence there means "unchanged", never "refused".
+ */
+export const AutoShutdownStatusSchema = AutoShutdownSchema.extend({ power_allowed: z.boolean() })
+export type AutoShutdownStatus = z.infer<typeof AutoShutdownStatusSchema>
+
 /** One artist's stored picture, absent when the server has none yet. */
 export const ArtistImageSchema = z.object({ artist: z.string(), image_hash: z.string().optional() })
 
@@ -115,6 +143,8 @@ export const ArtistImageSchema = z.object({ artist: z.string(), image_hash: z.st
  */
 export const OpResponseSchemas = {
   system_info: SystemInfoSchema,
+  system_auto_shutdown: AutoShutdownStatusSchema,
+  system_set_auto_shutdown: AutoShutdownStatusSchema,
 
   player_play: EmptySchema,
   player_pause: EmptySchema,
@@ -242,6 +272,8 @@ export const EventPayloadSchemas = {
   server_shutdown: EmptySchema,
   /** Also raised by the client itself with what the handshake reported. */
   permissions_changed: PermissionsSchema,
+  /** The timer was set, cancelled, moved to its next phase or fired. */
+  auto_shutdown_changed: AutoShutdownSchema,
 }
 
 /** The payload each event carries, projected from the schemas above. */

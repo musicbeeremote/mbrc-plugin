@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { OpError, decodeJson, parseError, parseResponse } from './parse'
+import { EventPayloadSchemas } from './responses'
 
 const STATUS = {
   play_state: 'playing',
@@ -62,6 +63,50 @@ describe('parsing an op response', () => {
       type: 'none',
       lines: [],
     })
+  })
+})
+
+describe('parsing the auto-shutdown status', () => {
+  const TIMER = {
+    active: true,
+    action: 'sleep',
+    remaining_ms: 1_740_000,
+    final_countdown: false,
+    waiting_for_track: false,
+    fade_out: true,
+    complete_last_track: true,
+  }
+
+  it('reads a running timer with the power grant', () => {
+    const status = { ...TIMER, power_allowed: true }
+    expect(parseResponse('system_auto_shutdown', status)).toStrictEqual(status)
+    expect(parseResponse('system_set_auto_shutdown', status)).toStrictEqual(status)
+  })
+
+  // A null action is how the server says no timer is set; it is not a missing field.
+  it('reads no timer as a null action', () => {
+    const off = { ...TIMER, active: false, action: null, remaining_ms: 0, power_allowed: false }
+    expect(parseResponse('system_auto_shutdown', off).action).toBeNull()
+    expect(() => parseResponse('system_auto_shutdown', { ...off, action: undefined })).toThrow(
+      expect.objectContaining({ field: 'action' }),
+    )
+  })
+
+  it('refuses an op answer without the power grant', () => {
+    expect(() => parseResponse('system_auto_shutdown', TIMER)).toThrow(
+      expect.objectContaining({ field: 'power_allowed' }),
+    )
+  })
+
+  it('refuses an action this build cannot offer or cancel', () => {
+    expect(() =>
+      parseResponse('system_auto_shutdown', { ...TIMER, action: 'reboot', power_allowed: true }),
+    ).toThrow(OpError)
+  })
+
+  it('reads the event, which leaves the power grant out', () => {
+    const parsed = EventPayloadSchemas.auto_shutdown_changed.parse({ ...TIMER, power_allowed: true })
+    expect(parsed).toStrictEqual(TIMER)
   })
 })
 
