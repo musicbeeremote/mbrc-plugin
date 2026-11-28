@@ -46,10 +46,11 @@ const COLUMNS = ['title', 'artist', 'album'] as const
 const gutter = ref(0)
 onMounted(() => (gutter.value = scrollbarWidth()))
 
-function label(field: string): string {
+/** What a screen reader hears: the order in use, not just an arrow it may read as "up". */
+function spoken(field: string): string {
   const name = t(`library.sort.${field}`)
-  if (props.active !== field) return name
-  return `${name} ${props.descending ? '↓' : '↑'}`
+  if (props.active !== field) return t('library.sort.by', { field: name })
+  return t(props.descending ? 'library.sort.descending' : 'library.sort.ascending', { field: name })
 }
 </script>
 
@@ -65,10 +66,12 @@ function label(field: string): string {
       <span v-for="field in COLUMNS" :key="field" class="min-w-0 truncate">
         <button
           class="transition-colors hover:text-ink"
-          :class="{ 'text-ink': active === field }"
+          :class="{ 'font-semibold text-ink': active === field }"
+          :aria-label="spoken(field)"
           @click="emit('sort', field)"
         >
-          {{ label(field) }}
+          {{ $t(`library.sort.${field}`) }}
+          <span v-if="active === field" aria-hidden="true">{{ descending ? '↓' : '↑' }}</span>
         </button>
       </span>
     </div>

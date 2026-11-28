@@ -301,7 +301,7 @@ const onGridScroll = useGridPaging({
   <div class="flex h-full flex-col">
     <h1 class="sr-only">{{ $t('common.nav.library') }}</h1>
     <!-- The four levels, which are also the four tabs the Android app has. -->
-    <nav class="flex border-b border-surface-2" :aria-label="$t('common.nav.library')">
+    <nav class="flex flex-wrap border-b border-surface-2" :aria-label="$t('common.nav.library')">
       <button
         v-for="entry in TABS"
         :key="entry"
@@ -318,7 +318,7 @@ const onGridScroll = useGridPaging({
       </button>
     </nav>
 
-    <div class="flex items-center gap-2 border-b border-surface-2 p-3">
+    <div class="flex flex-wrap items-center gap-2 border-b border-surface-2 p-3">
       <button
         v-if="up"
         class="tap-target -ml-1 rounded-control p-1 text-accent transition-colors"
@@ -328,7 +328,7 @@ const onGridScroll = useGridPaging({
         <IconBack class="size-5" />
       </button>
 
-      <div class="relative min-w-0 flex-1">
+      <div class="relative min-w-24 flex-1">
         <IconSearch class="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-outline" />
         <input
           id="library-search"
@@ -438,7 +438,7 @@ const onGridScroll = useGridPaging({
           role="listitem"
           :aria-setsize="library.total"
           :aria-posinset="row.index + 1"
-          class="flex cursor-pointer items-center border-b border-surface-2 transition-colors hover:bg-surface-2/40 active:bg-surface-2/70"
+          class="@container flex cursor-pointer items-center border-b border-surface-2 transition-colors hover:bg-surface-2/40 active:bg-surface-2/70"
           :style="{ height: `${rowRem}rem` }"
           @contextmenu.prevent="openRowMenu(row.index, $event)"
         >
@@ -499,7 +499,7 @@ const onGridScroll = useGridPaging({
             <!-- The playing mark sits on the cover rather than beside it: given
                  a column of its own it would be blank on every row but one. -->
             <div
-              class="relative ml-3 size-10 shrink-0 overflow-hidden rounded-control bg-surface-2"
+              class="relative ml-3 size-10 shrink-0 overflow-hidden rounded-control bg-surface-2 @max-[14rem]:hidden"
             >
               <img
                 v-if="coverUrl(row.data.cover_hash)"
@@ -553,7 +553,7 @@ const onGridScroll = useGridPaging({
               </span>
             </button>
             <span
-              class="text-2xs tabular-nums text-outline"
+              class="text-2xs tabular-nums text-outline @max-[18rem]:hidden"
               :class="{ [LENGTH_COLUMN]: asTable }"
             >
               {{ formatDuration(row.data.duration_ms) }}

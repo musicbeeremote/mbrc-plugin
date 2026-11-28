@@ -70,7 +70,7 @@ onBeforeUnmount(() => {
     :class="
       variant === 'rail'
         ? 'flex items-center gap-3 rounded-control px-3 py-2 text-left text-sm'
-        : 'flex w-12 shrink-0 flex-col items-center gap-1 py-2 text-2xs'
+        : 'flex w-12 shrink-0 flex-col items-center gap-1 py-2 text-2xs @max-[22rem]:w-auto @max-[22rem]:min-w-0 @max-[22rem]:flex-1'
     "
     :aria-label="$t('common.settings.label')"
     :aria-expanded="open"
@@ -78,7 +78,7 @@ onBeforeUnmount(() => {
     @click.stop="toggle"
   >
     <IconSettings class="size-5 shrink-0" />
-    <span class="max-w-full truncate">{{ $t('common.settings.label') }}</span>
+    <span class="max-w-full truncate" :class="{ '@max-[22rem]:sr-only': variant === 'bar' }">{{ $t('common.settings.label') }}</span>
   </button>
 
   <Teleport to="body">

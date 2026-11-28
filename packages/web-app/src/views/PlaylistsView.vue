@@ -280,7 +280,7 @@ const summary = computed(() => {
 
 <template>
   <div class="flex h-full flex-col">
-    <div class="flex items-center gap-2 border-b border-surface-2 p-3">
+    <div class="flex flex-wrap items-center gap-2 border-b border-surface-2 p-3">
       <button
         v-if="path.length > 0 || openUrl"
         class="tap-target -ml-1 rounded-control p-1 text-accent transition-colors"
@@ -289,7 +289,7 @@ const summary = computed(() => {
       >
         <IconBack class="size-5" />
       </button>
-      <div class="min-w-0 flex-1">
+      <div class="min-w-20 flex-1">
         <h1 class="block truncate text-sm font-medium">
           {{ !openUrl && path.length === 0 ? $t('playlists.title') : heading }}
         </h1>
@@ -481,7 +481,7 @@ const summary = computed(() => {
           :aria-posinset="row.index + 1"
           data-drag-row
           :data-drag-index="row.index"
-          class="flex items-center border-b border-surface-2"
+          class="@container flex items-center border-b border-surface-2"
           :class="[
             { 'bg-accent-soft': selection.has(row.data.order) },
             row.index === drag.from.value ? 'relative z-10 bg-surface shadow-lg' : 'transition-transform',
@@ -517,7 +517,9 @@ const summary = computed(() => {
           >
             <IconGrip class="size-4" />
           </button>
-          <div class="relative ml-3 size-10 shrink-0 overflow-hidden rounded-control bg-surface-2">
+          <div
+            class="relative ml-3 size-10 shrink-0 overflow-hidden rounded-control bg-surface-2 @max-[14rem]:hidden"
+          >
             <img
               v-if="coverUrl(row.data.cover_hash)"
               :src="coverUrl(row.data.cover_hash) ?? undefined"
@@ -549,7 +551,7 @@ const summary = computed(() => {
               {{ row.data.album || $t('common.unknown.album') }}
             </span>
           </button>
-          <span class="text-2xs tabular-nums text-outline">
+          <span class="text-2xs tabular-nums text-outline @max-[18rem]:hidden">
             {{ formatDuration(row.data.duration_ms) }}
           </span>
           <QueueMenu

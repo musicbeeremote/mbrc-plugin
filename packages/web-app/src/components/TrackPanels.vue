@@ -165,10 +165,10 @@ onClickOutside(playbackRoot, () => (showPlayback.value = false))
 </script>
 
 <template>
-  <!-- Icon over label until the pane fits all five side by side. Wrapped, they
-       leave the last one stranded on a line of its own. -->
+  <!-- Icon over label until the pane fits all five side by side. They wrap only
+       when even that does not fit, as at a large text size. -->
   <div class="@container w-full">
-    <div class="flex justify-center gap-1">
+    <div class="flex flex-wrap justify-center gap-1">
       <button
         :class="[
           CHIP,

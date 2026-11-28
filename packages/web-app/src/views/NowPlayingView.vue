@@ -227,7 +227,7 @@ function cycleRepeat() {
           </div>
         </div>
 
-        <div class="flex w-full items-center justify-center gap-5 sm:gap-6">
+        <div class="flex w-full flex-wrap items-center justify-center gap-x-5 gap-y-2 sm:gap-x-6">
           <button
             v-if="permissions.can(Capability.Modes)"
             class="tap-target p-2 transition-colors"
@@ -315,7 +315,7 @@ function cycleRepeat() {
           </span>
         </div>
 
-        <div class="flex items-center gap-1">
+        <div class="flex max-w-full flex-wrap items-center justify-center gap-1">
           <StarRating
             :rating="player.rating"
             :label="$t('player.rating.label')"

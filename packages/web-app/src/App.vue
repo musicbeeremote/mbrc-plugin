@@ -371,12 +371,17 @@ function onPaired() {
     />
 
     <!-- The theme sits at the end of the bar but outside the nav: it is a
-         setting, not a fifth place to go. -->
+         setting, not a fifth place to go. Narrower than 22rem, which a large text
+         size makes a phone, the labels go and every item gets an equal share. -->
     <div
       v-if="!isWide"
-      class="flex border-t border-surface-2 pb-[env(safe-area-inset-bottom)]"
+      class="@container flex border-t border-surface-2 pb-[env(safe-area-inset-bottom)]"
     >
-      <nav class="flex min-w-0 flex-1" :aria-label="$t('common.nav.label')">
+      <nav
+        class="flex min-w-0 flex-1"
+        :style="{ flexGrow: tabs.length }"
+        :aria-label="$t('common.nav.label')"
+      >
         <RouterLink
           v-for="entry in tabs"
           :key="entry.id"
@@ -386,7 +391,7 @@ function onPaired() {
           :aria-current="tab === entry.id ? 'page' : undefined"
         >
           <component :is="entry.icon" class="size-5" />
-          <span class="max-w-full truncate">{{ $t(entry.label) }}</span>
+          <span class="max-w-full truncate @max-[22rem]:sr-only">{{ $t(entry.label) }}</span>
         </RouterLink>
       </nav>
 

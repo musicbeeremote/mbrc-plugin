@@ -360,7 +360,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         :aria-posinset="index + 1"
         data-drag-row
         :data-drag-index="index"
-        class="flex cursor-pointer items-center gap-3 border-b border-surface-2 px-3 transition-colors hover:bg-surface-2/40 active:bg-surface-2/70"
+        class="@container flex cursor-pointer items-center gap-3 border-b border-surface-2 px-3 transition-colors hover:bg-surface-2/40 active:bg-surface-2/70"
         :class="[
           { 'opacity-40': !queue.upNext && heard(index) && !selection.has(item.order) },
           { 'bg-accent-soft': selection.has(item.order) },
@@ -400,7 +400,9 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         <!-- The library is cached, so the queue knows each row's cover without
              asking for anything; the playing mark rides on it rather than
              taking a column that is blank on every row but one. -->
-        <div class="relative size-10 shrink-0 overflow-hidden rounded-control bg-surface-2">
+        <div
+          class="relative size-10 shrink-0 overflow-hidden rounded-control bg-surface-2 @max-[14rem]:hidden"
+        >
           <img
             v-if="coverUrl(item.cover_hash)"
             :src="coverUrl(item.cover_hash) ?? undefined"
@@ -431,7 +433,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
             {{ item.artist_display || $t('common.unknown.artist') }}
           </p>
         </button>
-        <span class="text-xs tabular-nums text-outline">
+        <span class="text-xs tabular-nums text-outline @max-[18rem]:hidden">
           {{ formatDuration(item.duration_ms) }}
         </span>
         <button

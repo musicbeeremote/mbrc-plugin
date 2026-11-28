@@ -38,7 +38,10 @@
     "original_year": "Original year",
     "rating": "Rating",
     "date_added": "Date added",
-    "duration": "Length"
+    "duration": "Length",
+    "by": "Sort by {field}",
+    "ascending": "{field}, sorted ascending",
+    "descending": "{field}, sorted descending"
   },
   "failed": "Could not read the library: {reason}",
   "albumArtists": {
