@@ -112,6 +112,7 @@ async function submit() {
     </i18n-t>
     <input
       v-model="code"
+      :aria-label="$t('pairing.code')"
       inputmode="numeric"
       autocomplete="one-time-code"
       maxlength="6"

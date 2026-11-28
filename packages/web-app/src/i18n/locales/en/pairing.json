@@ -7,5 +7,6 @@
   "failed": "Pairing failed",
   "unreachable": "Could not reach MusicBee",
   "name": "Call this browser",
-  "cancel": "Not now"
+  "cancel": "Not now",
+  "code": "Pairing code"
 }

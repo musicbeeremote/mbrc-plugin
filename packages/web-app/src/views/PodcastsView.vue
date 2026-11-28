@@ -129,7 +129,7 @@ function published(episode: PodcastEpisode): string {
               <img
                 v-if="coverUrl(subscription.image_hash ?? undefined)"
                 :src="coverUrl(subscription.image_hash ?? undefined) ?? ''"
-                :alt="subscription.title"
+                alt=""
                 class="size-full object-cover"
                 loading="lazy"
               />

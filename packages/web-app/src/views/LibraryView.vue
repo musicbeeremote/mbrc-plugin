@@ -336,6 +336,7 @@ const onGridScroll = useGridPaging({
           type="search"
           class="w-full rounded-control border border-surface-2 bg-transparent py-1.5 pr-8 pl-8 text-sm"
           :placeholder="$t('library.search.placeholder', { level: heading })"
+          :aria-label="$t('library.search.placeholder', { level: heading })"
         />
         <button
           v-if="term !== ''"

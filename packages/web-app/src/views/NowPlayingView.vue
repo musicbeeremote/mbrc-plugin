@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import IconAutoDj from '~icons/lucide/audio-lines'
@@ -33,7 +33,14 @@ const { t } = useI18n()
 
 /** The art at window size, which is the only place it is not boxed in. */
 const expanded = ref(false)
+const expandedArt = ref<HTMLElement | null>(null)
 
+// Focused on open so Escape reaches it: a key handler on an unfocused div never fires.
+watch(expanded, async (open) => {
+  if (!open) return
+  await nextTick()
+  expandedArt.value?.focus()
+})
 
 const player = usePlayerStore()
 const permissions = usePermissionsStore()
@@ -190,6 +197,8 @@ function cycleRepeat() {
         <input
           type="range"
           class="w-full disabled:opacity-40"
+          :aria-label="$t('player.position')"
+          :aria-valuetext="`${formatDuration(seekValue)} / ${formatDuration(player.durationMs)}`"
           min="0"
           :max="player.durationMs || 1"
           v-model.number="seekValue"
@@ -278,6 +287,7 @@ function cycleRepeat() {
         <input
           type="range"
           class="flex-1 disabled:opacity-40"
+          :aria-label="$t('player.volume')"
           min="0"
           max="100"
           v-model.number="volumeValue"
@@ -365,6 +375,8 @@ function cycleRepeat() {
          closes it, so it needs no chrome of its own. -->
     <div
       v-if="expanded && cover"
+      ref="expandedArt"
+      tabindex="-1"
       role="dialog"
       :aria-label="$t('player.art.expanded')"
       class="fixed inset-0 z-30 flex items-center justify-center bg-surface/95 p-6 backdrop-blur-xl"

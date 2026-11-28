@@ -66,5 +66,7 @@
     "loading": "Reading tags...",
     "failed": "Could not read the tags: {reason}",
     "retry": "Try again"
-  }
+  },
+  "position": "Position",
+  "volume": "Volume"
 }

@@ -402,6 +402,7 @@ const summary = computed(() => {
         type="search"
         class="min-w-0 flex-1 rounded-control bg-surface-2 px-3 py-2 text-sm outline-none placeholder:text-outline"
         :placeholder="$t('playlists.searchPlaceholder')"
+        :aria-label="$t('playlists.searchPlaceholder')"
       />
       <!-- Which column the term reads. Beside the box rather than in a menu,
            because it changes what the box means. -->

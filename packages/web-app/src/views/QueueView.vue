@@ -312,6 +312,7 @@ const drag = useDragSort(
         type="search"
         class="w-full rounded-control border border-surface-2 bg-transparent py-1.5 pr-8 pl-8 text-sm"
         :placeholder="$t('queue.search.placeholder')"
+        :aria-label="$t('queue.search.placeholder')"
       />
       <button
         v-if="term !== ''"
