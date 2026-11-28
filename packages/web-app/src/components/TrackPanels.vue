@@ -124,6 +124,11 @@ watch(activeLine, async (index) => {
   lyricsBox.value?.children[index]?.scrollIntoView({ block: 'center', behavior })
 })
 
+/** A number in the reader's locale, so 44100 reads as their own digits and separators. */
+function count(value: number): string {
+  return new Intl.NumberFormat(locale.value).format(value)
+}
+
 /** The tag rows worth showing: the ones this track actually has. */
 const detailRows = computed(() => {
   const { details } = player
@@ -131,8 +136,8 @@ const detailRows = computed(() => {
   return (
     [
       ['format', details.format],
-      ['bitrate', details.bitrate === null ? '' : `${details.bitrate} kbps`],
-      ['sampleRate', details.sample_rate === null ? '' : `${details.sample_rate} Hz`],
+      ['bitrate', details.bitrate === null ? '' : t('player.detail.bitrateValue', { value: count(details.bitrate) })],
+      ['sampleRate', details.sample_rate === null ? '' : t('player.detail.sampleRateValue', { value: count(details.sample_rate) })],
       ['channels', details.channels === null ? '' : String(details.channels)],
       ['size', details.size === null ? '' : fileSize(details.size, locale.value)],
       ['kind', details.kind],

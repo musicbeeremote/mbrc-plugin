@@ -73,13 +73,13 @@ const heading = computed(() =>
   openUrl.value ? playlist.name : (path.value.at(-1) ?? ''),
 )
 
-/** Matches the row height below, which the virtual list needs stated. */
-const ROW_HEIGHT = ref(56)
+/** Matches the row height below, in rem, which the virtual list needs stated. */
+const ROW_REM = ref(3.5)
 
 const tracks = computed(() => playlist.tracks)
 
 const { list, containerProps, wrapperProps } = useLazyRows(tracks, {
-  rowHeight: ROW_HEIGHT,
+  rowRem: ROW_REM,
   hasMore: computed(() => playlist.hasMore),
   loading: computed(() => playlist.loading),
   loadMore: async () => {
@@ -487,7 +487,7 @@ const summary = computed(() => {
             row.index === drag.from.value ? 'relative z-10 bg-surface shadow-lg' : 'transition-transform',
           ]"
           :style="{
-            height: `${ROW_HEIGHT}px`,
+            height: `${ROW_REM}rem`,
             transform: `translateY(${row.index === drag.from.value ? drag.offset.value : drag.shift(row.index)}px)`,
           }"
         >

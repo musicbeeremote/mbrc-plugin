@@ -260,16 +260,17 @@ const flatRows = computed<FlatRow[]>(() => {
  */
 const asTable = computed(() => isWide.value && library.level === LibraryLevel.Tracks)
 
-const rowHeight = computed(() => {
-  if (library.level !== LibraryLevel.Tracks) return 49
-  return asTable.value ? 44 : 60
+/** Row heights in rem, so a row grows with the reader's text size instead of clipping it. */
+const rowRem = computed(() => {
+  if (library.level !== LibraryLevel.Tracks) return 3.0625
+  return asTable.value ? 2.75 : 3.75
 })
 
 const hasMore = computed(() => library.hasMore)
 const loading = computed(() => library.loading)
 
 const { list, containerProps, wrapperProps, scrollTo } = useLazyRows(flatRows, {
-  rowHeight,
+  rowRem,
   hasMore,
   loading,
   loadMore: () => library.load(true),
@@ -438,7 +439,7 @@ const onGridScroll = useGridPaging({
           :aria-setsize="library.total"
           :aria-posinset="row.index + 1"
           class="flex cursor-pointer items-center border-b border-surface-2 transition-colors hover:bg-surface-2/40 active:bg-surface-2/70"
-          :style="{ height: `${rowHeight}px` }"
+          :style="{ height: `${rowRem}rem` }"
           @contextmenu.prevent="openRowMenu(row.index, $event)"
         >
           <template v-if="isGenre(row.data)">

@@ -81,7 +81,9 @@
     "playCount": "Plays",
     "skipCount": "Skips",
     "lastPlayed": "Last played",
-    "dateModified": "Modified"
+    "dateModified": "Modified",
+    "bitrateValue": "{value} kbps",
+    "sampleRateValue": "{value} Hz"
   },
   "live": "Live",
   "art": {

@@ -65,7 +65,7 @@ export type MessageSchema = typeof en
 // `setLocale` could never be handed anything else.
 const messages: Record<string, MessageSchema> = { en }
 
-export const i18n = createI18n<[MessageSchema], string>({
+export const i18n = createI18n<[MessageSchema], string, false>({
   // Composition API mode: `legacy: true` would put `$t` on the component
   // instance and is not what `useI18n` expects.
   legacy: false,
@@ -73,6 +73,13 @@ export const i18n = createI18n<[MessageSchema], string>({
   fallbackLocale: DEFAULT_LOCALE,
   messages,
 })
+
+/** Keeps `<html lang>` on the active locale, so a screen reader picks the matching voice. */
+function applyLang(locale: string) {
+  document.documentElement.lang = locale
+}
+
+applyLang(i18n.global.locale.value)
 
 /** Switches locale, loading its messages the first time it is asked for. */
 export async function setLocale(locale: string): Promise<void> {
@@ -83,7 +90,8 @@ export async function setLocale(locale: string): Promise<void> {
     const loaded = await load()
     i18n.global.setLocaleMessage(locale, loaded.default)
   }
-  i18n.global.locale = locale
+  i18n.global.locale.value = locale
+  applyLang(locale)
   try {
     localStorage.setItem(LOCALE_KEY, locale)
   } catch {

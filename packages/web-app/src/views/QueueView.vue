@@ -143,13 +143,13 @@ const heard = computed(() =>
 )
 
 /** Uniform, because both the virtual list and the drag maths need it to be. */
-const ROW_HEIGHT = 56
-const rowHeight = computed(() => ROW_HEIGHT)
+const ROW_REM = 3.5
+const rowRem = computed(() => ROW_REM)
 
 const { list, containerProps, wrapperProps } = useLazyRows(
   rows,
   {
-    rowHeight,
+    rowRem,
     hasMore: computed(() => queue.hasMore),
     loading: computed(() => queue.loading),
     loadMore: () => queue.load(true),
@@ -367,7 +367,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
           index === drag.from.value ? 'relative z-10 bg-surface shadow-lg' : 'transition-transform',
         ]"
         :style="{
-          height: `${ROW_HEIGHT}px`,
+          height: `${ROW_REM}rem`,
           transform: `translateY(${index === drag.from.value ? drag.offset.value : drag.shift(index)}px)`,
         }"
       >
