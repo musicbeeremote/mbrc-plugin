@@ -47,6 +47,15 @@ const trimmed = computed(() => name.value.trim())
 const nameProblem = computed(() =>
   RESERVED.test(trimmed.value) ? t('playlists.pick.reserved') : '',
 )
+/** The messages about the name that are showing, for the input to point at. */
+const nameErrors = computed(() => {
+  const ids = [
+    nameProblem.value === '' ? '' : 'playlist-name-problem',
+    failure.value === '' ? '' : 'playlist-create-failure',
+  ].filter(Boolean)
+  return ids.length > 0 ? ids.join(' ') : undefined
+})
+
 const canCreate = computed(() => trimmed.value !== '' && nameProblem.value === '' && !busy.value)
 
 // A sheet opened again starts clean: a result or an error from the last time
@@ -130,7 +139,8 @@ function folderOf(entryName: string): string {
           class="min-w-0 flex-1 rounded-control bg-surface-2 px-3 py-2 text-sm placeholder:text-outline"
           :placeholder="$t('playlists.pick.namePlaceholder')"
           :aria-label="$t('playlists.pick.namePlaceholder')"
-          :aria-invalid="nameProblem !== ''"
+          :aria-invalid="nameProblem !== '' || undefined"
+          :aria-describedby="nameErrors"
         />
         <button
           type="submit"
@@ -141,8 +151,17 @@ function folderOf(entryName: string): string {
           {{ $t('playlists.pick.create') }}
         </button>
       </form>
-      <p v-if="nameProblem" class="mt-1 text-2xs text-danger">{{ nameProblem }}</p>
-      <p v-if="failure" class="mt-2 text-xs text-danger" role="alert">
+      <!-- Polite rather than an alert: it follows the typing, and would cut
+           into every keystroke being echoed. -->
+      <p
+        id="playlist-name-problem"
+        class="text-2xs text-danger"
+        :class="{ 'mt-1': nameProblem }"
+        aria-live="polite"
+      >
+        {{ nameProblem }}
+      </p>
+      <p v-if="failure" id="playlist-create-failure" class="mt-2 text-xs text-danger" role="alert">
         {{ $t('playlists.pick.failed', { reason: failure }) }}
       </p>
 

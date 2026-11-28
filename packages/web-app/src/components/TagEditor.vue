@@ -167,6 +167,8 @@ const readOnlyNote = computed(() => {
           v-model="adding[field.key]"
           type="text"
           :list="`tag-suggest-${field.key}`"
+          :aria-invalid="refusalFor(field.key) !== null || undefined"
+          :aria-describedby="refusalFor(field.key) ? `tag-error-${field.key}` : undefined"
           class="w-full rounded-control border border-surface-2 bg-transparent px-3 py-1.5 text-sm placeholder:text-outline"
           :placeholder="$t('player.tags.add', { field: field.name })"
           :disabled="tags.saving !== null"
@@ -191,6 +193,8 @@ const readOnlyNote = computed(() => {
           :id="`tag-${field.key}`"
           v-model="drafts[field.key]"
           type="text"
+          :aria-invalid="refusalFor(field.key) !== null || undefined"
+          :aria-describedby="refusalFor(field.key) ? `tag-error-${field.key}` : undefined"
           class="w-full rounded-control border border-surface-2 bg-transparent px-3 py-1.5 text-sm"
           :disabled="tags.saving !== null && tags.saving !== field.key"
           @change="commitText(field)"
@@ -201,7 +205,12 @@ const readOnlyNote = computed(() => {
         </p>
       </template>
 
-      <p v-if="refusalFor(field.key)" class="text-2xs text-danger" role="alert">
+      <p
+        v-if="refusalFor(field.key)"
+        :id="`tag-error-${field.key}`"
+        class="text-2xs text-danger"
+        role="alert"
+      >
         {{ refusalFor(field.key) }}
       </p>
     </div>
