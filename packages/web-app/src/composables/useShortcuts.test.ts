@@ -79,6 +79,26 @@ describe('the transport shortcuts', () => {
     unmount()
   })
 
+  // Space presses a focused button; taking it would make every button play/pause.
+  it('leaves space and the arrows to a focused control', () => {
+    const t = transport()
+    const unmount = bound(t)
+    const button = document.createElement('button')
+    document.body.append(button)
+
+    const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    button.dispatchEvent(space)
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }))
+
+    expect(t.playPause).not.toHaveBeenCalled()
+    expect(t.next).not.toHaveBeenCalled()
+    expect(space.defaultPrevented).toBe(false)
+    expect(t.toggleMute).toHaveBeenCalledTimes(1)
+    button.remove()
+    unmount()
+  })
+
   // Ctrl+ArrowLeft and friends belong to the browser.
   it('leaves a modified key alone', () => {
     const t = transport()

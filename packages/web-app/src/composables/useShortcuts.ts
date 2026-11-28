@@ -8,7 +8,8 @@
  *
  * A key pressed while typing is text: the handler stands down inside an input,
  * a textarea and anything contenteditable. It also stands down for a modified
- * key, which belongs to the browser.
+ * key, which belongs to the browser, and leaves space and the arrows to a
+ * focused control, where they already mean press, move or step.
  */
 
 import { onBeforeUnmount, onMounted } from 'vue'
@@ -32,9 +33,22 @@ function isTyping(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
 }
 
+/** Controls that give space or the arrows a meaning of their own. */
+const CONTROL =
+  'button, a[href], summary, [role="button"], [role="link"], [role^="menuitem"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="slider"], [role="option"]'
+
+/** The keys a focused control answers itself. */
+const CONTROL_KEYS = new Set([' ', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'])
+
+function belongsToControl(target: EventTarget | null, key: string): boolean {
+  if (!CONTROL_KEYS.has(key) || !(target instanceof Element)) return false
+  return target.closest(CONTROL) !== null
+}
+
 export function useShortcuts(transport: () => Transport): void {
   function onKeydown(event: KeyboardEvent) {
     if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
+    if (belongsToControl(event.target, event.key)) return
 
     const t = transport()
     const step = (delta: number) =>
