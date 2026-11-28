@@ -188,7 +188,10 @@ export const useQueueStore = defineStore('queue', () => {
    * the same list, so a mutation that shifts indices leaves the playing track's
    * own position out of date until something asks again.
    */
-  async function mutate<K extends MutationOp>(op: K, data: Omit<OpRequests[K], 'version'>) {
+  async function mutate<K extends MutationOp>(
+    op: K,
+    data: Omit<OpRequests[K], 'version'>,
+  ): Promise<boolean> {
     try {
       await client.call(op, { ...data, version: version.value } as OpRequests[K])
     } catch (error) {
@@ -196,9 +199,10 @@ export const useQueueStore = defineStore('queue', () => {
       // Set after the re-read, which clears both.
       if (error instanceof OpError && error.code === ErrorCode.StaleList) stale.value = true
       else failure.value = reasonOf(error)
-      return
+      return false
     }
     await Promise.all([refresh(), usePlayerStore().refreshNowPlaying()])
+    return true
   }
 
   async function play(order: number) {
@@ -209,8 +213,9 @@ export const useQueueStore = defineStore('queue', () => {
     if (orders.length === 0) return
     await mutate(Op.NowPlayingListRemove, { orders })
   }
-  async function move(from: number, to: number) {
-    await mutate(Op.NowPlayingListMove, { orders: [from], to })
+  /** Resolves whether the move was applied, once the queue has been read again. */
+  function move(from: number, to: number): Promise<boolean> {
+    return mutate(Op.NowPlayingListMove, { orders: [from], to })
   }
   async function clear() {
     await mutate(Op.NowPlayingListClear, {})

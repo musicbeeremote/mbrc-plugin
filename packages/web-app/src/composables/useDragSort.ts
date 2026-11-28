@@ -16,11 +16,12 @@
  *
  * The handle also takes Alt+ArrowUp and Alt+ArrowDown, or the bare arrows, to
  * move its row one place. The list is re-read after a move, which replaces the
- * focused handle, so `settle` puts focus back on the moved row's handle once
- * the view has the new rows.
+ * focused handle, so once the move resolves as applied, focus goes back to the
+ * moved row's handle and `onSettled` reports where it landed. A refused move
+ * reports nothing: the row never left.
  */
 
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import type { Ref } from 'vue'
 
 export interface DragSort {
@@ -37,13 +38,10 @@ export interface DragSort {
   drop: () => void
   /** Moves the row one place on ArrowUp or ArrowDown pressed on its handle. */
   nudge: (index: number, event: KeyboardEvent) => void
-  /**
-   * Focuses the handle of the row a key just moved, and reports where it is.
-   *
-   * Call it after the list has been re-read; it does nothing otherwise.
-   */
-  settle: () => void
 }
+
+/** Whether the server applied a move, resolved once the list has been re-read. */
+type MoveResult = Promise<boolean>
 
 /** A row lifted this far is being dragged, not tapped. */
 const SLOP_PX = 4
@@ -64,7 +62,7 @@ const STEP_KEYS: Record<string, number> = { ArrowUp: -1, ArrowDown: 1 }
 
 export function useDragSort(
   count: () => number,
-  onDrop: (from: number, to: number) => void,
+  onDrop: (from: number, to: number) => MoveResult | undefined,
   onSettled: (position: number, total: number) => void = () => undefined,
 ): DragSort {
   const from = ref(-1)
@@ -107,15 +105,23 @@ export function useDragSort(
   function drop() {
     if (from.value >= 0 && to.value !== from.value) {
       navigator.vibrate?.(12)
-      onDrop(from.value, to.value)
+      void onDrop(from.value, to.value)
     }
     from.value = -1
     to.value = -1
     offset.value = 0
   }
 
-  /** Where a key sent a row, and the list it sits in, until `settle` finds it. */
-  let pending: { index: number; list: Element } | null = null
+  /** Focuses the moved row's handle in the re-read list and reports where it is, once applied. */
+  async function settle(list: Element, index: number, result: MoveResult) {
+    if (!(await result)) return
+    await nextTick()
+    const handle = list.querySelector<HTMLElement>(
+      `${ROW_SELECTOR}[data-drag-index="${index}"] ${HANDLE_SELECTOR}`,
+    )
+    handle?.focus()
+    onSettled(index + 1, count())
+  }
 
   function nudge(index: number, event: KeyboardEvent) {
     const step = STEP_KEYS[event.key]
@@ -124,20 +130,9 @@ export function useDragSort(
     const target = index + step
     if (target < 0 || target >= count()) return
     const list = (event.currentTarget as HTMLElement).closest(ROW_SELECTOR)?.parentElement
-    pending = list ? { index: target, list } : null
-    onDrop(index, target)
+    const result = onDrop(index, target)
+    if (list && result) void settle(list, target, result)
   }
 
-  function settle() {
-    if (!pending) return
-    const { index, list } = pending
-    pending = null
-    const handle = list.querySelector<HTMLElement>(
-      `${ROW_SELECTOR}[data-drag-index="${index}"] ${HANDLE_SELECTOR}`,
-    )
-    handle?.focus()
-    onSettled(index + 1, count())
-  }
-
-  return { from, to, offset, shift, start, move, drop, nudge, settle }
+  return { from, to, offset, shift, start, move, drop, nudge }
 }

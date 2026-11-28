@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useDragSort } from './useDragSort'
@@ -39,7 +40,7 @@ function pointer(clientY: number): PointerEvent {
 
 describe('dragging a row to a new place', () => {
   it('lands where the pointer travelled, in whole rows', () => {
-    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const onDrop = vi.fn<(from: number, to: number) => undefined>()
     const drag = useDragSort(() => 5, onDrop)
 
     drag.start(1, pointer(0))
@@ -54,7 +55,7 @@ describe('dragging a row to a new place', () => {
   // named a tag found nothing in the virtual list, so `start` returned before
   // it had picked anything up and every drag was silently refused.
   it('picks the row up when the handle sits in one', () => {
-    const drag = useDragSort(() => 5, vi.fn<(from: number, to: number) => void>())
+    const drag = useDragSort(() => 5, vi.fn<(from: number, to: number) => undefined>())
 
     drag.start(2, pointer(0))
 
@@ -64,7 +65,7 @@ describe('dragging a row to a new place', () => {
   // A tap on the handle must not reorder anything: without a threshold, a
   // pointer that wobbles by a pixel would still round to the same row and fire.
   it('does not report a move that never left the row', () => {
-    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const onDrop = vi.fn<(from: number, to: number) => undefined>()
     const drag = useDragSort(() => 5, onDrop)
 
     drag.start(2, pointer(0))
@@ -76,7 +77,7 @@ describe('dragging a row to a new place', () => {
   })
 
   it('cannot be dragged off either end of the list', () => {
-    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const onDrop = vi.fn<(from: number, to: number) => undefined>()
     const drag = useDragSort(() => 3, onDrop)
 
     drag.start(0, pointer(0))
@@ -90,7 +91,7 @@ describe('dragging a row to a new place', () => {
   // The rows between the source and the target move out of the way by exactly
   // one row, in the direction opposite the drag.
   it('opens a gap by shifting the rows it passes', () => {
-    const drag = useDragSort(() => 5, vi.fn<(from: number, to: number) => void>())
+    const drag = useDragSort(() => 5, vi.fn<(from: number, to: number) => undefined>())
 
     drag.start(1, pointer(0))
     drag.move(pointer(ROW * 2))
@@ -141,7 +142,7 @@ function key(target: HTMLElement, name: string, init: Partial<KeyboardEvent> = {
 describe('moving a row from the keyboard', () => {
   it('moves the row one place for each arrow press', () => {
     const handles = listOf(4)
-    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const onDrop = vi.fn<(from: number, to: number) => undefined>()
     const drag = useDragSort(() => 4, onDrop)
 
     drag.nudge(1, key(handleAt(handles, 1), 'ArrowDown').event)
@@ -155,7 +156,7 @@ describe('moving a row from the keyboard', () => {
 
   it('takes the arrow with Alt held as well', () => {
     const handles = listOf(3)
-    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const onDrop = vi.fn<(from: number, to: number) => undefined>()
     const drag = useDragSort(() => 3, onDrop)
 
     drag.nudge(0, key(handleAt(handles, 0), 'ArrowDown', { altKey: true }).event)
@@ -166,7 +167,7 @@ describe('moving a row from the keyboard', () => {
   // The arrow still must not scroll the list out from under the focused row.
   it('does nothing past either end, but still keeps the key', () => {
     const handles = listOf(3)
-    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const onDrop = vi.fn<(from: number, to: number) => undefined>()
     const drag = useDragSort(() => 3, onDrop)
 
     const up = key(handleAt(handles, 0), 'ArrowUp')
@@ -179,7 +180,7 @@ describe('moving a row from the keyboard', () => {
 
   it('leaves other keys and browser shortcuts alone', () => {
     const handles = listOf(3)
-    const onDrop = vi.fn<(from: number, to: number) => void>()
+    const onDrop = vi.fn<(from: number, to: number) => undefined>()
     const drag = useDragSort(() => 3, onDrop)
 
     const enter = key(handleAt(handles, 1), 'Enter')
@@ -193,26 +194,39 @@ describe('moving a row from the keyboard', () => {
 
   // The list is re-read after a move and its rows replaced, which drops focus
   // on the page; settling puts it on the moved row's handle in its new place.
-  it('puts focus on the moved row and reports its new position once the list is re-read', () => {
+  it('puts focus on the moved row and reports its new position once the move is applied', async () => {
     const handles = listOf(5)
     const onSettled = vi.fn<(position: number, total: number) => void>()
-    const drag = useDragSort(() => 5, vi.fn<(from: number, to: number) => void>(), onSettled)
+    const drag = useDragSort(
+      () => 5,
+      async () => {
+        rowsIn(document.body.firstElementChild as HTMLElement, 5)
+        return true
+      },
+      onSettled,
+    )
 
     drag.nudge(2, key(handleAt(handles, 2), 'ArrowDown').event)
-    const reread = rowsIn(document.body.firstElementChild as HTMLElement, 5)
-    drag.settle()
+    await nextTick()
+    await nextTick()
 
+    const reread = [...document.querySelectorAll<HTMLElement>('[data-drag-handle]')]
     expect(document.activeElement).toBe(handleAt(reread, 3))
     expect(onSettled).toHaveBeenCalledWith(4, 5)
   })
 
-  it('settles nothing when no key moved a row', () => {
-    listOf(3)
+  it('reports nothing and keeps focus when the server refuses the move', async () => {
+    const handles = listOf(5)
+    const grip = handleAt(handles, 2)
+    grip.focus()
     const onSettled = vi.fn<(position: number, total: number) => void>()
-    const drag = useDragSort(() => 3, vi.fn<(from: number, to: number) => void>(), onSettled)
+    const drag = useDragSort(() => 5, async () => false, onSettled)
 
-    drag.settle()
+    drag.nudge(2, key(grip, 'ArrowDown').event)
+    await nextTick()
+    await nextTick()
 
     expect(onSettled).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(grip)
   })
 })

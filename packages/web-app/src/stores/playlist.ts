@@ -130,7 +130,10 @@ export const usePlaylistStore = defineStore('playlist', () => {
    * are read again rather than patched. A stale version raises the reloaded
    * notice; any other refusal is kept in `failure`.
    */
-  async function edit<K extends GuardedOp>(op: K, data: Omit<OpRequests[K], 'playlist_id' | 'version'>) {
+  async function edit<K extends GuardedOp>(
+    op: K,
+    data: Omit<OpRequests[K], 'playlist_id' | 'version'>,
+  ): Promise<boolean> {
     try {
       await client.call(op, { ...data, playlist_id: playlistId.value, version: version.value } as OpRequests[K])
     } catch (error) {
@@ -138,18 +141,23 @@ export const usePlaylistStore = defineStore('playlist', () => {
       // Set after the re-read, which clears both.
       if (error instanceof OpError && error.code === ErrorCode.StaleList) stale.value = true
       else failure.value = reasonOf(error)
-      return
+      return false
     }
     await reload()
+    return true
   }
 
   async function remove(orders: number[]) {
     await edit(Op.PlaylistRemoveTracks, { orders })
   }
 
-  /** Moves one track so it lands at `to`, both as `order` values. */
-  async function move(from: number, to: number) {
-    await edit(Op.PlaylistMoveTracks, { orders: [from], to })
+  /**
+   * Moves one track so it lands at `to`, both as `order` values.
+   *
+   * Resolves whether the move was applied, once the playlist has been read again.
+   */
+  function move(from: number, to: number): Promise<boolean> {
+    return edit(Op.PlaylistMoveTracks, { orders: [from], to })
   }
 
   /** Drops what is held, so the next playlist opened cannot show these rows. */

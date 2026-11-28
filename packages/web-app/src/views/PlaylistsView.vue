@@ -115,19 +115,22 @@ const canReorder = computed(
     permissions.can(Capability.PlaylistEdit),
 )
 
-const { announce } = useAnnouncer()
+const { announce, announceWhen } = useAnnouncer()
 
 const drag = useDragSort(
   () => tracks.value.length,
   (from, to) => {
     const moved = tracks.value[from]
     const target = tracks.value[to]
-    if (moved && target) void playlist.move(moved.order, target.order)
+    return moved && target ? playlist.move(moved.order, target.order) : undefined
   },
   (position, total) => announce(t('common.reorder.moved', { position, total })),
 )
 
-watch(() => playlist.version, () => drag.settle(), { flush: 'post' })
+announceWhen(
+  () => playlist.stale && !playlist.failure,
+  () => t('playlists.reloaded'),
+)
 
 async function selectAll() {
   await playlist.loadAll()

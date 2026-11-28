@@ -20,6 +20,7 @@ import AddToPlaylistSheet from './components/AddToPlaylistSheet.vue'
 import NowPlayingBar from './components/NowPlayingBar.vue'
 import SettingsMenu from './components/SettingsMenu.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
+import { linkNotice, linkState } from './composables/linkNotice'
 import { useAnnouncer } from './composables/useAnnouncer'
 import { usePreferences } from './composables/usePreferences'
 import { useShortcuts } from './composables/useShortcuts'
@@ -137,7 +138,21 @@ function onPairedForRole() {
   void permissions.refresh()
 }
 
-const { message: notice } = useAnnouncer()
+const { message: notice, announce, announceWhen } = useAnnouncer()
+
+// The banners below appear with their text already in them, which a screen
+// reader does not reliably read, so each change is also announced.
+const link = computed(() => linkState(player.connected, player.retrying))
+let lossAnnounced = false
+watch(link, (state) => {
+  const key = linkNotice(state, lossAnnounced)
+  lossAnnounced = state !== 'connected'
+  if (key) announce(t(key))
+})
+announceWhen(
+  () => update.available.value !== null,
+  () => t('common.state.updated', { version: update.available.value }),
+)
 
 /** What a screen reader hears when the track changes, which it otherwise never would. */
 const announcement = computed(() => {
@@ -270,9 +285,8 @@ function onPaired() {
       {{ $t('common.nav.skip') }}
     </a>
     <p
-      v-if="!player.connected && player.retrying"
+      v-if="link === 'retrying'"
       class="bg-surface-2 p-1.5 text-center text-2xs tracking-wide text-ink-soft"
-      role="status"
     >
       {{ $t('common.state.reconnecting') }}
     </p>
@@ -281,7 +295,7 @@ function onPaired() {
          spinner: the reader knows whether MusicBee is running and the page
          does not, and retrying at them forever only costs battery. -->
     <button
-      v-else-if="!player.connected"
+      v-else-if="link === 'lost'"
       class="bg-surface-2 px-3 py-2.5 text-center text-xs font-medium text-accent"
       @click="client.connect()"
     >

@@ -199,19 +199,22 @@ const summary = computed(() => {
   return length === '' ? count : `${count} · ${length}`
 })
 
-const { announce } = useAnnouncer()
+const { announce, announceWhen } = useAnnouncer()
 
 const drag = useDragSort(
   () => rows.value.length,
   (from, to) => {
     const moved = rows.value[from]
     const target = rows.value[to]
-    if (moved && target) void queue.move(moved.order, target.order)
+    return moved && target ? queue.move(moved.order, target.order) : undefined
   },
   (position, total) => announce(t('common.reorder.moved', { position, total })),
 )
 
-watch(() => queue.version, () => drag.settle(), { flush: 'post' })
+announceWhen(
+  () => queue.stale && !queue.failure,
+  () => t('queue.reloaded'),
+)
 
 /** How many rows the list says it has: the whole queue, or what a search matched. */
 const setSize = computed(() => (term.value === '' ? queue.total : rows.value.length))
