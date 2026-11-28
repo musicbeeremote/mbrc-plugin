@@ -255,6 +255,7 @@ const drag = useDragSort(
             ? 'bg-surface-2'
             : 'bg-accent text-on-accent'
 "
+        :aria-pressed="!queue.upNext"
         @click="queue.setView(false)"
       >
         {{ $t('queue.view.full') }}
@@ -266,6 +267,7 @@ const drag = useDragSort(
             ? 'bg-accent text-on-accent'
             : 'bg-surface-2'
 "
+        :aria-pressed="queue.upNext"
         @click="queue.setView(true)"
       >
         {{ $t('queue.view.upNext') }}

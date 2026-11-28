@@ -253,7 +253,7 @@ function onPaired() {
          does not, and retrying at them forever only costs battery. -->
     <button
       v-else-if="!player.connected"
-      class="bg-surface-2 p-1.5 text-center text-2xs tracking-wide text-accent"
+      class="bg-surface-2 px-3 py-2.5 text-center text-xs font-medium text-accent"
       @click="client.connect()"
     >
       {{ $t('common.state.disconnected') }}
@@ -275,7 +275,7 @@ function onPaired() {
          build the server no longer serves. Reloading is the whole fix. -->
     <button
       v-if="update.available.value"
-      class="bg-accent-soft p-1.5 text-center text-2xs tracking-wide text-accent"
+      class="bg-accent-soft px-3 py-2.5 text-center text-xs font-medium text-accent"
       @click="reload()"
     >
       {{ $t('common.state.updated', { version: update.available.value }) }}

@@ -20,7 +20,7 @@ defineProps<{
   <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
     <component :is="icon" class="size-10 text-outline opacity-40" />
     <p class="text-sm text-ink-soft">{{ title }}</p>
-    <p v-if="hint" class="max-w-xs text-2xs text-outline">{{ hint }}</p>
+    <p v-if="hint" class="max-w-xs text-xs text-outline">{{ hint }}</p>
     <slot />
   </div>
 </template>
