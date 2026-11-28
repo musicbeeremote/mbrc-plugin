@@ -174,9 +174,9 @@ fn details_json(d: &TrackDetails) -> Value {
         "disc_count": int(&d.disc_count),
         "play_count": int(&d.play_count),
         "skip_count": int(&d.skip_count),
-        "channels": int(&d.channels),
-        "sample_rate": int(&d.sample_rate),
-        "bitrate": int(&d.bitrate),
+        "channels": channel_count(&d.channels),
+        "sample_rate": sample_rate_hz(&d.sample_rate),
+        "bitrate": bitrate_kbps(&d.bitrate),
         "publisher": d.publisher.as_str(),
         "comment": d.comment.as_str(),
         "grouping": d.grouping.as_str(),
@@ -188,6 +188,44 @@ fn details_json(d: &TrackDetails) -> Value {
         "date_modified": iso(&d.date_modified_utc),
         "last_played": iso(&d.last_played_utc),
     })
+}
+
+/// The leading number of a value MusicBee writes with a unit, a comma or a dot
+/// as its decimal mark: `44,1` of "44,1 kHz".
+fn leading_number(raw: &str) -> Option<f64> {
+    let digits: String = raw
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+        .collect();
+    digits.replace(',', ".").parse().ok()
+}
+
+/// "320k" or "184k VBR" as kilobits per second; a VBR file reports its average.
+fn bitrate_kbps(raw: &str) -> Option<i64> {
+    leading_number(raw).map(|kbps| kbps.round() as i64)
+}
+
+/// "44.1 kHz" as hertz.
+fn sample_rate_hz(raw: &str) -> Option<i64> {
+    let value = leading_number(raw)?;
+    let khz = raw.to_ascii_lowercase().contains("khz");
+    Some((if khz { value * 1000.0 } else { value }).round() as i64)
+}
+
+/// "Stereo", "Joint Stereo" or "Mono" as a channel count; a number is taken as it is.
+fn channel_count(raw: &str) -> Option<i64> {
+    if let Some(n) = leading_number(raw) {
+        return Some(n as i64);
+    }
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("stereo") {
+        Some(2)
+    } else if lower.contains("mono") {
+        Some(1)
+    } else {
+        None
+    }
 }
 
 fn position(p: &dyn Providers) -> OpResult {
@@ -613,6 +651,21 @@ mod tests {
         assert!(out["last_played"].is_null());
         assert_eq!(out["rating_album"], 4.5);
         assert!(out.get("composer").is_none(), "composer is on the track");
+    }
+
+    /// MusicBee writes these with units, so a plain integer parse read them all as null.
+    #[test]
+    fn details_read_the_audio_format_from_musicbee_text() {
+        assert_eq!(bitrate_kbps("320k"), Some(320));
+        assert_eq!(bitrate_kbps("184k VBR"), Some(184));
+        assert_eq!(sample_rate_hz("44.1 kHz"), Some(44_100));
+        assert_eq!(sample_rate_hz("44,1 kHz"), Some(44_100));
+        assert_eq!(sample_rate_hz("48000"), Some(48_000));
+        assert_eq!(channel_count("Joint Stereo"), Some(2));
+        assert_eq!(channel_count("Mono"), Some(1));
+        assert_eq!(channel_count("6"), Some(6));
+        assert_eq!(bitrate_kbps(""), None);
+        assert_eq!(channel_count(""), None);
     }
 
     #[test]
