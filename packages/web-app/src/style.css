@@ -16,6 +16,9 @@
   --color-ink: var(--mbrc-ink);
   --color-ink-soft: var(--mbrc-ink-soft);
   --color-outline: var(--mbrc-outline);
+  --color-on-accent: var(--mbrc-on-accent);
+  --color-danger: var(--mbrc-danger);
+  --color-on-danger: var(--mbrc-on-danger);
 
   /* A 1.2 scale from 12px, rounded to whole pixels. Small enough a step that a
      phone and a desktop can share it without a second scale. */
@@ -71,6 +74,12 @@
   --mbrc-ink: #1a1a1a;
   --mbrc-ink-soft: #424242;
   --mbrc-outline: #757575;
+  /* What sits on an accent or danger fill. Light fills are dark enough for white;
+     the dark theme's amber is not, so it takes dark ink, as the Android app does. */
+  --mbrc-on-accent: #ffffff;
+  /* Rose 700: rose 500 reads at 3.6:1 on Grey 50, short of AA for body text. */
+  --mbrc-danger: oklch(51.4% 0.222 16.935);
+  --mbrc-on-danger: #ffffff;
   /* A coverless tile: a pale field and a dark letter, both in the name's hue. */
   --mbrc-placeholder-l: 88%;
   --mbrc-placeholder-ink-l: 42%;
@@ -102,6 +111,9 @@
     --mbrc-ink: #e3e3e3;
     --mbrc-ink-soft: #bdbdbd;
     --mbrc-outline: #8a8a8a;
+    --mbrc-on-accent: #1a1a1a;
+    --mbrc-danger: oklch(81% 0.117 11.638);
+    --mbrc-on-danger: #1a1a1a;
     --mbrc-placeholder-l: 36%;
     --mbrc-placeholder-ink-l: 84%;
   }
@@ -120,6 +132,9 @@
   --mbrc-ink: #e3e3e3;
   --mbrc-ink-soft: #bdbdbd;
   --mbrc-outline: #8a8a8a;
+  --mbrc-on-accent: #1a1a1a;
+  --mbrc-danger: oklch(81% 0.117 11.638);
+  --mbrc-on-danger: #1a1a1a;
   --mbrc-placeholder-l: 36%;
   --mbrc-placeholder-ink-l: 84%;
 }

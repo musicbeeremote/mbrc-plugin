@@ -233,7 +233,7 @@ function cycleRepeat() {
         </button>
         <button
           v-if="permissions.can(Capability.Playback)"
-          class="rounded-full bg-accent p-4 text-white shadow-lg transition-transform active:scale-95"
+          class="rounded-full bg-accent p-4 text-on-accent shadow-lg transition-transform active:scale-95"
           :aria-label="$t('player.action.playPause')"
           @click="player.playPause()"
         >

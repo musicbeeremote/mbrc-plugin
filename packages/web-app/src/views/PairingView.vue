@@ -131,7 +131,7 @@ async function submit() {
     </label>
 
     <button
-      class="rounded-control bg-accent px-6 py-2 text-white disabled:opacity-50"
+      class="rounded-control bg-accent px-6 py-2 text-on-accent disabled:opacity-50"
       :disabled="busy || code.length === 0"
       @click="submit"
     >
@@ -140,6 +140,6 @@ async function submit() {
     <button v-if="optional" class="text-sm text-outline underline" @click="emit('cancel')">
       {{ $t('pairing.cancel') }}
     </button>
-    <p v-if="error" class="text-sm text-red-500">{{ error }}</p>
+    <p v-if="error" class="text-sm text-danger">{{ error }}</p>
   </div>
 </template>

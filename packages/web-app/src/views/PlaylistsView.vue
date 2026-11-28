@@ -317,7 +317,7 @@ const summary = computed(() => {
         <button
           v-if="permissions.can(Capability.PlaylistEdit)"
           class="flex items-center gap-1 rounded-control p-2 text-xs transition-colors hover:bg-surface-2/60"
-          :class="deleteArmed ? 'text-rose-500' : 'text-ink-soft'"
+          :class="deleteArmed ? 'text-danger' : 'text-ink-soft'"
           :aria-label="deleteArmed ? $t('playlists.action.deleteConfirm') : $t('playlists.action.delete')"
           :title="$t('playlists.action.delete')"
           @click="deleteOpen"
@@ -367,21 +367,21 @@ const summary = computed(() => {
       </button>
       <button
         class="flex items-center gap-1 rounded-full px-3 py-1 text-sm transition-colors disabled:opacity-40"
-        :class="selection.count.value > 0 ? 'bg-rose-500 text-white' : 'bg-surface-2'"
+        :class="selection.count.value > 0 ? 'bg-danger text-on-danger' : 'bg-surface-2'"
         :disabled="selection.count.value === 0"
         @click="removeSelected"
       >
         <IconTrash class="size-4" />
         {{ $t('playlists.select.remove', selection.count.value) }}
       </button>
-      <button class="rounded-full bg-accent px-3 py-1 text-sm text-white" @click="selection.stop()">
+      <button class="rounded-full bg-accent px-3 py-1 text-sm text-on-accent" @click="selection.stop()">
         {{ $t('queue.select.done') }}
       </button>
     </div>
 
     <p
       v-if="openUrl && playlist.failure"
-      class="bg-rose-500/10 p-2 text-center text-xs text-rose-500"
+      class="bg-danger/10 p-2 text-center text-xs text-danger"
       role="alert"
     >
       {{ $t('playlists.failed', { reason: playlist.failure }) }}
@@ -481,7 +481,7 @@ const summary = computed(() => {
             v-if="selection.active.value"
             role="checkbox"
             class="tap-target ml-2 grid size-6 shrink-0 place-items-center rounded-control border transition-colors"
-            :class="selection.has(row.data.order) ? 'border-accent bg-accent text-white' : 'border-outline text-transparent'"
+            :class="selection.has(row.data.order) ? 'border-accent bg-accent text-on-accent' : 'border-outline text-transparent'"
             :aria-checked="selection.has(row.data.order)"
             :aria-label="$t('queue.select.toggle', { title: row.data.title })"
             @click="selection.toggle(row.data.order, $event.shiftKey)"

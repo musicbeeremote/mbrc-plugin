@@ -80,7 +80,7 @@ const progress = computed(() =>
       </button>
       <button
         v-if="permissions.can(Capability.Playback)"
-        class="rounded-full bg-accent p-2 text-white transition-transform active:scale-90"
+        class="rounded-full bg-accent p-2 text-on-accent transition-transform active:scale-90"
         :aria-label="$t('player.action.playPause')"
         @click="player.playPause()"
       >

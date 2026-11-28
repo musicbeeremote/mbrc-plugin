@@ -235,14 +235,14 @@ const drag = useDragSort(
       <button
         v-if="permissions.can(Capability.QueueEdit)"
         class="flex items-center gap-1 rounded-full px-3 py-1 text-sm transition-colors disabled:opacity-40"
-        :class="selection.count.value > 0 ? 'bg-rose-500 text-white' : 'bg-surface-2'"
+        :class="selection.count.value > 0 ? 'bg-danger text-on-danger' : 'bg-surface-2'"
         :disabled="selection.count.value === 0"
         @click="removeSelected"
       >
         <IconTrash class="size-4" />
         {{ $t('queue.select.remove', selection.count.value) }}
       </button>
-      <button class="rounded-full bg-accent px-3 py-1 text-sm text-white" @click="selection.stop()">
+      <button class="rounded-full bg-accent px-3 py-1 text-sm text-on-accent" @click="selection.stop()">
         {{ $t('queue.select.done') }}
       </button>
     </div>
@@ -253,7 +253,7 @@ const drag = useDragSort(
         :class="
           queue.upNext
             ? 'bg-surface-2'
-            : 'bg-accent text-white'
+            : 'bg-accent text-on-accent'
 "
         @click="queue.setView(false)"
       >
@@ -263,7 +263,7 @@ const drag = useDragSort(
         class="rounded-full px-3 py-1 text-sm"
         :class="
           queue.upNext
-            ? 'bg-accent text-white'
+            ? 'bg-accent text-on-accent'
             : 'bg-surface-2'
 "
         @click="queue.setView(true)"
@@ -325,7 +325,7 @@ const drag = useDragSort(
 
     <p
       v-if="queue.failure"
-      class="bg-rose-500/10 p-2 text-center text-xs text-rose-500"
+      class="bg-danger/10 p-2 text-center text-xs text-danger"
       role="alert"
     >
       {{ $t('queue.failed', { reason: queue.failure }) }}
@@ -355,7 +355,7 @@ const drag = useDragSort(
           v-if="selection.active.value"
           role="checkbox"
           class="tap-target -ml-1 grid size-6 shrink-0 place-items-center rounded-control border transition-colors"
-          :class="selection.has(item.order) ? 'border-accent bg-accent text-white' : 'border-outline text-transparent'"
+          :class="selection.has(item.order) ? 'border-accent bg-accent text-on-accent' : 'border-outline text-transparent'"
           :aria-checked="selection.has(item.order)"
           :aria-label="$t('queue.select.toggle', { title: item.title })"
           @click="selection.toggle(item.order, $event.shiftKey)"
@@ -408,7 +408,7 @@ const drag = useDragSort(
         </span>
         <button
           v-if="!selection.active.value && permissions.can(Capability.QueueEdit)"
-          class="tap-target p-2 text-outline transition-colors hover:text-rose-500"
+          class="tap-target p-2 text-outline transition-colors hover:text-danger"
           :aria-label="$t('queue.action.remove', { title: item.title })"
           @click="queue.remove([item.order])"
         >

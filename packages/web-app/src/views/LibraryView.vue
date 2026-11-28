@@ -567,7 +567,7 @@ const onGridScroll = useGridPaging({
 
     <p
       v-if="library.error"
-      class="border-t border-surface-2 bg-rose-500/10 p-3 text-center text-xs text-rose-500"
+      class="border-t border-surface-2 bg-danger/10 p-3 text-center text-xs text-danger"
       role="alert"
     >
       {{ $t('library.failed', { reason: library.error }) }}

@@ -134,15 +134,15 @@ function folderOf(entryName: string): string {
         />
         <button
           type="submit"
-          class="flex items-center gap-1 rounded-full bg-accent px-3 py-2 text-sm text-white transition-opacity disabled:opacity-40"
+          class="flex items-center gap-1 rounded-full bg-accent px-3 py-2 text-sm text-on-accent transition-opacity disabled:opacity-40"
           :disabled="!canCreate"
         >
           <IconPlus class="size-4" />
           {{ $t('playlists.pick.create') }}
         </button>
       </form>
-      <p v-if="nameProblem" class="mt-1 text-2xs text-rose-500">{{ nameProblem }}</p>
-      <p v-if="failure" class="mt-2 text-xs text-rose-500" role="alert">
+      <p v-if="nameProblem" class="mt-1 text-2xs text-danger">{{ nameProblem }}</p>
+      <p v-if="failure" class="mt-2 text-xs text-danger" role="alert">
         {{ $t('playlists.pick.failed', { reason: failure }) }}
       </p>
 

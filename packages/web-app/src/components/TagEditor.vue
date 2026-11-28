@@ -116,7 +116,7 @@ const readOnlyNote = computed(() => {
   </p>
 
   <div v-else-if="tags.failure" class="space-y-2 py-6 text-center" role="alert">
-    <p class="text-2xs text-rose-500">{{ $t('player.tags.failed', { reason: tags.failure }) }}</p>
+    <p class="text-2xs text-danger">{{ $t('player.tags.failed', { reason: tags.failure }) }}</p>
     <button class="text-2xs text-accent" @click="tags.reload()">{{ $t('player.tags.retry') }}</button>
   </div>
 
@@ -201,7 +201,7 @@ const readOnlyNote = computed(() => {
         </p>
       </template>
 
-      <p v-if="refusalFor(field.key)" class="text-2xs text-rose-500" role="alert">
+      <p v-if="refusalFor(field.key)" class="text-2xs text-danger" role="alert">
         {{ refusalFor(field.key) }}
       </p>
     </div>
