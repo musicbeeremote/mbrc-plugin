@@ -66,9 +66,6 @@ onUnmounted(() => {
 })
 
 const cover = computed(() => nowPlayingCoverUrl(player.track?.cover_hash))
-const progress = computed(() =>
-  player.durationMs > 0 ? (player.positionMs / player.durationMs) * 100 : 0,
-)
 
 /**
  * Something is playing but has no length: a radio stream.
@@ -109,6 +106,15 @@ const shuffleLabel = computed(() => {
     ? t('player.action.shuffleOn')
     : t('player.action.shuffleOff')
 })
+
+const REPEAT_LABELS: Record<RepeatMode, string> = {
+  [RepeatMode.None]: 'player.action.repeat',
+  [RepeatMode.All]: 'player.action.repeatAll',
+  [RepeatMode.One]: 'player.action.repeatOne',
+}
+
+/** Says which repeat is on, since pressed alone cannot tell all from one. */
+const repeatLabel = computed(() => t(REPEAT_LABELS[player.repeat]))
 
 /** none -> all -> one -> none, the order MusicBee's own button cycles in. */
 const REPEAT_CYCLE: Record<RepeatMode, RepeatMode> = {
@@ -213,9 +219,6 @@ function cycleRepeat() {
             <span>{{ formatDuration(seekValue) }}</span>
             <span>{{ formatDuration(player.durationMs) }}</span>
           </div>
-          <div class="sr-only" role="progressbar" :aria-valuenow="Math.round(progress)">
-            {{ Math.round(progress) }}%
-          </div>
         </div>
 
         <div class="flex w-full max-w-sm items-center justify-center gap-5 sm:gap-6 lg:max-w-lg">
@@ -246,7 +249,11 @@ function cycleRepeat() {
           <button
             v-if="permissions.can(Capability.Playback)"
             class="rounded-full bg-accent p-4 text-on-accent shadow-lg transition-transform active:scale-95"
-            :aria-label="$t('player.action.playPause')"
+            :aria-label="
+            player.playState === PlayState.Playing
+              ? $t('player.action.pause')
+              : $t('player.action.play')
+          "
             @click="player.playPause()"
           >
             <IconPause v-if="player.playState === PlayState.Playing" class="size-7 fill-current" />
@@ -268,7 +275,8 @@ function cycleRepeat() {
                 ? 'text-accent'
                 : 'text-outline hover:text-ink'
   "
-            :aria-label="$t('player.action.repeat')"
+            :aria-label="repeatLabel"
+            :title="repeatLabel"
             :aria-pressed="player.repeat !== RepeatMode.None"
             @click="cycleRepeat"
           >
@@ -283,6 +291,7 @@ function cycleRepeat() {
           <button
             class="tap-target text-outline transition-colors hover:text-ink disabled:opacity-40"
             :aria-label="$t('player.action.mute')"
+            :aria-pressed="player.muted"
             :disabled="!permissions.can(Capability.Volume)"
             @click="player.setMuted(!player.muted)"
           >

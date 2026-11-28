@@ -3,7 +3,8 @@
   "featuring": "feat.",
   "open": "Open the player",
   "action": {
-    "playPause": "Play or pause",
+    "play": "Play",
+    "pause": "Pause",
     "previous": "Previous",
     "next": "Next",
     "stop": "Stop",
@@ -12,6 +13,8 @@
     "shuffleOn": "Shuffle on",
     "autoDj": "Auto-DJ",
     "repeat": "Repeat",
+    "repeatAll": "Repeat all",
+    "repeatOne": "Repeat one",
     "mute": "Mute",
     "rate": "Rate {stars} stars",
     "love": "Love",
