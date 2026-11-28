@@ -87,7 +87,7 @@ describe('the sleep timer', () => {
     handler('auto_shutdown_changed')({ ...SLEEP, final_countdown: true, remaining_ms: 60_000 })
 
     expect(sleep.timer?.final_countdown).toBe(true)
-    expect(sleep.deadline).toBe(70_000)
+    expect(sleep.remainingAt(10_000)).toBe(60_000)
     vi.restoreAllMocks()
   })
 
@@ -168,6 +168,15 @@ describe('what the sleep timer offers', () => {
     await sleep.refresh()
 
     expect(sleep.offered).toStrictEqual(['close', 'sleep', 'shutdown'])
+  })
+
+  it('stays off screen for a role that can neither set nor see a timer', () => {
+    const sleep = useSleepTimerStore()
+    usePermissionsStore().apply({ party_mode: true, role: 'guest', allowed: [] })
+    expect(sleep.relevant).toBe(false)
+
+    sleep.apply(SLEEP)
+    expect(sleep.relevant).toBe(true)
   })
 
   it('cancels a power timer only with the grant, and a stop timer only with playback', () => {

@@ -1,5 +1,6 @@
+import { useIntervalFn } from '@vueuse/core'
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { client } from '../api/client'
 import { OpError } from '../api/parse'
@@ -14,23 +15,12 @@ import { usePermissionsStore } from './permissions'
 /** The longest timer the server takes, in minutes. */
 export const MAX_MINUTES = 1440
 
-/** How the end of a timer is shaped; both off unless asked for. */
-export interface TimerOptions {
-  fadeOut: boolean
-  completeLastTrack: boolean
-}
-
-/** Whether `action` needs this device ticked under Access rather than a Party Mode role. */
-export function needsPowerGrant(action: PowerAction): boolean {
-  return action !== PowerAction.Stop
-}
-
 /**
  * The server's one auto-shutdown timer, which every client sees and any may replace.
  *
  * The status is read on every connect and patched from `auto_shutdown_changed`.
  * The countdown is kept as a deadline on this clock rather than a number of
- * milliseconds, so a view ticks it down without asking the server again.
+ * milliseconds, and a one-second clock runs only while a timer is set.
  *
  * `powerAllowed` starts false: offering sleep or shut down before the server has
  * said this device may is offering a button that will be refused.
@@ -47,34 +37,43 @@ export const useSleepTimerStore = defineStore('sleepTimer', () => {
 
   const action = computed(() => timer.value?.action ?? null)
 
-  function apply(status: AutoShutdown, now = Date.now()) {
-    timer.value = status
-    deadline.value = status.action === null ? null : now + status.remaining_ms
+  const now = ref(Date.now())
+  const clock = useIntervalFn(() => (now.value = Date.now()), 1000, { immediate: false })
+  watch(deadline, (at) => {
+    now.value = Date.now()
+    if (at === null) clock.pause()
+    else clock.resume()
+  })
+
+  /** What is left at `at`, never below zero; null with no timer. */
+  function remainingAt(at: number): number | null {
+    return deadline.value === null ? null : Math.max(0, deadline.value - at)
   }
 
-  function applyStatus(status: AutoShutdownStatus, now = Date.now()) {
-    apply(status, now)
+  const remainingMs = computed(() => remainingAt(now.value))
+
+  function apply(status: AutoShutdown, at = Date.now()) {
+    timer.value = status
+    deadline.value = status.action === null ? null : at + status.remaining_ms
+  }
+
+  function applyStatus(status: AutoShutdownStatus) {
+    apply(status)
     powerAllowed.value = status.power_allowed
   }
 
-  /** What is left at `now`, never below zero; null with no timer. */
-  function remainingAt(now: number): number | null {
-    return deadline.value === null ? null : Math.max(0, deadline.value - now)
-  }
-
-  /** Whether this browser may set a timer that ends in `kind`. */
+  /** A power timer is guarded by the device grant, a stop timer by the Playback capability. */
   function maySet(kind: PowerAction): boolean {
-    return needsPowerGrant(kind) ? powerAllowed.value : permissions.can(Capability.Playback)
+    return kind === PowerAction.Stop ? permissions.can(Capability.Playback) : powerAllowed.value
   }
 
-  /** The server guards a power timer by the grant and a stop timer by the Playback capability. */
-  const mayCancel = computed(() => {
-    const current = action.value
-    return current !== null && maySet(current)
-  })
+  const mayCancel = computed(() => action.value !== null && maySet(action.value))
 
   /** The actions worth offering, in the order the menu lists them. */
   const offered = computed(() => Object.values(PowerAction).filter((kind) => maySet(kind)))
+
+  /** Whether the timer is worth a place on screen: something to set, or one running. */
+  const relevant = computed(() => offered.value.length > 0 || action.value !== null)
 
   async function refresh() {
     applyStatus(await client.call(Op.SystemAutoShutdown))
@@ -92,7 +91,11 @@ export const useSleepTimerStore = defineStore('sleepTimer', () => {
   }
 
   /** Starts a timer, replacing the one before it. */
-  function start(kind: PowerAction, minutes: number, options: TimerOptions) {
+  function start(
+    kind: PowerAction,
+    minutes: number,
+    options: { fadeOut: boolean; completeLastTrack: boolean },
+  ) {
     return send({
       action: kind,
       minutes,
@@ -115,12 +118,12 @@ export const useSleepTimerStore = defineStore('sleepTimer', () => {
   return {
     timer,
     action,
-    deadline,
     powerAllowed,
     refusal,
+    remainingMs,
     offered,
     mayCancel,
-    maySet,
+    relevant,
     remainingAt,
     apply,
     refresh,

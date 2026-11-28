@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { formatDuration } from '../api/display'
@@ -13,8 +13,11 @@ import { MAX_MINUTES, useSleepTimerStore } from '../stores/sleepTimer'
  * in the URL: a link that started a timer on open would power off a PC. Only
  * the actions this browser may set are offered, and an empty minutes field is
  * no timer at all rather than a zero-minute one, so it starts nothing.
+ *
+ * Mounted only while the sheet is open, so it prefills from the running timer
+ * once and an event arriving mid-edit leaves the form alone. It reads the
+ * status on mount: no event announces a change to the device's power grant.
  */
-const props = defineProps<{ remainingMs: number | null }>()
 
 const { t } = useI18n()
 const sleep = useSleepTimerStore()
@@ -27,17 +30,14 @@ const fadeOut = ref(false)
 const completeLastTrack = ref(false)
 const sending = ref(false)
 
-// A running timer is what the form edits, so a replace starts from what is set.
-watch(
-  () => sleep.timer,
-  (timer) => {
-    if (!timer?.action) return
-    kind.value = timer.action
-    fadeOut.value = timer.fade_out
-    completeLastTrack.value = timer.complete_last_track
-  },
-  { immediate: true },
-)
+const running = sleep.timer
+if (running?.action) {
+  kind.value = running.action
+  fadeOut.value = running.fade_out
+  completeLastTrack.value = running.complete_last_track
+}
+
+onMounted(() => void sleep.refresh())
 
 // The choice falls back to one still on offer when a grant or role is taken away.
 watch(
@@ -62,7 +62,7 @@ const canStart = computed(
 const statusLine = computed(() => {
   const { action } = sleep
   if (action === null) return t('player.sleep.off')
-  const time = formatDuration(props.remainingMs)
+  const time = formatDuration(sleep.remainingMs)
   if (sleep.timer?.waiting_for_track) return t('player.sleep.waiting', { time })
   return t(`player.sleep.status.${action}`, { time })
 })
@@ -79,29 +79,28 @@ const echoedOptions = computed(() => {
     .join(' · ')
 })
 
-const powerHidden = computed(() => !sleep.powerAllowed)
-
-async function start() {
-  if (!canStart.value || typeof minutes.value !== 'number') return
+/** Runs one request with the buttons disabled until it settles. */
+async function busy(request: () => Promise<void>) {
   sending.value = true
   try {
-    await sleep.start(kind.value, minutes.value, {
+    await request()
+  } finally {
+    sending.value = false
+  }
+}
+
+function start() {
+  if (!canStart.value || typeof minutes.value !== 'number') return
+  const count = minutes.value
+  return busy(() =>
+    sleep.start(kind.value, count, {
       fadeOut: fadeOut.value,
       completeLastTrack: completeLastTrack.value,
-    })
-  } finally {
-    sending.value = false
-  }
+    }),
+  )
 }
 
-async function cancel() {
-  sending.value = true
-  try {
-    await sleep.cancel()
-  } finally {
-    sending.value = false
-  }
-}
+const cancel = () => busy(sleep.cancel)
 
 const CHOICE =
   'flex cursor-pointer items-center justify-center rounded-control border border-surface-2 px-3 py-2 text-sm text-ink-soft transition-colors hover:bg-surface-2/60 has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:checked]:text-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent'
@@ -121,7 +120,7 @@ const CHOICE =
         {{ echoedOptions }}
       </p>
       <button
-        v-if="sleep.action && sleep.mayCancel"
+        v-if="sleep.mayCancel"
         class="mt-3 rounded-control bg-danger px-4 py-2 text-sm text-on-danger disabled:opacity-50"
         :disabled="sending"
         @click="cancel"
@@ -142,7 +141,7 @@ const CHOICE =
             {{ $t(`player.sleep.action.${option}`) }}
           </label>
         </div>
-        <p v-if="powerHidden" class="mt-2 text-2xs text-outline">
+        <p v-if="!sleep.powerAllowed" class="mt-2 text-2xs text-outline">
           {{ $t('player.sleep.powerHint') }}
         </p>
       </fieldset>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { onClickOutside, onKeyStroke, useIntervalFn, usePreferredReducedMotion } from '@vueuse/core'
+import { onClickOutside, onKeyStroke, usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import IconCheck from '~icons/lucide/check'
@@ -62,6 +62,10 @@ const motion = usePreferredReducedMotion()
 const CHIP =
   'flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs transition-colors @lg:flex-row @lg:gap-1.5 @lg:px-3'
 
+/** One row of the Playback and Output menus. */
+const MENU_ROW =
+  'flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60'
+
 const showLyrics = ref(false)
 const showDetails = ref(false)
 const showOutput = ref(false)
@@ -93,31 +97,13 @@ function togglePlayback() {
   showPlayback.value = !showPlayback.value
 }
 
-/** The grant behind `power_allowed` changes with no event, so opening the sheet reads it again. */
 function openSleep() {
   showPlayback.value = false
   showSleep.value = true
-  void sleep.refresh()
 }
 
 /** Whether the menu holds anything this browser may use or should see. */
-const showPlaybackMenu = computed(
-  () => permissions.can(Capability.Modes) || sleep.offered.length > 0 || sleep.action !== null,
-)
-
-// Ticks only while a countdown is on screen.
-const now = ref(Date.now())
-const clock = useIntervalFn(() => (now.value = Date.now()), 1000, { immediate: false })
-watch(
-  () => sleep.action !== null && (showPlayback.value || showSleep.value),
-  (ticking) => {
-    now.value = Date.now()
-    if (ticking) clock.resume()
-    else clock.pause()
-  },
-  { immediate: true },
-)
-const sleepRemaining = computed(() => sleep.remainingAt(now.value))
+const showPlaybackMenu = computed(() => permissions.can(Capability.Modes) || sleep.relevant)
 
 /** The synced line the playhead is in, so the words follow the music. */
 const activeLine = computed(() => activeLyricLine(player.lyrics, player.positionMs))
@@ -228,8 +214,7 @@ onKeyStroke('Escape', () => {
             <button
               role="menuitemcheckbox"
               :aria-checked="player.stopAfterCurrent"
-              class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
-              :class="player.stopAfterCurrent ? 'text-accent' : 'text-ink-soft'"
+              :class="[MENU_ROW, player.stopAfterCurrent ? 'text-accent' : 'text-ink-soft']"
               @click="player.setStopAfterCurrent(!player.stopAfterCurrent)"
             >
               <IconStopAfter class="size-4 shrink-0" />
@@ -242,8 +227,7 @@ onKeyStroke('Escape', () => {
               role="menuitemcheckbox"
               :aria-checked="player.scrobbling"
               :aria-describedby="player.scrobblingRefusal ? 'scrobble-refusal' : undefined"
-              class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
-              :class="player.scrobbling ? 'text-accent' : 'text-ink-soft'"
+              :class="[MENU_ROW, player.scrobbling ? 'text-accent' : 'text-ink-soft']"
               @click="player.setScrobbling(!player.scrobbling)"
             >
               <IconScrobble class="size-4 shrink-0" />
@@ -262,8 +246,7 @@ onKeyStroke('Escape', () => {
           <button
             role="menuitem"
             aria-haspopup="dialog"
-            class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
-            :class="sleep.action ? 'text-accent' : 'text-ink-soft'"
+            :class="[MENU_ROW, sleep.action ? 'text-accent' : 'text-ink-soft']"
             @click="openSleep"
           >
             <IconSleep class="size-4 shrink-0" />
@@ -272,7 +255,7 @@ onKeyStroke('Escape', () => {
               class="ml-auto shrink-0 text-2xs tabular-nums"
               :class="sleep.action ? '' : 'text-outline'"
             >
-              {{ sleep.action ? formatDuration(sleepRemaining) : $t('player.sleep.menuOff') }}
+              {{ sleep.action ? formatDuration(sleep.remainingMs) : $t('player.sleep.menuOff') }}
             </span>
           </button>
         </div>
@@ -305,8 +288,7 @@ onKeyStroke('Escape', () => {
             v-else
             :key="device"
             role="menuitem"
-            class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
-            :class="device === output.outputs.active ? 'text-accent' : 'text-ink-soft'"
+            :class="[MENU_ROW, device === output.outputs.active ? 'text-accent' : 'text-ink-soft']"
             @click="output.setOutput(device)"
           >
             <IconCheck v-if="device === output.outputs.active" class="size-4 shrink-0" />
@@ -345,7 +327,7 @@ onKeyStroke('Escape', () => {
   </PanelSheet>
 
   <PanelSheet :open="showSleep" :title="$t('player.sleep.title')" @close="showSleep = false">
-    <SleepTimerPanel :remaining-ms="sleepRemaining" />
+    <SleepTimerPanel v-if="showSleep" />
   </PanelSheet>
 
   <PanelSheet :open="tags.open" :title="trackTitle" @close="tags.hide()">
