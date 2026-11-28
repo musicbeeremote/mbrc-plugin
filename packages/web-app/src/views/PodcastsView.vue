@@ -82,7 +82,7 @@ function published(episode: PodcastEpisode): string {
     <div class="flex items-center gap-2 border-b border-surface-2 p-3">
       <button
         v-if="openId !== undefined"
-        class="-ml-1 rounded-control p-1 text-accent transition-colors"
+        class="tap-target -ml-1 rounded-control p-1 text-accent transition-colors"
         :aria-label="$t('common.action.back')"
         @click="router.push(podcastsRoute())"
       >

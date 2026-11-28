@@ -72,7 +72,7 @@ const progress = computed(() =>
       </div>
       <button
         v-if="permissions.can(Capability.Playback)"
-        class="p-2 transition-transform active:scale-90"
+        class="tap-target p-2 transition-transform active:scale-90"
         :aria-label="$t('player.action.previous')"
         @click="player.previous()"
       >
@@ -80,7 +80,7 @@ const progress = computed(() =>
       </button>
       <button
         v-if="permissions.can(Capability.Playback)"
-        class="rounded-full bg-accent p-2 text-on-accent transition-transform active:scale-90"
+        class="tap-target rounded-full bg-accent p-2 text-on-accent transition-transform active:scale-90"
         :aria-label="$t('player.action.playPause')"
         @click="player.playPause()"
       >
@@ -89,7 +89,7 @@ const progress = computed(() =>
       </button>
       <button
         v-if="permissions.can(Capability.Playback)"
-        class="p-2 transition-transform active:scale-90"
+        class="tap-target p-2 transition-transform active:scale-90"
         :aria-label="$t('player.action.next')"
         @click="player.next()"
       >

@@ -209,7 +209,7 @@ function cycleRepeat() {
       <div class="flex w-full max-w-sm items-center justify-center gap-5 sm:gap-6 lg:max-w-lg">
         <button
           v-if="permissions.can(Capability.Modes)"
-          class="p-2 transition-colors"
+          class="tap-target p-2 transition-colors"
           :class="
             player.shuffle !== ShuffleMode.Off
               ? 'text-accent'
@@ -250,7 +250,7 @@ function cycleRepeat() {
         </button>
         <button
           v-if="permissions.can(Capability.Modes)"
-          class="p-2 transition-colors"
+          class="tap-target p-2 transition-colors"
           :class="
             player.repeat !== RepeatMode.None
               ? 'text-accent'
@@ -267,7 +267,7 @@ function cycleRepeat() {
 
       <div class="flex w-full max-w-sm items-center gap-3 lg:max-w-lg">
         <button
-          class="text-outline transition-colors hover:text-ink disabled:opacity-40"
+          class="tap-target text-outline transition-colors hover:text-ink disabled:opacity-40"
           :aria-label="$t('player.action.mute')"
           :disabled="!permissions.can(Capability.Volume)"
           @click="player.setMuted(!player.muted)"

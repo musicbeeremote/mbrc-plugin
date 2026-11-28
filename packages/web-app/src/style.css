@@ -197,17 +197,21 @@ html {
    Opt-in rather than a rule over every icon button, because controls that sit
    in a row of their own - the five rating stars - would overlap each other and
    take taps meant for a neighbour. */
-.tap-target {
-  position: relative;
-}
+@layer components {
+  /* Layered so a control already placed with `absolute` keeps its place: the
+     overlay only needs some positioned ancestor, not this one's `relative`. */
+  .tap-target {
+    position: relative;
+  }
 
-.tap-target::after {
-  content: '';
-  position: absolute;
-  inset: 50%;
-  width: 2.75rem;
-  height: 2.75rem;
-  translate: -50% -50%;
+  .tap-target::after {
+    content: '';
+    position: absolute;
+    inset: 50%;
+    width: 2.75rem;
+    height: 2.75rem;
+    translate: -50% -50%;
+  }
 }
 
 /* Times, durations and counts must not reflow as they count up. */

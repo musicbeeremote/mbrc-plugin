@@ -315,7 +315,7 @@ const drag = useDragSort(
       />
       <button
         v-if="term !== ''"
-        class="absolute top-1/2 right-4 -translate-y-1/2 rounded-control p-1 text-outline transition-colors hover:text-ink"
+        class="tap-target absolute top-1/2 right-4 -translate-y-1/2 rounded-control p-1 text-outline transition-colors hover:text-ink"
         :aria-label="$t('queue.search.clear')"
         @click="term = ''"
       >

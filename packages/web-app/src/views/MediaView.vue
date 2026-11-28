@@ -127,7 +127,7 @@ const onGridScroll = useGridPaging({
     <div v-if="source !== undefined" class="flex items-center gap-2 border-b border-surface-2 p-3">
       <button
         v-if="scope !== null"
-        class="-ml-1 rounded-control p-1 text-accent transition-colors"
+        class="tap-target -ml-1 rounded-control p-1 text-accent transition-colors"
         :aria-label="$t('common.action.back')"
         @click="router.push(mediaRoute({ source }))"
       >

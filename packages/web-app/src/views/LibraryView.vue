@@ -320,7 +320,7 @@ const onGridScroll = useGridPaging({
     <div class="flex items-center gap-2 border-b border-surface-2 p-3">
       <button
         v-if="up"
-        class="-ml-1 rounded-control p-1 text-accent transition-colors"
+        class="tap-target -ml-1 rounded-control p-1 text-accent transition-colors"
         :aria-label="$t('common.action.back')"
         @click="goUp"
       >
@@ -339,7 +339,7 @@ const onGridScroll = useGridPaging({
         />
         <button
           v-if="term !== ''"
-          class="absolute top-1/2 right-1 -translate-y-1/2 rounded-control p-1 text-outline transition-colors hover:text-ink"
+          class="tap-target absolute top-1/2 right-1 -translate-y-1/2 rounded-control p-1 text-outline transition-colors hover:text-ink"
           :aria-label="$t('library.search.clear')"
           @click="term = ''"
         >

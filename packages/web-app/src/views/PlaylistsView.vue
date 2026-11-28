@@ -274,7 +274,7 @@ const summary = computed(() => {
     <div class="flex items-center gap-2 border-b border-surface-2 p-3">
       <button
         v-if="path.length > 0 || openUrl"
-        class="-ml-1 rounded-control p-1 text-accent transition-colors"
+        class="tap-target -ml-1 rounded-control p-1 text-accent transition-colors"
         :aria-label="$t('common.action.back')"
         @click="back()"
       >
