@@ -22,7 +22,9 @@
     "playlists": "Lists",
     "podcasts": "Podcasts",
     "media": "Media",
-    "radio": "Radio"
+    "radio": "Radio",
+    "label": "Main",
+    "skip": "Skip to content"
   },
   "action": {
     "back": "Back",

@@ -105,19 +105,18 @@ const onGridScroll = useGridPaging({
     <nav
       v-if="media.sources.length > 1"
       class="flex border-b border-surface-2"
-      role="tablist"
+      :aria-label="$t('common.nav.media')"
     >
       <button
         v-for="entry in media.sources"
         :key="entry.source"
-        role="tab"
         class="flex-1 border-b-2 px-2 py-2.5 text-xs font-medium transition-colors"
         :class="
           source === entry.source
             ? 'border-accent text-accent'
             : 'border-transparent text-outline hover:text-ink'
         "
-        :aria-selected="source === entry.source"
+        :aria-current="source === entry.source ? 'page' : undefined"
         @click="router.push(mediaRoute({ source: entry.source }))"
       >
         {{ $t(`media.source.${entry.source}`) }}

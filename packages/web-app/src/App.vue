@@ -217,6 +217,11 @@ onMounted(async () => {
 
 onUnmounted(() => client.disconnect())
 
+/** Focus rather than navigate: the URL is the app's state, and `#main` is not part of it. */
+function skipToMain() {
+  document.querySelector<HTMLElement>('#main')?.focus()
+}
+
 /** Reloading is what picks up the bundle the new plugin serves. */
 function reload() {
   globalThis.location.reload()
@@ -240,6 +245,13 @@ function onPaired() {
   <!-- Installed, the app draws under the status bar (iOS asks for that, so the
        artwork reaches the top edge), so the shell keeps the inset clear. -->
   <div v-else-if="ready" class="flex h-full flex-col pt-[env(safe-area-inset-top)]">
+    <a
+      href="#main"
+      @click.prevent="skipToMain"
+      class="sr-only z-50 rounded-control bg-accent px-3 py-2 text-sm text-on-accent focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+    >
+      {{ $t('common.nav.skip') }}
+    </a>
     <p
       v-if="!player.connected && player.retrying"
       class="bg-surface-2 p-1.5 text-center text-2xs tracking-wide text-ink-soft"
@@ -286,6 +298,7 @@ function onPaired() {
       <nav
         v-if="isWide"
         class="flex w-44 shrink-0 flex-col gap-1 border-r border-surface-2 p-3"
+        :aria-label="$t('common.nav.label')"
       >
         <RouterLink
           v-for="entry in tabs"
@@ -307,7 +320,7 @@ function onPaired() {
         <SettingsMenu variant="rail" />
       </nav>
 
-      <main class="min-w-0 flex-1">
+      <main id="main" class="min-w-0 flex-1" tabindex="-1">
         <RouterView />
       </main>
 
@@ -332,7 +345,7 @@ function onPaired() {
       v-if="!isWide"
       class="flex border-t border-surface-2 pb-[env(safe-area-inset-bottom)]"
     >
-      <nav class="flex min-w-0 flex-1">
+      <nav class="flex min-w-0 flex-1" :aria-label="$t('common.nav.label')">
         <RouterLink
           v-for="entry in tabs"
           :key="entry.id"

@@ -299,18 +299,17 @@ const onGridScroll = useGridPaging({
 <template>
   <div class="flex h-full flex-col">
     <!-- The four levels, which are also the four tabs the Android app has. -->
-    <nav class="flex border-b border-surface-2" role="tablist">
+    <nav class="flex border-b border-surface-2" :aria-label="$t('common.nav.library')">
       <button
         v-for="entry in TABS"
         :key="entry"
-        role="tab"
         class="flex-1 border-b-2 px-2 py-2.5 text-xs font-medium transition-colors"
         :class="
           tab === entry
             ? 'border-accent text-accent'
             : 'border-transparent text-outline hover:text-ink'
         "
-        :aria-selected="tab === entry"
+        :aria-current="tab === entry ? 'page' : undefined"
         @click="router.push(libraryRoute({ level: entry, scope: {} }))"
       >
         {{ tabLabel(entry) }}
