@@ -20,11 +20,12 @@ export function trackLabel(title: string, src: string): string {
   return file.replace(/\.[^.]+$/u, '') || file
 }
 
-const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const
+const BYTE_UNITS = ['kilobyte', 'megabyte', 'gigabyte'] as const
 
 /** A file size in the reader's locale, in 1024-byte steps as MusicBee counts them: "7.4 MB". */
 export function fileSize(bytes: number, locale: string): string {
-  let value = bytes
+  if (bytes < 1024) return `${new Intl.NumberFormat(locale).format(bytes)} B`
+  let value = bytes / 1024
   let unit = 0
   while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
     value /= 1024
@@ -34,7 +35,7 @@ export function fileSize(bytes: number, locale: string): string {
     style: 'unit',
     unit: BYTE_UNITS[unit],
     unitDisplay: 'short',
-    maximumFractionDigits: unit === 0 ? 0 : 1,
+    maximumFractionDigits: 1,
   }).format(value)
 }
 

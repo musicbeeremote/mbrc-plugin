@@ -201,9 +201,17 @@ fn leading_number(raw: &str) -> Option<f64> {
     digits.replace(',', ".").parse().ok()
 }
 
-/// "320k" or "184k VBR" as kilobits per second; a VBR file reports its average.
+/// "320k", "184k VBR" or "1,411k" as kilobits per second; a VBR file reports its average.
+///
+/// A whole number, so a `,` or `.` in it can only group thousands.
 fn bitrate_kbps(raw: &str) -> Option<i64> {
-    leading_number(raw).map(|kbps| kbps.round() as i64)
+    let digits: String = raw
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+        .filter(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
 }
 
 /// "44.1 kHz" as hertz.
@@ -213,10 +221,12 @@ fn sample_rate_hz(raw: &str) -> Option<i64> {
     Some((if khz { value * 1000.0 } else { value }).round() as i64)
 }
 
-/// "Stereo", "Joint Stereo" or "Mono" as a channel count; a number is taken as it is.
+/// "Stereo", "Joint Stereo" or "Mono" as a channel count; a number is taken as it
+/// is, and a surround layout such as "5.1" counts its low-frequency channel.
 fn channel_count(raw: &str) -> Option<i64> {
     if let Some(n) = leading_number(raw) {
-        return Some(n as i64);
+        let whole = n.trunc();
+        return Some(whole as i64 + i64::from(n > whole));
     }
     let lower = raw.to_ascii_lowercase();
     if lower.contains("stereo") {
@@ -658,12 +668,15 @@ mod tests {
     fn details_read_the_audio_format_from_musicbee_text() {
         assert_eq!(bitrate_kbps("320k"), Some(320));
         assert_eq!(bitrate_kbps("184k VBR"), Some(184));
+        assert_eq!(bitrate_kbps("1,411k"), Some(1411));
+        assert_eq!(bitrate_kbps("1.411k"), Some(1411));
         assert_eq!(sample_rate_hz("44.1 kHz"), Some(44_100));
         assert_eq!(sample_rate_hz("44,1 kHz"), Some(44_100));
         assert_eq!(sample_rate_hz("48000"), Some(48_000));
         assert_eq!(channel_count("Joint Stereo"), Some(2));
         assert_eq!(channel_count("Mono"), Some(1));
         assert_eq!(channel_count("6"), Some(6));
+        assert_eq!(channel_count("5.1"), Some(6));
         assert_eq!(bitrate_kbps(""), None);
         assert_eq!(channel_count(""), None);
     }

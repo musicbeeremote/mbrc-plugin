@@ -125,7 +125,8 @@ describe('placeholderHue', () => {
 describe('fileSize', () => {
   it('counts in 1024-byte steps, as MusicBee does', () => {
     expect(fileSize(7_759_462, 'en')).toBe('7.4 MB')
-    expect(fileSize(512, 'en')).toBe('512 byte')
+    expect(fileSize(512, 'en')).toBe('512 B')
+    expect(fileSize(2048, 'en')).toBe('2 kB')
   })
 
   it("writes the number the reader's way", () => {
