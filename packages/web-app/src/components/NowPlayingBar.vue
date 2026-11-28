@@ -81,11 +81,7 @@ const progress = computed(() =>
       <button
         v-if="permissions.can(Capability.Playback)"
         class="tap-target rounded-full bg-accent p-2 text-on-accent transition-transform active:scale-90"
-        :aria-label="
-            player.playState === PlayState.Playing
-              ? $t('player.action.pause')
-              : $t('player.action.play')
-          "
+        :aria-label="$t(player.playState === PlayState.Playing ? 'player.action.pause' : 'player.action.play')"
         @click="player.playPause()"
       >
         <IconPause v-if="player.playState === PlayState.Playing" class="size-5 fill-current" />

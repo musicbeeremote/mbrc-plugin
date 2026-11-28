@@ -222,17 +222,19 @@ html {
 /* One focus treatment for the whole app, on keyboard only. Pointer users never
    see it; a keyboard user never loses their place.
 
-   No radius of its own: this rule sits outside the utility layer and would win,
-   squaring a round play button and every input the moment it takes focus. The
-   outline already follows whatever radius the control has. */
-:focus-visible {
-  outline: 2px solid var(--mbrc-accent);
-  outline-offset: 2px;
-}
+   In the base layer so a utility can still shape a control, and with no radius
+   of its own: the outline follows whatever radius the control has. An element
+   focused by script (`tabindex="-1"`) is a place, not a control, so it is not
+   ringed. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--mbrc-accent);
+    outline-offset: 2px;
+  }
 
-/* The skip link's target is a place, not a control, so it takes focus unringed. */
-main:focus-visible {
-  outline: none;
+  [tabindex="-1"]:focus-visible {
+    outline: none;
+  }
 }
 
 /* Range inputs are the one control a browser styles for us, so they only need

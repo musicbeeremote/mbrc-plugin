@@ -127,7 +127,7 @@ function folderOf(entryName: string): string {
         <input
           v-model="name"
           type="text"
-          class="min-w-0 flex-1 rounded-control bg-surface-2 px-3 py-2 text-sm outline-none placeholder:text-outline"
+          class="min-w-0 flex-1 rounded-control bg-surface-2 px-3 py-2 text-sm placeholder:text-outline"
           :placeholder="$t('playlists.pick.namePlaceholder')"
           :aria-label="$t('playlists.pick.namePlaceholder')"
           :aria-invalid="nameProblem !== ''"

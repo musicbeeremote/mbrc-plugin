@@ -397,7 +397,7 @@ const drag = useDragSort(
         </div>
         <button
           class="min-w-0 flex-1 text-left"
-          :aria-current="isPlaying(item.src) ? 'true' : undefined"
+          :aria-current="isPlaying(item.src) || undefined"
           @click="onRowPress(item.order, $event)"
         >
           <p

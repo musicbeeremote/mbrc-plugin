@@ -516,7 +516,7 @@ const onGridScroll = useGridPaging({
             <button
               class="min-w-0 flex-1 px-3 text-left"
               :class="asTable ? TRACK_COLUMNS : ''"
-              :aria-current="row.data.src === player.track?.src ? 'true' : undefined"
+              :aria-current="row.data.src === player.track?.src || undefined"
               @click="queueTrack((row.data as Track).src, QueueMode.Now)"
             >
               <span

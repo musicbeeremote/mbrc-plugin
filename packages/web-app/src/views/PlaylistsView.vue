@@ -400,7 +400,7 @@ const summary = computed(() => {
         ref="searchInput"
         v-model="term"
         type="search"
-        class="min-w-0 flex-1 rounded-control bg-surface-2 px-3 py-2 text-sm outline-none placeholder:text-outline"
+        class="min-w-0 flex-1 rounded-control bg-surface-2 px-3 py-2 text-sm placeholder:text-outline"
         :placeholder="$t('playlists.searchPlaceholder')"
         :aria-label="$t('playlists.searchPlaceholder')"
       />
@@ -408,7 +408,7 @@ const summary = computed(() => {
            because it changes what the box means. -->
       <select
         v-model="field"
-        class="rounded-control bg-surface-2 px-2 py-2 text-xs text-ink-soft outline-none"
+        class="rounded-control bg-surface-2 px-2 py-2 text-xs text-ink-soft"
         :aria-label="$t('playlists.searchField')"
       >
         <option v-for="name in FIELDS" :key="name" :value="name">
@@ -518,7 +518,7 @@ const summary = computed(() => {
           </div>
           <button
             class="min-w-0 flex-1 px-3 text-left"
-            :aria-current="row.data.src === player.track?.src ? 'true' : undefined"
+            :aria-current="row.data.src === player.track?.src || undefined"
             @click="onRowPress(row.data.src, row.data.order, $event)"
           >
             <span

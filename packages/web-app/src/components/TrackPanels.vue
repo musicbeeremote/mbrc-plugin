@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
+import { computed, nextTick, ref, watch } from 'vue'
+import { onClickOutside, onKeyStroke, usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import IconCheck from '~icons/lucide/check'
@@ -48,7 +48,11 @@ const output = useOutputStore()
 const permissions = usePermissionsStore()
 const tags = useTagsStore()
 
-const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+const motion = usePreferredReducedMotion()
+
+/** Icon over label in a narrow pane, side by side once there is room for all five. */
+const CHIP =
+  'flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs transition-colors @lg:flex-row @lg:gap-1.5 @lg:px-3'
 
 const showLyrics = ref(false)
 const showDetails = ref(false)
@@ -87,7 +91,7 @@ const activeLine = computed(() => activeLyricLine(player.lyrics, player.position
 watch(activeLine, async (index) => {
   if (!showLyrics.value || index < 0) return
   await nextTick()
-  const behavior = reducedMotion.value ? 'auto' : 'smooth'
+  const behavior = motion.value === 'reduce' ? 'auto' : 'smooth'
   lyricsBox.value?.children[index]?.scrollIntoView({ block: 'center', behavior })
 })
 
@@ -121,27 +125,12 @@ const detailRows = computed(() => {
 /** The track a sheet is about, for its title. */
 const trackTitle = computed(() => player.track?.title ?? t('player.nothingPlaying'))
 
-// A popover that survives a tap elsewhere has to be dismissed twice.
-function onDocumentPointerDown(event: PointerEvent) {
-  const target = event.target as Node
-  if (showOutput.value && !outputRoot.value?.contains(target)) showOutput.value = false
-  if (showPlayback.value && !playbackRoot.value?.contains(target)) showPlayback.value = false
-}
-
-/** Escape closes an open menu, as it does every other popover in the app. */
-function onKey(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return
+// A popover that survives a tap elsewhere, or Escape, has to be dismissed twice.
+onClickOutside(outputRoot, () => (showOutput.value = false))
+onClickOutside(playbackRoot, () => (showPlayback.value = false))
+onKeyStroke('Escape', () => {
   showOutput.value = false
   showPlayback.value = false
-}
-
-onMounted(() => {
-  document.addEventListener('pointerdown', onDocumentPointerDown, true)
-  document.addEventListener('keydown', onKey)
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-  document.removeEventListener('keydown', onKey)
 })
 </script>
 
@@ -151,8 +140,10 @@ onBeforeUnmount(() => {
   <div class="@container w-full">
     <div class="flex justify-center gap-1">
       <button
-        class="flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs @lg:flex-row @lg:gap-1.5 @lg:px-3 transition-colors"
-        :class="hasLyrics ? 'text-accent' : 'text-outline hover:text-ink'"
+        :class="[
+          CHIP,
+          hasLyrics ? 'text-accent' : 'text-outline hover:text-ink',
+        ]"
         @click="openLyrics"
       >
         <IconLyrics class="size-4" />
@@ -160,7 +151,8 @@ onBeforeUnmount(() => {
       </button>
 
       <button
-        class="flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs @lg:flex-row @lg:gap-1.5 @lg:px-3 text-outline transition-colors hover:text-ink"
+        :class="CHIP"
+        class="text-outline hover:text-ink"
         @click="openDetails"
       >
         <IconDetails class="size-4" />
@@ -168,7 +160,8 @@ onBeforeUnmount(() => {
       </button>
 
       <button
-        class="flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs @lg:flex-row @lg:gap-1.5 @lg:px-3 text-outline transition-colors hover:text-ink"
+        :class="CHIP"
+        class="text-outline hover:text-ink"
         @click="tags.show()"
       >
         <IconTags class="size-4" />
@@ -177,12 +170,12 @@ onBeforeUnmount(() => {
 
       <div v-if="permissions.can(Capability.Modes)" ref="playbackRoot" class="relative">
         <button
-          class="flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs @lg:flex-row @lg:gap-1.5 @lg:px-3 transition-colors"
-          :class="
+          :class="[
+            CHIP,
             showPlayback || player.stopAfterCurrent
               ? 'bg-accent-soft text-accent'
-              : 'text-outline hover:text-ink'
-          "
+              : 'text-outline hover:text-ink',
+          ]"
           :aria-expanded="showPlayback"
           aria-haspopup="menu"
           @click="togglePlayback"
@@ -234,8 +227,10 @@ onBeforeUnmount(() => {
 
       <div v-if="permissions.can(Capability.Output)" ref="outputRoot" class="relative">
         <button
-          class="flex flex-col items-center gap-1 rounded-control px-2 py-1.5 text-2xs @lg:flex-row @lg:gap-1.5 @lg:px-3 transition-colors"
-          :class="showOutput ? 'bg-accent-soft text-accent' : 'text-outline hover:text-ink'"
+          :class="[
+            CHIP,
+            showOutput ? 'bg-accent-soft text-accent' : 'text-outline hover:text-ink',
+          ]"
           :aria-expanded="showOutput"
           aria-haspopup="menu"
           @click="toggleOutput"

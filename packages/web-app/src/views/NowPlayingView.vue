@@ -33,13 +33,13 @@ const { t } = useI18n()
 /** The art at window size, which is the only place it is not boxed in. */
 const expanded = ref(false)
 const expandedArt = ref<HTMLElement | null>(null)
-
 const artButton = ref<HTMLElement | null>(null)
 
 // Focused on open so Escape reaches it, and handed back on close so the reader keeps their place.
 watch(expanded, async (open) => {
   await nextTick()
-  ;(open ? expandedArt : artButton).value?.focus()
+  if (open) expandedArt.value?.focus()
+  else artButton.value?.focus()
 })
 
 const player = usePlayerStore()
@@ -196,7 +196,7 @@ function cycleRepeat() {
       <div class="flex w-full max-w-sm flex-col items-center gap-2 lg:max-w-lg">
         <!-- A stream has no length, so there is no position to show or seek to.
              A bar pinned at zero under a rising clock is worse than no bar. -->
-        <div v-if="isLive" class="flex w-full max-w-sm items-center justify-center gap-2 lg:max-w-lg">
+        <div v-if="isLive" class="flex w-full items-center justify-center gap-2">
           <span class="size-1.5 rounded-full bg-accent"></span>
           <span class="text-2xs font-medium tracking-wide text-accent uppercase">
             {{ $t('player.live') }}
@@ -204,7 +204,7 @@ function cycleRepeat() {
           <span class="text-2xs tabular-nums text-outline">{{ formatDuration(seekValue) }}</span>
         </div>
 
-        <div v-else class="w-full max-w-sm lg:max-w-lg">
+        <div v-else class="w-full">
           <input
             type="range"
             class="w-full disabled:opacity-40"
@@ -223,7 +223,7 @@ function cycleRepeat() {
           </div>
         </div>
 
-        <div class="flex w-full max-w-sm items-center justify-center gap-5 sm:gap-6 lg:max-w-lg">
+        <div class="flex w-full items-center justify-center gap-5 sm:gap-6">
           <button
             v-if="permissions.can(Capability.Modes)"
             class="tap-target p-2 transition-colors"
@@ -251,11 +251,7 @@ function cycleRepeat() {
           <button
             v-if="permissions.can(Capability.Playback)"
             class="rounded-full bg-accent p-4 text-on-accent shadow-lg transition-transform active:scale-95"
-            :aria-label="
-            player.playState === PlayState.Playing
-              ? $t('player.action.pause')
-              : $t('player.action.play')
-          "
+            :aria-label="$t(player.playState === PlayState.Playing ? 'player.action.pause' : 'player.action.play')"
             @click="player.playPause()"
           >
             <IconPause v-if="player.playState === PlayState.Playing" class="size-7 fill-current" />
@@ -289,7 +285,7 @@ function cycleRepeat() {
       </div>
 
       <div class="flex w-full max-w-sm flex-col items-center gap-1 lg:max-w-lg">
-        <div class="flex w-full max-w-sm items-center gap-3 lg:max-w-lg">
+        <div class="flex w-full items-center gap-3">
           <button
             class="tap-target text-outline transition-colors hover:text-ink disabled:opacity-40"
             :aria-label="$t('player.action.mute')"
