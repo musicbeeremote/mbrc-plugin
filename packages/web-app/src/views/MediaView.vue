@@ -221,7 +221,11 @@ const onGridScroll = useGridPaging({
               <PlayingIndicator class="text-accent" />
             </div>
           </div>
-          <button class="min-w-0 flex-1 px-3 py-2.5 text-left" @click="queueChapter(track, QueueMode.AddAll)">
+          <button
+            class="min-w-0 flex-1 px-3 py-2.5 text-left"
+            :aria-current="track.src === player.track?.src ? 'true' : undefined"
+            @click="queueChapter(track, QueueMode.AddAll)"
+          >
             <span
               class="block truncate text-sm/tight"
               :class="{ 'text-accent': track.src === player.track?.src }"

@@ -518,6 +518,7 @@ const summary = computed(() => {
           </div>
           <button
             class="min-w-0 flex-1 px-3 text-left"
+            :aria-current="row.data.src === player.track?.src ? 'true' : undefined"
             @click="onRowPress(row.data.src, row.data.order, $event)"
           >
             <span

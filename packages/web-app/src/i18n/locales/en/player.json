@@ -71,5 +71,9 @@
     "retry": "Try again"
   },
   "position": "Position",
-  "volume": "Volume"
+  "volume": "Volume",
+  "announce": {
+    "track": "Now playing: {title}",
+    "trackBy": "Now playing: {title} by {artist}"
+  }
 }

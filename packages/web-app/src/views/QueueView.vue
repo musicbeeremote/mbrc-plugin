@@ -395,7 +395,11 @@ const drag = useDragSort(
             <PlayingIndicator class="text-accent" />
           </div>
         </div>
-        <button class="min-w-0 flex-1 text-left" @click="onRowPress(item.order, $event)">
+        <button
+          class="min-w-0 flex-1 text-left"
+          :aria-current="isPlaying(item.src) ? 'true' : undefined"
+          @click="onRowPress(item.order, $event)"
+        >
           <p
             class="truncate text-sm font-medium"
             :class="{ 'text-accent': isPlaying(item.src) }"

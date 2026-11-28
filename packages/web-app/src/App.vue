@@ -2,6 +2,7 @@
 import { useMediaQuery } from '@vueuse/core'
 import type { Component } from 'vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 
 import IconLibrary from '~icons/lucide/library'
@@ -43,6 +44,7 @@ import PairingView from './views/PairingView.vue'
  */
 const isWide = useMediaQuery('(min-width: 768px)')
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const tab = computed(() => route.name as RouteName)
@@ -131,6 +133,15 @@ function onPairedForRole() {
   client.reconnect()
   void permissions.refresh()
 }
+
+/** What a screen reader hears when the track changes, which it otherwise never would. */
+const announcement = computed(() => {
+  const { track } = player
+  if (!track?.title) return ''
+  return track.artist_display
+    ? t('player.announce.trackBy', { title: track.title, artist: track.artist_display })
+    : t('player.announce.track', { title: track.title })
+})
 
 const tabs = computed(() => TABS.filter((entry) => entry.visible?.() ?? true))
 
@@ -364,5 +375,7 @@ function onPaired() {
     </div>
 
     <AddToPlaylistSheet />
+
+    <p class="sr-only" role="status">{{ announcement }}</p>
   </div>
 </template>
