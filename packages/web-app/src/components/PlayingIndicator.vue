@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePreferredReducedMotion } from '@vueuse/core'
 import { computed } from 'vue'
 
 import { PlayState } from '../api/types'
@@ -11,26 +12,34 @@ import { usePlayerStore } from '../stores/player'
  * "this one" where the point is "this one, now". They hold still while paused,
  * which is the same information without the lie.
  *
- * The reduced-motion rule in `style.css` stops the animation globally, leaving
- * the bars as a legible static mark rather than nothing.
+ * Still, the bars stand at uneven heights, paused or under reduced motion, so
+ * the mark keeps the shape of a meter rather than shrinking to three dots. The
+ * shape is what tells the row apart: its colour alone is not enough.
  */
 const player = usePlayerStore()
 
 const BARS = [0, 1, 2]
 
+/** The heights the bars hold while still, uneven so they read as a meter. */
+const STILL = ['h-2', 'h-4', 'h-3']
+
 /** Each bar is offset so they never rise together, which reads as a meter. */
 const DELAYS_MS = [0, 220, 440]
 
-const animating = computed(() => player.playState === PlayState.Playing)
+const motion = usePreferredReducedMotion()
+
+const animating = computed(
+  () => player.playState === PlayState.Playing && motion.value !== 'reduce',
+)
 </script>
 
 <template>
-  <span class="flex h-4 w-4 shrink-0 items-end justify-center gap-0.5" role="img" :aria-label="$t('queue.playing')">
+  <span class="flex size-5 shrink-0 items-end justify-center gap-[3px]" role="img" :aria-label="$t('queue.playing')">
     <span
       v-for="bar in BARS"
       :key="bar"
-      class="w-0.5 rounded-full bg-current"
-      :class="animating ? 'animate-[equalize_900ms_ease-in-out_infinite]' : 'h-1.5'"
+      class="w-[3px] rounded-full bg-current"
+      :class="animating ? 'animate-[equalize_900ms_ease-in-out_infinite]' : STILL[bar]"
       :style="animating ? { animationDelay: `${DELAYS_MS[bar]}ms` } : undefined"
     />
   </span>

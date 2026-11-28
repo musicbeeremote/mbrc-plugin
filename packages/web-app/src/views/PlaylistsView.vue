@@ -525,7 +525,7 @@ const summary = computed(() => {
             <CoverPlaceholder v-else :name="row.data.artist_display" />
             <div
               v-if="row.data.src === player.track?.src"
-              class="absolute inset-0 grid place-items-center bg-surface/70"
+              class="absolute inset-0 grid place-items-center bg-surface/90"
             >
               <PlayingIndicator class="text-accent" />
             </div>
@@ -537,7 +537,7 @@ const summary = computed(() => {
           >
             <span
               class="block min-w-0 truncate text-sm/tight"
-              :class="{ 'text-accent': row.data.src === player.track?.src }"
+              :class="{ 'font-semibold text-accent': row.data.src === player.track?.src }"
             >
               {{ trackLabel(row.data.title, row.data.src) }}
             </span>

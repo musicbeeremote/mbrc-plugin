@@ -217,7 +217,7 @@ const onGridScroll = useGridPaging({
             <CoverPlaceholder v-else :name="track.album || track.artist_display" />
             <div
               v-if="track.src === player.track?.src"
-              class="absolute inset-0 grid place-items-center bg-surface/70"
+              class="absolute inset-0 grid place-items-center bg-surface/90"
             >
               <PlayingIndicator class="text-accent" />
             </div>
@@ -229,7 +229,7 @@ const onGridScroll = useGridPaging({
           >
             <span
               class="block truncate text-sm/tight"
-              :class="{ 'text-accent': track.src === player.track?.src }"
+              :class="{ 'font-semibold text-accent': track.src === player.track?.src }"
             >
               <span v-if="track.track_no" class="mr-1.5 text-2xs tabular-nums text-outline">
                 {{ track.track_no }}

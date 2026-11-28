@@ -408,7 +408,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
           <CoverPlaceholder v-else :name="item.artist_display" />
           <div
             v-if="isPlaying(item.src)"
-            class="absolute inset-0 grid place-items-center bg-surface/70"
+            class="absolute inset-0 grid place-items-center bg-surface/90"
           >
             <PlayingIndicator class="text-accent" />
           </div>
@@ -419,8 +419,8 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
           @click="onRowPress(item.order, $event)"
         >
           <p
-            class="truncate text-sm font-medium"
-            :class="{ 'text-accent': isPlaying(item.src) }"
+            class="truncate text-sm"
+            :class="isPlaying(item.src) ? 'font-bold text-accent' : 'font-medium'"
           >
             {{ trackLabel(item.title, item.src) }}
           </p>
