@@ -77,7 +77,6 @@ onBeforeUnmount(() => {
     "
     :aria-label="$t('common.settings.label')"
     :aria-expanded="open"
-    aria-haspopup="dialog"
     @click.stop="toggle"
   >
     <IconSettings class="size-5 shrink-0" />
@@ -88,7 +87,7 @@ onBeforeUnmount(() => {
     <div
       v-if="open"
       ref="panel"
-      role="dialog"
+      role="group"
       :aria-label="$t('common.settings.label')"
       class="fixed z-50 w-64 overflow-hidden rounded-control border border-surface-2 bg-surface/85 p-1 backdrop-blur-md shadow-lg"
       :style="{ left: `${at.left}px`, bottom: `${at.bottom}px` }"

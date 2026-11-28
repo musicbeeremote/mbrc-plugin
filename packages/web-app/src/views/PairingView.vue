@@ -113,6 +113,8 @@ async function submit() {
     <input
       v-model="code"
       :aria-label="$t('pairing.code')"
+      :aria-invalid="error !== ''"
+      :aria-describedby="error ? 'pairing-error' : undefined"
       inputmode="numeric"
       autocomplete="one-time-code"
       maxlength="6"
@@ -141,6 +143,6 @@ async function submit() {
     <button v-if="optional" class="text-sm text-outline underline" @click="emit('cancel')">
       {{ $t('pairing.cancel') }}
     </button>
-    <p v-if="error" class="text-sm text-danger">{{ error }}</p>
+    <p v-if="error" id="pairing-error" class="text-sm text-danger" role="alert">{{ error }}</p>
   </div>
 </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import IconCheck from '~icons/lucide/check'
@@ -47,6 +48,8 @@ const output = useOutputStore()
 const permissions = usePermissionsStore()
 const tags = useTagsStore()
 
+const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+
 const showLyrics = ref(false)
 const showDetails = ref(false)
 const showOutput = ref(false)
@@ -84,7 +87,8 @@ const activeLine = computed(() => activeLyricLine(player.lyrics, player.position
 watch(activeLine, async (index) => {
   if (!showLyrics.value || index < 0) return
   await nextTick()
-  lyricsBox.value?.children[index]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  const behavior = reducedMotion.value ? 'auto' : 'smooth'
+  lyricsBox.value?.children[index]?.scrollIntoView({ block: 'center', behavior })
 })
 
 /** The tag rows worth showing: the ones this track actually has. */
@@ -124,8 +128,21 @@ function onDocumentPointerDown(event: PointerEvent) {
   if (showPlayback.value && !playbackRoot.value?.contains(target)) showPlayback.value = false
 }
 
-onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown, true))
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true))
+/** Escape closes an open menu, as it does every other popover in the app. */
+function onKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  showOutput.value = false
+  showPlayback.value = false
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown, true)
+  document.addEventListener('keydown', onKey)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+  document.removeEventListener('keydown', onKey)
+})
 </script>
 
 <template>
