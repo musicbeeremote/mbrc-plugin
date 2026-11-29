@@ -673,7 +673,9 @@ mod tests {
     /// same redb file and fail on its lock.
     fn identities(name: &str) -> crate::test_dir::InTestDir<ClientIdentities> {
         let dir = crate::test_dir::TestDir::new(&format!("session-token-{name}"));
-        let identities = ClientIdentities::new(crate::store::Db::open(&dir.to_string_lossy()));
+        let identities = ClientIdentities::new(crate::store::security::SecurityDb::open_alone(
+            &dir.to_string_lossy(),
+        ));
         dir.holding(identities)
     }
 
@@ -1091,7 +1093,7 @@ mod tests {
             .with_pairing(&pairing, LAN);
         handshake_with(
             &mut s,
-            &ClientIdentities::new(crate::store::Db::disabled()),
+            &ClientIdentities::new(crate::store::security::SecurityDb::disabled()),
             None,
         );
         assert_eq!(pair_with(&mut s, &code)["data"]["role"], "host");

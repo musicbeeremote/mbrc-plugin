@@ -96,7 +96,6 @@ pub struct Core {
 impl Core {
     pub fn new(providers: Arc<dyn Providers>, config: Config) -> Self {
         let now_playing = NowPlayingCache::new(providers.clone());
-        // One shared redb store for both durable caches.
         let db = Db::open(&config.storage_path);
         db.migrate_cover_state(&config.storage_path);
         let cover_store = Arc::new(CoverStore::new(db.clone(), config.storage_path.clone()));
@@ -106,16 +105,19 @@ impl Core {
             config.max_conns_per_client,
             config.max_conns_per_ip,
         ));
-        let clients = Arc::new(crate::server::clients::ClientIdentities::new(db.clone()));
+        let security = crate::store::security::SecurityDb::open(&config.storage_path, &db);
+        let clients = Arc::new(crate::server::clients::ClientIdentities::new(
+            security.clone(),
+        ));
         // Reads back the browsers paired in an earlier run, so a phone is paired
         // once rather than once per launch.
         let pairing = crate::web::auth::Pairing::default();
-        pairing.open(db.clone());
+        pairing.open(security.clone());
         let party_mode = Arc::new(crate::server::permissions::PartyMode::default());
-        party_mode.open(db.clone());
+        party_mode.open(security.clone());
         party_mode.set_enabled(config.party_mode_enabled);
         let power = Arc::new(crate::power::Power::default());
-        power.grants.open(db.clone());
+        power.grants.open(security);
         let session = crate::session::SessionMarker::open(&config.storage_path);
         let server = crate::server_identity::ServerIdentity::load(&config.storage_path);
         Self {

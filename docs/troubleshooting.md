@@ -68,6 +68,19 @@ use the `Packages` path above.
 - `mbrc-helper.log` - the update helper's log (falls back to `%TEMP%` if the
   helper cannot reach the storage folder)
 - `core_settings.json` - your settings
+- `mbrc.redb` - the library and cover cache. Safe to delete with MusicBee closed:
+  the plugin rebuilds it
+- `mbrc-security.redb` - paired browsers and apps, Party Mode roles and who may
+  shut the PC down. Deleting it unpairs every client
+
+### "Pairing is unavailable: mbrc-security.redb could not be opened"
+
+The plugin could not read `mbrc-security.redb`, so it refuses new pairings rather
+than hand out ones it would forget, and no earlier pairing is recognised. The
+file is left as it was; `mbrc-core.log` has the reason. If a restart of MusicBee
+does not clear it, close MusicBee, move the file out of the storage folder and
+start MusicBee again. That starts the security store over: every browser and app
+has to pair again.
 
 ## Log levels
 

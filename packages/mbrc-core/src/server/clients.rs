@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use redb::{Durability, ReadableTable};
 
-use crate::store::{CLIENT_IDENTITIES, Db};
+use crate::store::security::{CLIENT_IDENTITIES, SecurityDb};
 
 /// How long an unseen identity is kept before it is pruned.
 ///
@@ -91,13 +91,13 @@ pub struct KnownApp {
 /// Longest device name kept; it is a display string in a narrow column.
 const MAX_NAME_LEN: usize = 64;
 
-/// The identity store, backed by the shared redb database.
+/// The identity store, backed by the security store.
 pub struct ClientIdentities {
-    db: Db,
+    db: SecurityDb,
 }
 
 impl ClientIdentities {
-    pub fn new(db: Db) -> Self {
+    pub fn new(db: SecurityDb) -> Self {
         Self { db }
     }
 
@@ -293,7 +293,7 @@ mod tests {
     fn store(name: &str) -> (crate::test_dir::TestDir, ClientIdentities) {
         let dir = crate::test_dir::TestDir::new(&format!("clients-{name}"));
         let path = dir.to_string_lossy().into_owned();
-        (dir, ClientIdentities::new(Db::open(&path)))
+        (dir, ClientIdentities::new(SecurityDb::open_alone(&path)))
     }
 
     #[test]
@@ -380,7 +380,7 @@ mod tests {
     /// one would lock every client out after a restart.
     #[test]
     fn without_a_database_every_id_is_known() {
-        let clients = ClientIdentities::new(Db::disabled());
+        let clients = ClientIdentities::new(SecurityDb::disabled());
         assert_eq!(
             clients.identify(
                 "install-c",

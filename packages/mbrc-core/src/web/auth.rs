@@ -22,7 +22,7 @@ use redb::{Durability, ReadableTable};
 use serde::{Deserialize, Serialize};
 
 use crate::server::permissions::Role;
-use crate::store::{Db, PAIRED_BROWSERS};
+use crate::store::security::{PAIRED_BROWSERS, SecurityDb};
 
 /// Long enough to read off a screen and type on a phone, short enough that
 /// guessing it inside the window is not worth attempting. Six digits over a
@@ -100,6 +100,9 @@ pub enum PairingRefused {
     /// No code is live, or it lapsed.
     NoCode,
     WrongCode,
+    /// The security store could not be opened, so a pairing would not outlive
+    /// the process.
+    StoreUnavailable,
     /// This address sent too many wrong codes and must wait this long.
     Backoff(Duration),
 }
@@ -110,6 +113,10 @@ impl PairingRefused {
         match self {
             PairingRefused::NoCode | PairingRefused::WrongCode => {
                 "pairing code is wrong or expired".to_string()
+            }
+            PairingRefused::StoreUnavailable => {
+                "pairing is unavailable: mbrc-security.redb could not be opened, see mbrc-core.log"
+                    .to_string()
             }
             PairingRefused::Backoff(wait) => format!(
                 "too many wrong pairing codes from this address; try again in {} s",
@@ -126,6 +133,9 @@ impl PairingRefused {
         match self {
             PairingRefused::NoCode | PairingRefused::WrongCode => {
                 V6Error::new(ErrorCode::InvalidCode, self.message())
+            }
+            PairingRefused::StoreUnavailable => {
+                V6Error::new(ErrorCode::Unavailable, self.message())
             }
             PairingRefused::Backoff(wait) => V6Error::new(ErrorCode::RateLimited, self.message())
                 .retry_after(u64::try_from(wait.as_micros().div_ceil(1000)).unwrap_or(u64::MAX)),
@@ -162,7 +172,7 @@ pub struct Pairing {
     inner: Mutex<State>,
     /// The store, once the core has one. Absent in tests that do not need it,
     /// where pairing then behaves exactly as it did before it was persisted.
-    db: Mutex<Option<Db>>,
+    db: Mutex<Option<SecurityDb>>,
 }
 
 #[derive(Default)]
@@ -188,7 +198,7 @@ impl Pairing {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn store(&self) -> std::sync::MutexGuard<'_, Option<Db>> {
+    fn store(&self) -> std::sync::MutexGuard<'_, Option<SecurityDb>> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -198,7 +208,7 @@ impl Pairing {
     /// in-memory map is keyed by hash here, and `is_paired` hashes what it is
     /// given before looking. A browser paired in an earlier run is admitted;
     /// nothing in the file lets anyone else be.
-    pub fn open(&self, db: Db) {
+    pub fn open(&self, db: SecurityDb) {
         let stored = read_all(&db);
         *self.store() = Some(db);
 
@@ -328,6 +338,13 @@ impl Pairing {
         from: IpAddr,
         now: Instant,
     ) -> Result<Role, PairingRefused> {
+        if self
+            .store()
+            .as_ref()
+            .is_some_and(SecurityDb::is_unavailable)
+        {
+            return Err(PairingRefused::StoreUnavailable);
+        }
         let mut state = self.lock();
         if let Some(until) = state.strikes.get(&from).and_then(|s| s.blocked_until)
             && until > now
@@ -560,7 +577,7 @@ fn client_id(token: &str) -> String {
 }
 
 /// Every paired browser written down, ignoring any record that will not read.
-fn read_all(db: &Db) -> Vec<Record> {
+fn read_all(db: &SecurityDb) -> Vec<Record> {
     db.read(|txn| {
         let table = match txn.open_table(PAIRED_BROWSERS) {
             Ok(table) => table,
@@ -596,15 +613,15 @@ mod tests {
     /// would unpair everything it was turned on for.
     ///
     /// The first handle is dropped before the store is opened again: redb holds
-    /// the file exclusively, and a second handle to a live one recreates it
-    /// empty, which is a restart in the only sense that matters here.
+    /// the file exclusively, and a second handle to a live one comes up
+    /// unavailable.
     #[test]
     fn a_paired_browser_survives_a_restart() {
         let dir = crate::test_dir::TestDir::new("pairing-restart");
 
         let token = {
             let before = Pairing::default();
-            before.open(Db::open(dir.to_str().unwrap()));
+            before.open(SecurityDb::open_alone(dir.to_str().unwrap()));
             let code = before.new_code();
             before
                 .redeem(&code, "Vivaldi on Android", LAN)
@@ -613,7 +630,7 @@ mod tests {
         };
 
         let after = Pairing::default();
-        after.open(Db::open(dir.to_str().unwrap()));
+        after.open(SecurityDb::open_alone(dir.to_str().unwrap()));
 
         assert!(after.is_paired(&token), "the browser is still paired");
         let listed = after.paired();
@@ -627,7 +644,7 @@ mod tests {
     fn the_stored_record_cannot_be_replayed_as_a_token() {
         let dir = crate::test_dir::TestDir::new("pairing-hashed");
 
-        let db = Db::open(dir.to_str().unwrap());
+        let db = SecurityDb::open_alone(dir.to_str().unwrap());
         let pairing = Pairing::default();
         pairing.open(db.clone());
         let code = pairing.new_code();
@@ -649,7 +666,7 @@ mod tests {
 
         let (phone, desk) = {
             let pairing = Pairing::default();
-            pairing.open(Db::open(dir.to_str().unwrap()));
+            pairing.open(SecurityDb::open_alone(dir.to_str().unwrap()));
             let phone = pairing
                 .redeem(&pairing.new_code(), "phone", LAN)
                 .expect("phone pairs")
@@ -674,7 +691,7 @@ mod tests {
         };
 
         let after = Pairing::default();
-        after.open(Db::open(dir.to_str().unwrap()));
+        after.open(SecurityDb::open_alone(dir.to_str().unwrap()));
         assert!(!after.is_paired(&phone), "it stays unpaired");
         assert!(after.is_paired(&desk));
     }

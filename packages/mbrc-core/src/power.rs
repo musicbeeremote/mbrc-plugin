@@ -28,7 +28,7 @@ use crate::protocol::messages::PlayState;
 use crate::providers::Providers;
 use crate::server::commands_v6::{V6Error, opt_bool, req_i64, req_str};
 use crate::server::permissions::Principal;
-use crate::store::{Db, POWER_GRANTS};
+use crate::store::security::{POWER_GRANTS, SecurityDb};
 
 pub const OPS: &[&str] = &["system_auto_shutdown", "system_set_auto_shutdown"];
 
@@ -564,12 +564,12 @@ fn faded(volume: i32, level: f64) -> i32 {
 #[derive(Default)]
 pub struct PowerGrants {
     granted: Mutex<HashMap<String, i64>>,
-    store: Mutex<Option<Db>>,
+    store: Mutex<Option<SecurityDb>>,
 }
 
 impl PowerGrants {
     /// Attaches the store and reads back the devices allowed in an earlier run.
-    pub fn open(&self, db: Db) {
+    pub fn open(&self, db: SecurityDb) {
         let stored = db
             .read(|txn| {
                 let table = match txn.open_table(POWER_GRANTS) {
@@ -643,7 +643,7 @@ impl PowerGrants {
         self.granted.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn lock_store(&self) -> MutexGuard<'_, Option<Db>> {
+    fn lock_store(&self) -> MutexGuard<'_, Option<SecurityDb>> {
         self.store.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
@@ -1527,7 +1527,8 @@ mod tests {
 
     #[test]
     fn the_list_survives_a_restart() {
-        let (_dir, db) = crate::cover::test_storage("power-grants");
+        let dir = crate::test_dir::TestDir::new("power-grants");
+        let db = SecurityDb::open_alone(dir.to_str().unwrap());
         let grants = PowerGrants::default();
         grants.open(db.clone());
         grants.grant(&app("phone"), 7);

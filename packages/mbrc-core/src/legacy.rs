@@ -239,6 +239,7 @@ mod tests {
             "mbrc-bootstrap.log",
             "mbrc-helper.log",
             "mbrc.redb",
+            "mbrc-security.redb",
             "update_state.json",
         ] {
             write(&dir, name, "current");
@@ -255,6 +256,7 @@ mod tests {
             "mbrc-bootstrap.log",
             "mbrc-helper.log",
             "mbrc.redb",
+            "mbrc-security.redb",
             "update_state.json",
         ] {
             assert!(dir.join(name).exists(), "{name} must be left alone");

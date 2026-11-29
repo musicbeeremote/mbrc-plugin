@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use redb::{Durability, ReadableTable};
 
 use super::Role;
-use crate::store::{Db, PARTY_ROLES};
+use crate::store::security::{PARTY_ROLES, SecurityDb};
 
 const PAIRED_PREFIX: &str = "browser:";
 const LEGACY_PREFIX: &str = "v4:";
@@ -78,7 +78,7 @@ impl Role {
 #[derive(Default)]
 pub struct Roles {
     assigned: Mutex<HashMap<String, Role>>,
-    db: Mutex<Option<Db>>,
+    db: Mutex<Option<SecurityDb>>,
 }
 
 impl std::fmt::Debug for Roles {
@@ -91,7 +91,7 @@ impl std::fmt::Debug for Roles {
 
 impl Roles {
     /// Attaches the store and reads back the roles assigned in an earlier run.
-    pub fn open(&self, db: Db) {
+    pub fn open(&self, db: SecurityDb) {
         let stored = db
             .read(|txn| {
                 let table = match txn.open_table(PARTY_ROLES) {
@@ -186,7 +186,7 @@ impl Roles {
         self.assigned.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn store(&self) -> std::sync::MutexGuard<'_, Option<Db>> {
+    fn store(&self) -> std::sync::MutexGuard<'_, Option<SecurityDb>> {
         self.db.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
@@ -254,13 +254,13 @@ mod tests {
         let path = dir.to_string_lossy().into_owned();
         {
             let roles = Roles::default();
-            roles.open(Db::open(&path));
+            roles.open(SecurityDb::open_alone(&path));
             roles.assign(&device("a"), Role::Host);
             roles.assign(&Principal::Paired("b".into()), Role::Dj);
             roles.unassign(&Principal::Paired("b".into()));
         }
         let roles = Roles::default();
-        roles.open(Db::open(&path));
+        roles.open(SecurityDb::open_alone(&path));
         assert_eq!(roles.role_of(&device("a")), Role::Host);
         assert_eq!(roles.role_of(&Principal::Paired("b".into())), Role::Guest);
     }

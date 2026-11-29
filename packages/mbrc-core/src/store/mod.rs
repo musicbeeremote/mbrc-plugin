@@ -1,15 +1,18 @@
-//! The shared embedded key-value store (`redb`) backing the core's durable
-//! caches: the album-cover index (formerly `state.json`) and the library
-//! metadata cache.
+//! The embedded key-value stores (`redb`) behind the core's durable state.
 //!
-//! One `<storage>/mbrc.redb` file holds several typed tables, opened once and
-//! shared (via `Arc`) by both `CoverStore` and `MetadataCache`.
+//! `<storage>/mbrc.redb` ([`Db`]) holds the caches: the album-cover index, the
+//! library metadata cache, artist pictures and the change log. Everything in it
+//! can be rebuilt, so an unopenable file degrades to a no-op and an unreadable
+//! one is deleted and recreated.
 //!
-//! [`Db`] wraps the database in `Option<Arc<..>>` so an absent or unopenable
-//! store degrades to a no-op - the caches are always rebuildable, so
-//! persistence is best-effort and never fatal, exactly like `Config::load`.
+//! `<storage>/mbrc-security.redb` ([`security::SecurityDb`]) holds what cannot
+//! be rebuilt: pairings, client identities, power grants and Party Mode roles.
+//! It is never deleted by the core, so a cache reset unpairs nobody.
+//!
 //! Unit/integration tests build a `Config` with an empty storage path, which
-//! yields `Db(None)` and disables persistence.
+//! disables both.
+
+pub mod security;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -32,6 +35,40 @@ const CACHE_SIZE: usize = 64 * 1024 * 1024;
 /// restarting for new settings while a thread of the old one finishes.
 const ALREADY_OPEN_WAIT: Duration = Duration::from_secs(3);
 const ALREADY_OPEN_RETRY: Duration = Duration::from_millis(100);
+
+/// The cache file's name in the storage directory.
+pub const CACHE_FILE: &str = "mbrc.redb";
+
+/// `<storage_path>/<name>`, creating the directory; `None` for an empty path.
+///
+/// The directory is created first, so a portable install pointed at a path that
+/// does not exist yet gets working storage instead of silent degradation.
+fn file_in(storage_path: &str, name: &str) -> Option<std::path::PathBuf> {
+    if storage_path.is_empty() {
+        return None;
+    }
+    if let Err(e) = std::fs::create_dir_all(storage_path) {
+        tracing::warn!(error = %e, path = storage_path, "could not create storage dir");
+    }
+    Some(Path::new(storage_path).join(name))
+}
+
+/// Opens or creates `path`, waiting up to `wait` for a handle this process
+/// still holds to close.
+fn open_file(path: &Path, wait: Duration) -> Result<Database, DatabaseError> {
+    let deadline = Instant::now() + wait;
+    let mut opened = create_db(path);
+    while matches!(opened, Err(DatabaseError::DatabaseAlreadyOpen)) && Instant::now() < deadline {
+        std::thread::sleep(ALREADY_OPEN_RETRY);
+        opened = create_db(path);
+    }
+    opened
+}
+
+/// Opens or creates the database with the [`CACHE_SIZE`] page-cache cap applied.
+fn create_db(path: &Path) -> Result<Database, DatabaseError> {
+    Builder::new().set_cache_size(CACHE_SIZE).create(path)
+}
 
 /// Whether redb cannot read the file at all, the only case worth deleting it.
 ///
@@ -85,26 +122,6 @@ pub const META: TableDefinition<&str, &[u8]> = TableDefinition::new("meta");
 /// Library metadata cache: a canonical query key -> the rmp-serialized response.
 pub const METADATA_CACHE: TableDefinition<&str, &[u8]> = TableDefinition::new("metadata_cache");
 
-/// Paired browsers for the web remote: `id -> msgpack record`.
-///
-/// The record carries the hashed session token, the browser's own name for
-/// itself, and when it paired and was last admitted. Hashed for the same reason
-/// [`CLIENT_IDENTITIES`] is: this one really is a credential, and a token read
-/// out of the file would be a working impersonation.
-pub const PAIRED_BROWSERS: TableDefinition<&str, &[u8]> = TableDefinition::new("paired_browsers");
-/// Per-installation client identities: `client_id -> msgpack record`.
-///
-/// The record carries the hashed handshake token and when the installation was
-/// first and last seen. Bounded by `server::clients`, which owns the rules.
-pub const CLIENT_IDENTITIES: TableDefinition<&str, &[u8]> =
-    TableDefinition::new("client_identities");
-/// The devices allowed to close MusicBee, sleep or shut down the PC (#108):
-/// `principal key -> unix seconds allowed`. Owned by `power`.
-pub const POWER_GRANTS: TableDefinition<&str, i64> = TableDefinition::new("power_grants");
-/// Party Mode roles: `principal key -> role name`.
-///
-/// Keyed by `server::permissions::Principal::key`, which owns the format.
-pub const PARTY_ROLES: TableDefinition<&str, &str> = TableDefinition::new("party_roles");
 /// Ordinal track path index: `u32` position (browse order) ->
 /// path.
 ///
@@ -184,37 +201,23 @@ impl Db {
     /// persistence.
     ///
     /// Only a file redb cannot read (corrupt, an old format, a failed repair) is
-    /// deleted and recreated: it also holds pairings and grants, which a busy or
-    /// unreadable disk must not cost. A file still open in this process, as a
-    /// core restarting while an old thread holds it, is waited for, then left
-    /// alone; any other failure degrades to `Db(None)` (logged, never fatal).
+    /// deleted and recreated, since everything in it can be rebuilt. A file still
+    /// open in this process is waited for, then left alone; any other failure
+    /// degrades to `Db(None)` (logged, never fatal).
     pub fn open(storage_path: &str) -> Self {
         Self::open_waiting(storage_path, ALREADY_OPEN_WAIT)
     }
 
     fn open_waiting(storage_path: &str, wait: Duration) -> Self {
-        if storage_path.is_empty() {
+        let Some(path) = file_in(storage_path, CACHE_FILE) else {
             return Db(None);
-        }
-        // Created first, so a portable install pointed at a path that does not
-        // exist yet gets a working cache instead of silent degradation.
-        if let Err(e) = std::fs::create_dir_all(storage_path) {
-            tracing::warn!(error = %e, path = storage_path, "could not create storage dir");
-        }
-        let path = Path::new(storage_path).join("mbrc.redb");
-        let deadline = Instant::now() + wait;
-        let mut opened = Self::create_db(&path);
-        while matches!(opened, Err(DatabaseError::DatabaseAlreadyOpen)) && Instant::now() < deadline
-        {
-            std::thread::sleep(ALREADY_OPEN_RETRY);
-            opened = Self::create_db(&path);
-        }
-        match opened {
+        };
+        match open_file(&path, wait) {
             Ok(db) => Db(Some(Arc::new(db))),
             Err(e) if is_unreadable(&e) => {
                 tracing::warn!(error = %e, "mbrc.redb unreadable; recreating fresh");
                 let _ = std::fs::remove_file(&path);
-                match Self::create_db(&path) {
+                match create_db(&path) {
                     Ok(db) => Db(Some(Arc::new(db))),
                     Err(e) => {
                         tracing::error!(error = %e, "mbrc.redb unusable; persistence disabled");
@@ -229,9 +232,9 @@ impl Db {
         }
     }
 
-    /// Opens/create the database with the [`CACHE_SIZE`] page-cache cap applied.
-    fn create_db(path: &Path) -> Result<Database, DatabaseError> {
-        Builder::new().set_cache_size(CACHE_SIZE).create(path)
+    /// Wraps an already open database.
+    fn from_database(db: Database) -> Self {
+        Db(Some(Arc::new(db)))
     }
 
     /// A disabled store (persistence off). For tests that need a `CoverStore`

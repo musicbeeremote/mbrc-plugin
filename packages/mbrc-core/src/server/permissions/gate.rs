@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
 use super::{Action, Capability, Principal, Role, Roles};
-use crate::store::Db;
+use crate::store::security::SecurityDb;
 
 /// The event a client is sent when what it may do changes.
 pub const PERMISSIONS_CHANGED: &str = "permissions_changed";
@@ -78,7 +78,7 @@ impl Default for PartyMode {
 
 impl PartyMode {
     /// Attaches the store the roles live in.
-    pub fn open(&self, db: Db) {
+    pub fn open(&self, db: SecurityDb) {
         self.roles.open(db);
     }
 
