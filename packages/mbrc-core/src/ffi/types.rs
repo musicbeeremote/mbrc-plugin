@@ -378,6 +378,10 @@ pub enum HostQueryType {
     // The devices allowed to close MusicBee, sleep or shut down the PC, and the
     // auto-shutdown timer (#108).
     PowerStatus = 12,
+    // Whether the saved settings change something networking reads only when it
+    // starts, so the host knows to reload after a write. Returns a MessagePack
+    // `RestartStatus`.
+    RestartStatus = 13,
 }
 
 impl HostQueryType {
@@ -395,6 +399,7 @@ impl HostQueryType {
             10 => Some(Self::FixFirewall),
             11 => Some(Self::ConnectQr),
             12 => Some(Self::PowerStatus),
+            13 => Some(Self::RestartStatus),
             _ => None,
         }
     }
@@ -627,6 +632,7 @@ mod tests {
             (10, HostQueryType::FixFirewall),
             (11, HostQueryType::ConnectQr),
             (12, HostQueryType::PowerStatus),
+            (13, HostQueryType::RestartStatus),
         ];
         for (value, expected) in queries {
             assert_eq!(

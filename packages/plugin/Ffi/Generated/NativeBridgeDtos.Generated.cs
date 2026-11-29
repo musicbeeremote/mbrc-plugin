@@ -443,6 +443,11 @@ namespace MusicBeePlugin.Ffi
         public List<string> addresses { get; set; }
     }
 
+    public class RestartStatus
+    {
+        public bool needed { get; set; }
+    }
+
     public class ConnectQr
     {
         public string link { get; set; }

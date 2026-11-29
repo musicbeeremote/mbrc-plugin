@@ -443,6 +443,12 @@ namespace MusicBeePlugin.Ffi
         /// </summary>
         public ConnectQr ReadConnectQr() => Query<ConnectQr>(HostQueryType.ConnectQr);
 
+        /// <summary>
+        ///     Whether the saved settings change something networking reads only when it
+        ///     starts. The core decides, so a new setting needs no list kept here.
+        /// </summary>
+        public bool SettingsNeedRestart() => Query<RestartStatus>(HostQueryType.RestartStatus)?.needed == true;
+
         /// <summary>Trigger a background rebuild of the metadata (browse) cache.</summary>
         public bool RebuildMetadata() => Command(HostCommandType.RebuildMetadata);
 

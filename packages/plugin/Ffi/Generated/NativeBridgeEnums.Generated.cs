@@ -171,6 +171,7 @@ namespace MusicBeePlugin.Ffi.Generated
         FixFirewall = 10,
         ConnectQr = 11,
         PowerStatus = 12,
+        RestartStatus = 13,
     }
 
     public enum HostCommandType

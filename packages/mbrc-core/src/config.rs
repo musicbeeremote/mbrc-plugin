@@ -347,7 +347,37 @@ impl Default for Config {
     }
 }
 
+/// The settings a running core applies as they change.
+///
+/// Every other field is read when networking starts, so a change to it needs a
+/// restart. Listing the live ones rather than the restart ones means a new
+/// setting is restarted for until someone makes it live.
+const LIVE_FIELDS: &[&str] = &[
+    "log_level",
+    "update_firewall",
+    "party_mode_enabled",
+    "setup_version",
+    "artist_images_enabled",
+    "artist_images_budget_mb",
+    "artist_images_musicbee",
+    "artist_images_backdrops",
+    "artist_images_web",
+];
+
 impl Config {
+    /// Whether `saved` differs from these settings, the ones networking started
+    /// with, in a field that is read only when networking starts.
+    pub fn needs_restart_for(&self, saved: &Config) -> bool {
+        let (Ok(serde_json::Value::Object(running)), Ok(serde_json::Value::Object(saved))) =
+            (serde_json::to_value(self), serde_json::to_value(saved))
+        else {
+            return true;
+        };
+        running.iter().any(|(key, value)| {
+            !LIVE_FIELDS.contains(&key.as_str()) && saved.get(key) != Some(value)
+        })
+    }
+
     /// Loads `<storage_path>/core_settings.json`, falling back to defaults if the
     /// file is missing or unparseable (logged, never fatal).
     pub fn load(storage_path: &str) -> Self {
@@ -582,6 +612,56 @@ fn xml_bool(xml: &str, tag: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_field_read_at_start_needs_a_restart_and_a_live_one_does_not() {
+        let running = Config::default();
+        let restart = [
+            Config {
+                port: 3001,
+                ..Config::default()
+            },
+            Config {
+                bind_address: "127.0.0.1".into(),
+                ..Config::default()
+            },
+            Config {
+                proxy_override: "http://proxy:8080".into(),
+                ..Config::default()
+            },
+            Config {
+                update_check_enabled: !running.update_check_enabled,
+                ..Config::default()
+            },
+            Config {
+                allowed_addresses: vec!["10.0.0.2".into()],
+                ..Config::default()
+            },
+        ];
+        for saved in &restart {
+            assert!(running.needs_restart_for(saved), "{saved:?}");
+        }
+        let live = Config {
+            log_level: LogLevel::Trace,
+            party_mode_enabled: true,
+            setup_version: 9,
+            artist_images_web: !running.artist_images_web,
+            ..Config::default()
+        };
+        assert!(!running.needs_restart_for(&live));
+        assert!(!running.needs_restart_for(&Config::default()));
+    }
+
+    #[test]
+    fn every_live_field_is_a_real_setting() {
+        let serde_json::Value::Object(fields) = serde_json::to_value(Config::default()).unwrap()
+        else {
+            panic!("settings serialize as an object");
+        };
+        for field in LIVE_FIELDS {
+            assert!(fields.contains_key(*field), "{field}");
+        }
+    }
 
     #[test]
     fn empty_json_yields_defaults() {

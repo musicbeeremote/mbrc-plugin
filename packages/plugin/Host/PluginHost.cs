@@ -229,12 +229,10 @@ namespace MusicBeePlugin.Host
         /// </summary>
         public bool CompleteSetup(SetupChoices choices)
         {
-            var current = _bridge.ReadSettings() ?? new CoreSettings();
             if (!_bridge.CompleteSetup(choices)) return false;
             if (choices == null) return true;
 
-            var updated = _bridge.ReadSettings() ?? current;
-            if (NeedsRestart(current, updated))
+            if (_bridge.SettingsNeedRestart())
                 _bridge.Reload();
             return true;
         }
@@ -278,8 +276,8 @@ namespace MusicBeePlugin.Host
         ///     Apply settings edited in the configuration panel. Persists them to
         ///     the Rust core (which validates), refreshes the C# read-cache, and
         ///     does only the work each change needs: debug logging live, the
-        ///     firewall rule host-side, and a listener reload only when the port or
-        ///     address filter changed. Returns false if the core rejected them.
+        ///     firewall rule host-side, and a listener reload only when the core says
+        ///     a changed setting is read at start. Returns false if the core rejected them.
         ///     <paramref name="reloaded" /> reports whether the listener was rebound,
         ///     so the caller knows the rows describing it (reachable addresses, the
         ///     connection test) now describe a different socket.
@@ -301,8 +299,7 @@ namespace MusicBeePlugin.Host
             if (updated.update_firewall)
                 UpdateFirewallRule(updated.port);
 
-            // Only a port or address-filter change needs the listener rebound.
-            if (NeedsRestart(current, updated))
+            if (_bridge.SettingsNeedRestart())
             {
                 _bridge.Reload();
                 reloaded = true;
@@ -329,37 +326,6 @@ namespace MusicBeePlugin.Host
             _disposed = true;
             _bridge.StopNetworking();
             _bridge.Dispose();
-        }
-
-        /// <summary>
-        ///     Whether a settings change needs networking restarted: the port and
-        ///     the address filter decide what the listener binds and admits, while
-        ///     mDNS, the web remote and its pairing are all read when networking
-        ///     starts - so without this, a checkbox would appear to do nothing
-        ///     until MusicBee was restarted.
-        /// </summary>
-        private static bool NeedsRestart(CoreSettings a, CoreSettings b)
-        {
-            return a.port != b.port
-                   || a.filter_mode != b.filter_mode
-                   || a.base_ip != b.base_ip
-                   || a.last_octet_max != b.last_octet_max
-                   || a.mdns_enabled != b.mdns_enabled
-                   || a.web_enabled != b.web_enabled
-                   || a.web_auth_required != b.web_auth_required
-                   || a.allow_unpaired_legacy_clients != b.allow_unpaired_legacy_clients
-                   || !ListEqual(a.allowed_addresses, b.allowed_addresses);
-        }
-
-        private static bool ListEqual(List<string> a, List<string> b)
-        {
-            a = a ?? new List<string>();
-            b = b ?? new List<string>();
-            if (a.Count != b.Count) return false;
-            for (var i = 0; i < a.Count; i++)
-                if (!string.Equals(a[i], b[i], StringComparison.Ordinal))
-                    return false;
-            return true;
         }
 
         /// <summary>

@@ -310,6 +310,14 @@ pub struct ListeningInfo {
     pub addresses: Vec<String>,
 }
 
+/// Whether networking has to restart for the saved settings to apply (`RestartStatus`).
+///
+/// A Rust -> C# *result*.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestartStatus {
+    pub needed: bool,
+}
+
 /// The QR code that points the Android app at this server (`ConnectQr`).
 ///
 /// Built on each query, so it always carries the current addresses. A Rust -> C#

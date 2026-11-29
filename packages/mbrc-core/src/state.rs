@@ -465,6 +465,7 @@ pub fn host_query(kind: HostQueryType, params: &[u8]) -> Option<Vec<u8>> {
         HostQueryType::WebStatus => web_status_bytes(),
         HostQueryType::PartyModeStatus => party_mode_status_bytes(),
         HostQueryType::PowerStatus => power_status_bytes(),
+        HostQueryType::RestartStatus => restart_status_bytes(),
         HostQueryType::SetupStatus => crate::setup::status_bytes(),
         HostQueryType::FirewallStatus => firewall_port(params)
             .and_then(crate::firewall::check)
@@ -727,6 +728,14 @@ fn proven_devices(core: &Core) -> Vec<ProvenDevice> {
             address: client.address,
         })
         .collect()
+}
+
+/// Compares the saved settings with the ones the running core started with.
+fn restart_status_bytes() -> Option<Vec<u8>> {
+    let core = core_handle()?;
+    let saved = Config::load(&core.config.storage_path);
+    let needed = core.config.needs_restart_for(&saved);
+    rmp_serde::to_vec_named(&crate::ffi::dtos::RestartStatus { needed }).ok()
 }
 
 fn power_status_bytes() -> Option<Vec<u8>> {
@@ -1368,6 +1377,7 @@ mod tests {
         an_empty_blocked_log_queries_as_an_empty_array();
         listening_addresses_reports_the_port_the_core_is_bound_to();
         party_mode_switches_live_and_is_remembered(&dir);
+        the_restart_status_compares_the_saved_settings_with_the_running_ones();
         the_party_mode_panel_round_trips_through_host_calls();
         the_power_list_round_trips_through_host_calls();
 
@@ -1464,6 +1474,32 @@ mod tests {
                 .unwrap();
         assert!(on_disk.party_mode_enabled);
         set_party_mode(false).expect("switch off");
+    }
+
+    fn the_restart_status_compares_the_saved_settings_with_the_running_ones() {
+        let restart_needed = || -> bool {
+            let status: crate::ffi::dtos::RestartStatus =
+                rmp_serde::from_slice(&host_query(HostQueryType::RestartStatus, &[]).unwrap())
+                    .unwrap();
+            status.needed
+        };
+        let running = core_handle().unwrap().config.clone();
+        let write = |config: &Config| {
+            write_settings_bytes(&rmp_serde::to_vec_named(config).unwrap()).expect("write");
+        };
+        write(&running);
+        assert!(!restart_needed(), "the running settings, saved");
+        write(&Config {
+            log_level: crate::config::LogLevel::Trace,
+            ..running.clone()
+        });
+        assert!(!restart_needed(), "the log level applies live");
+        write(&Config {
+            bind_address: "127.0.0.1".into(),
+            ..running.clone()
+        });
+        assert!(restart_needed(), "the address is bound at start");
+        write(&running);
     }
 
     fn party_status() -> crate::ffi::dtos::PartyModeStatus {
