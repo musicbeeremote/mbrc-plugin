@@ -54,6 +54,13 @@ pub const PLAYING_KEY_PREFIX: &str = "playing:";
 /// modification time alone would never retry it.
 const NO_ART_RETRY_SECS: i64 = 7 * 24 * 60 * 60;
 
+/// How long an item cover is trusted after its source file was last checked.
+///
+/// Checking costs a stat, about 7 ms a file over SMB. An edit made in MusicBee
+/// drops the cover through the sync delta anyway, so this bounds only how late
+/// art changed outside MusicBee shows up.
+pub const ITEM_RECHECK: Duration = Duration::from_secs(60 * 60);
+
 /// How many newly stored covers are saved together during a build.
 ///
 /// A build that dies keeps everything up to its last checkpoint, so the next
@@ -205,6 +212,9 @@ pub struct CoverStore {
     no_art: RwLock<HashMap<String, i64>>,
     /// item key -> its cover, loaded once and written through to redb.
     items: RwLock<HashMap<String, ItemCover>>,
+    /// item key -> when its source file was last found unchanged; memory only,
+    /// so the first page after a start checks again.
+    item_checks: RwLock<HashMap<String, Instant>>,
     /// Artist pictures (#116), kept in the same files and pruned with them.
     artists: ArtistImages,
     building: AtomicBool,
@@ -223,8 +233,35 @@ impl CoverStore {
             paths: RwLock::new(HashMap::new()),
             no_art: RwLock::new(HashMap::new()),
             items: RwLock::new(items),
+            item_checks: RwLock::new(HashMap::new()),
             building: AtomicBool::new(false),
         }
+    }
+
+    /// Whether `key`'s source file was found unchanged within [`ITEM_RECHECK`].
+    pub fn item_checked_recently(&self, key: &str) -> bool {
+        self.item_checks
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+            .is_some_and(|at| at.elapsed() < ITEM_RECHECK)
+    }
+
+    /// Test helper: as if [`ITEM_RECHECK`] had passed for every item.
+    #[cfg(test)]
+    pub fn forget_item_checks(&self) {
+        self.item_checks
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
+    /// Records that `key`'s source file was just checked.
+    pub fn mark_item_checked(&self, key: &str) {
+        self.item_checks
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.to_owned(), Instant::now());
     }
 
     /// Test helper: open a fresh `Db` rooted at `dir` and build a store on it.

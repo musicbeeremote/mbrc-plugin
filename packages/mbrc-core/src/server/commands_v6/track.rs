@@ -148,14 +148,26 @@ impl<'a> Covers<'a> {
 
     /// The cover kept under `key`, read from `src`'s artwork the first time and
     /// again whenever that file changes.
+    ///
+    /// The file is checked at most once per
+    /// [`crate::cover::store::ITEM_RECHECK`], and not at all once
+    /// the page's read budget is spent: a cached cover is then served as it is.
     pub(crate) fn item(&self, key: &str, src: &str) -> Option<String> {
         let store = self.store?;
-        let modified = modified_secs(src)?;
-        if let Some(cover) = store.item_cover(key).filter(|c| c.is_current(modified)) {
-            return cover.hash;
+        let cached = store.item_cover(key);
+        let past_budget = Instant::now() >= self.deadline;
+        if let Some(cover) = cached.as_ref().filter(|c| c.is_current(c.modified))
+            && (past_budget || store.item_checked_recently(key))
+        {
+            return cover.hash.clone();
         }
-        if Instant::now() >= self.deadline {
+        if past_budget {
             return None;
+        }
+        let modified = modified_secs(src)?;
+        store.mark_item_checked(key);
+        if let Some(cover) = cached.filter(|c| c.is_current(modified)) {
+            return cover.hash;
         }
         let raw = match crate::server::track_artwork(self.providers, src) {
             Artwork::Found(raw) => Some(raw),
@@ -805,7 +817,7 @@ mod tests {
     }
 
     #[test]
-    fn an_albumless_cover_is_read_once_until_its_file_changes() {
+    fn an_albumless_cover_is_read_once_until_its_changed_file_is_checked_again() {
         let (_dir, store, tags) = albumless("once");
         let m = MockProviders {
             artwork_raw: test_jpeg_bytes(90, 90),
@@ -823,7 +835,37 @@ mod tests {
             .set_modified(later)
             .unwrap();
         Covers::new(Some(&store), &m).track(&tags);
+        assert_eq!(
+            artwork_reads(&m),
+            1,
+            "the file was checked within the window"
+        );
+
+        store.forget_item_checks();
+        Covers::new(Some(&store), &m).track(&tags);
         assert_eq!(artwork_reads(&m), 2, "a changed file is read again");
+    }
+
+    #[test]
+    fn past_the_read_budget_a_cached_albumless_cover_is_served_unchecked() {
+        let (_dir, store, tags) = albumless("budget-cached");
+        let m = MockProviders {
+            artwork_raw: test_jpeg_bytes(90, 90),
+            ..Default::default()
+        };
+        let first = Covers::new(Some(&store), &m).track(&tags);
+        store.forget_item_checks();
+        std::fs::remove_file(&tags.src).unwrap();
+        let spent = Covers {
+            store: Some(&store),
+            providers: &m,
+            deadline: Instant::now(),
+        };
+        assert_eq!(
+            spent.track(&tags),
+            first,
+            "no stat, so the gone file is not noticed"
+        );
     }
 
     #[test]

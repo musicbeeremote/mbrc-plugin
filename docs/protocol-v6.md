@@ -600,9 +600,10 @@ A list may add index fields beside these - `order` and `position` on a playlist,
 a picture, the size the server serves, and the same rendition always has the same hash. A track
 on an album carries the album's cover. A track with no
 album carries its own, read the first time a page includes it and kept until its file changes,
-so two singles by one artist no longer share a picture. A server spends at most about half a
-second of a request reading those: a track past that comes back without `cover_hash` and gets
-one the next time a page includes it. A stream with no album has none, except while it plays:
+so two singles by one artist no longer share a picture. The server looks at the file again at
+most once an hour, so art changed outside MusicBee can take that long to show. A server spends at most about half a
+second of a request reading those: past that, a track keeps the cover already kept for it, and
+one with none comes back without `cover_hash` and gets one the next time a page includes it. A stream with no album has none, except while it plays:
 then `now_playing_state` carries the artwork MusicBee loaded for the song on air, which arrives
 after the track change and is announced with `now_playing_cover_changed`.
 
