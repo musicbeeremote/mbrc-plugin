@@ -253,42 +253,34 @@ namespace MusicBeePlugin.Providers
             if (!_api.NowPlayingList_QueryFiles(null))
                 yield break;
 
-            // Walk the ordered sequence (current track forward) exactly as before,
-            // but read tags ONLY inside the window [offset, offset+limit). Items
-            // before the window advance the index cursor without a tag read, so a
+            // Tags are read ONLY inside the window [offset, offset+limit), so a
             // page costs O(limit) tag reads, not O(list).
             var windowEnd = limit > 0 ? (long)offset + limit : long.MaxValue;
-            var position = 1;
-            var itemIndex = _api.NowPlayingList_GetCurrentIndex();
-            while (position <= windowEnd)
+            var position = 0;
+            foreach (var step in PlayOrder())
             {
-                var trackPath = _api.NowPlayingList_GetListFileUrl(itemIndex);
-                if (string.IsNullOrEmpty(trackPath))
-                    break;
-
-                if (position > offset)
-                {
-                    // By INDEX, not URL: every virtual track of a single-file
-                    // .cue album reports the same container URL, so a URL-keyed
-                    // read returns the container's empty tags for all of them and
-                    // the album shows N rows of "Unknown Artist" (#87).
-                    var success = _api.NowPlayingList_GetFileTags(itemIndex, NowPlayingFields, out var results);
-                    // Raw values; the empty title -> file name fallback lives in the
-                    // Rust V4 wire codec now. position is the actual list index.
-                    yield return new NowPlayingListTrack
-                    {
-                        artist = SafeGetResult(success, results, 0),
-                        album = SafeGetResult(success, results, 1),
-                        album_artist = SafeGetResult(success, results, 2),
-                        title = SafeGetResult(success, results, 3),
-                        position = itemIndex,
-                        path = trackPath
-                    };
-                }
-
-                itemIndex = _api.NowPlayingList_GetNextIndex(position);
                 position++;
+                if (position > offset)
+                    yield return ReadOrderedTrack(step);
+                if (position >= windowEnd)
+                    yield break;
             }
+        }
+
+        private NowPlayingListTrack ReadOrderedTrack(PlayOrderStep step)
+        {
+            // By INDEX, not URL: every virtual track of a single-file .cue
+            // album reports the container URL, whose tags are empty (#87).
+            var success = _api.NowPlayingList_GetFileTags(step.Index, NowPlayingFields, out var results);
+            return new NowPlayingListTrack
+            {
+                artist = SafeGetResult(success, results, 0),
+                album = SafeGetResult(success, results, 1),
+                album_artist = SafeGetResult(success, results, 2),
+                title = SafeGetResult(success, results, 3),
+                position = step.Index,
+                path = step.Path
+            };
         }
 
         public NowPlayingOrder GetNowPlayingListOrder()
@@ -297,19 +289,46 @@ namespace MusicBeePlugin.Providers
             if (!_api.NowPlayingList_QueryFiles(null))
                 return order;
 
-            var position = 1;
+            foreach (var step in PlayOrder())
+            {
+                order.positions.Add(step.Index);
+                order.paths.Add(step.Path);
+            }
+
+            return order;
+        }
+
+        /// <summary>The play order from the current track: each storage index once, with its path.</summary>
+        /// <remarks>
+        ///     With repeat all, <c>NowPlayingList_GetNextIndex</c> wraps around and never runs
+        ///     out, so the walk stops at the first index it has already visited (#307). The
+        ///     caller has already run <c>NowPlayingList_QueryFiles</c>.
+        /// </remarks>
+        private IEnumerable<PlayOrderStep> PlayOrder()
+        {
+            var visited = new HashSet<int>();
             var itemIndex = _api.NowPlayingList_GetCurrentIndex();
-            while (true)
+            for (var position = 1; visited.Add(itemIndex); position++)
             {
                 var trackPath = _api.NowPlayingList_GetListFileUrl(itemIndex);
                 if (string.IsNullOrEmpty(trackPath))
-                    return order;
+                    yield break;
 
-                order.positions.Add(itemIndex);
-                order.paths.Add(trackPath);
+                yield return new PlayOrderStep(itemIndex, trackPath);
                 itemIndex = _api.NowPlayingList_GetNextIndex(position);
-                position++;
             }
+        }
+
+        private struct PlayOrderStep
+        {
+            public PlayOrderStep(int index, string path)
+            {
+                Index = index;
+                Path = path;
+            }
+
+            public int Index { get; }
+            public string Path { get; }
         }
 
         public IEnumerable<NowPlayingListTrack> GetNowPlayingListPage(int offset, int limit)
