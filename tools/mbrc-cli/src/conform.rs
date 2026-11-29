@@ -511,9 +511,11 @@ fn list_contract(c: &mut V6Client, ops: &[String], allow_writes: bool, r: &mut R
 }
 
 /// Compare V6 `library_*` browse values against the shipped V4 `browse*` baseline.
+///
 /// Both hit the same library via the same FFI callbacks, so a mismatch means V6
 /// misreads or mismaps the data. Compared as sorted `(name, count)` multisets so
-/// ordering differences don't matter.
+/// ordering differences don't matter. Artists are compared as album artists:
+/// V6's default artist list splits credits and V4's does not, by design.
 fn browse_differential(
     host: &str,
     port: u16,
@@ -531,20 +533,28 @@ fn browse_differential(
             return;
         }
     };
-    // (v6 op, v4 context, the per-item name key).
-    const BROWSE: &[(&str, &str, &str)] = &[
-        ("library_genres", "browsegenres", "genre"),
-        ("library_artists", "browseartists", "artist"),
-        ("library_albums", "browsealbums", "album"),
+    // (v6 op, v4 context, the per-item name key, album artists only).
+    const BROWSE: &[(&str, &str, &str, bool)] = &[
+        ("library_genres", "browsegenres", "genre", false),
+        ("library_artists", "browseartists", "artist", true),
+        ("library_albums", "browsealbums", "album", false),
     ];
-    for (v6op, v4ctx, key) in BROWSE {
+    for &(v6op, v4ctx, key, album_artists) in BROWSE {
         if !v6.ops.iter().any(|o| o == v6op) {
             r.skip(&format!("browse parity: {v6op}"), "op not advertised");
             continue;
         }
-        r.check(&format!("browse parity: {v6op} == {v4ctx}"), || {
-            let big = json!({ "offset": 0, "limit": 1_000_000 });
-            let v6d = read_all(v6, v6op, json!({}))?;
+        let scope = if album_artists {
+            json!({ "album_artists": true })
+        } else {
+            json!({})
+        };
+        r.check(&format!("browse parity: {v6op} {scope} == {v4ctx}"), || {
+            let mut big = json!({ "offset": 0, "limit": 1_000_000 });
+            if album_artists {
+                big["album_artists"] = json!(true);
+            }
+            let v6d = read_all(v6, v6op, scope.clone())?;
             let v4d = v4.query(v4ctx, big)?;
             let v6total = v6d["total"].as_i64().ok_or("v6 total not an int")?;
             let v4total = v4d["total"].as_i64().ok_or("v4 total not an int")?;
