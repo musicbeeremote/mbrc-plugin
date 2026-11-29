@@ -18,6 +18,7 @@ pub mod notifications_v6;
 pub(crate) mod path_guard;
 pub mod permissions;
 pub mod registry;
+pub(crate) mod request_v6;
 pub mod route;
 pub mod scanner;
 pub mod session;

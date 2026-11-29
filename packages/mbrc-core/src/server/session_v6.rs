@@ -22,13 +22,15 @@ use mbrc_wire::v6::{self, ErrorCode, RequestError};
 
 use super::clients::{ClientIdentities, Identity, Introduction, MAX_CLIENT_ID_LEN};
 use super::commands_v6;
-use super::permissions::{self, PartyMode, Principal};
+use super::permissions::{PartyMode, Principal};
+use super::request_v6;
 use super::session::Outcome;
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::MetadataCache;
 use crate::nowplaying::NowPlayingCache;
 use crate::providers::Providers;
 use crate::server_identity::ServerIdentity;
+use crate::state::Core;
 use crate::web::auth::Pairing;
 
 /// Per-connection V6 state, built up at the handshake.
@@ -142,10 +144,6 @@ fn log_s2c(reply_to: u64, frame: &str) {
     }
 }
 
-/// What stopping playback needs under Party Mode, for the auto-shutdown `stop`.
-const PLAYBACK: permissions::Action =
-    permissions::Action::Change(permissions::Capability::Playback);
-
 /// An op's answer as the response frame to request `id`.
 fn render(id: u64, answer: Result<Value, commands_v6::V6Error>) -> String {
     match answer {
@@ -155,6 +153,32 @@ fn render(id: u64, answer: Result<Value, commands_v6::V6Error>) -> String {
 }
 
 impl V6Session {
+    /// A session as a socket transport opens one on the running server, for a
+    /// client at `peer`.
+    ///
+    /// A WebSocket then settles its principal with [`with_principal`](Self::with_principal).
+    pub fn for_peer(core: &Core, peer: IpAddr) -> Self {
+        Self::default()
+            .with_party_mode(&core.party_mode)
+            .with_pairing(&core.pairing, peer)
+            .with_power(&core.power)
+            .with_server(&core.server)
+            .with_ping_interval(core.config.ping_interval_secs)
+            .requiring_pairing(core.config.web_auth_required)
+    }
+
+    /// [`handle_frame`](Self::handle_frame) against everything the running server has.
+    pub fn handle_line(&mut self, line: &str, core: &Core) -> Outcome {
+        self.handle_frame(
+            line,
+            core.providers.as_ref(),
+            Some(&core.now_playing),
+            Some(core.cover_store.as_ref()),
+            Some(core.metadata_cache.as_ref()),
+            Some(core.clients.as_ref()),
+        )
+    }
+
     /// Attaches the Party Mode gate. Builder-style.
     pub fn with_party_mode(mut self, gate: &Arc<PartyMode>) -> Self {
         self.party_mode = Some(Arc::clone(gate));
@@ -390,8 +414,8 @@ impl V6Session {
         self.dispatch_op(req, providers, now_playing, cover_store, metadata_cache)
     }
 
-    /// Route a post-handshake op: `ping` is built in; everything else goes through
-    /// the V6 command catalog. An unrecognized op is `unknown_op`.
+    /// Routes a post-handshake op: the session answers `ping` and `pair` itself,
+    /// and every other op takes the [request path](request_v6) all transports share.
     #[allow(clippy::too_many_arguments)]
     fn dispatch_op(
         &mut self,
@@ -415,51 +439,22 @@ impl V6Session {
         if req.op == "pair" {
             return Outcome::reply(self.pair(req.id, &req.data));
         }
-        if self.pairing_required && !self.is_paired() {
-            return Outcome::reply(v6::response_error(
-                req.id,
-                ErrorCode::PairingRequired,
-                "pair this client first, with the code MusicBee shows",
-            ));
-        }
-        if let Some(gate) = &self.party_mode {
-            let action = permissions::v6::action(&req.op, &req.data);
-            let principal = self.principal.as_ref().unwrap_or(&Principal::Anonymous);
-            if let Err(refusal) = gate.check(principal, &req.op, action, &self.client_id) {
-                return Outcome::reply(v6::response_error(
-                    req.id,
-                    ErrorCode::Forbidden,
-                    &refusal.message,
-                ));
-            }
-        }
-        if let Some(power) = &self.power {
-            let principal = self.principal.as_ref().unwrap_or(&Principal::Anonymous);
-            let may_stop = || match &self.party_mode {
-                Some(gate) => gate
-                    .check(principal, &req.op, Some(PLAYBACK), &self.client_id)
-                    .map_err(|refusal| refusal.message),
-                None => Ok(()),
-            };
-            if let Some(answer) = power.handle(principal, &req.op, &req.data, &may_stop) {
-                return Outcome::reply(render(req.id, answer));
-            }
-        }
-        match commands_v6::dispatch(
-            &req.op,
-            &req.data,
+        let principal = || self.principal.clone().unwrap_or(Principal::Anonymous);
+        let caller = request_v6::Caller {
+            principal: &principal,
+            label: &self.client_id,
+            pairing_required: self.pairing_required,
+        };
+        let host = request_v6::Host {
             providers,
             now_playing,
             cover_store,
             metadata_cache,
-        ) {
-            Some(answer) => Outcome::reply(render(req.id, answer)),
-            None => Outcome::reply(v6::response_error(
-                req.id,
-                ErrorCode::UnknownOp,
-                &format!("unknown op: {}", req.op),
-            )),
-        }
+            party_mode: self.party_mode.as_deref(),
+            power: self.power.as_deref(),
+        };
+        let answer = request_v6::answer(&req.op, &req.data, &caller, &host);
+        Outcome::reply(render(req.id, answer))
     }
 
     /// Validates the three required handshake fields - `protocol_version` exactly
@@ -658,6 +653,7 @@ impl V6Session {
 mod tests {
     use super::*;
     use crate::providers::NullProviders;
+    use crate::server::permissions;
     use serde_json::Value;
 
     fn parse(frame: &str) -> Value {

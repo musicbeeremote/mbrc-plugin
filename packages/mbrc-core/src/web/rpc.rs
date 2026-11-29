@@ -2,8 +2,9 @@
 //!
 //! The body is the V6 request `data` and the response is the V6 response `data`,
 //! so a caller who knows `docs/protocol-v6.md` already knows this API. The
-//! handler adds routing and a status code; the op itself runs through the same
-//! dispatch the socket path uses, which is why the two can never drift.
+//! handler adds routing and a status code; the op itself takes the
+//! [request path](crate::server::request_v6) the socket transports take, which
+//! is why they can never drift.
 
 use axum::Json;
 use axum::body::Bytes;
@@ -15,8 +16,8 @@ use serde_json::{Value, json};
 
 use mbrc_wire::v6::ErrorCode;
 
-use crate::server::commands_v6::{self, V6Error};
-use crate::server::permissions;
+use crate::server::commands_v6::V6Error;
+use crate::server::request_v6;
 use crate::web::router::WebState;
 
 /// Ops the session state machine answers itself. They are meaningless without a
@@ -147,46 +148,20 @@ pub async fn call(
         Ok(data) => data,
         Err((status, refused)) => return error_response_with(status, &refused),
     };
-    let party_mode = state.core.party_mode.is_enabled();
-    let principal =
-        (party_mode || crate::power::OPS.contains(&op.as_str())).then(|| state.principal(&headers));
-    if let Some(principal) = principal.as_ref().filter(|_| party_mode) {
-        let action = permissions::v6::action(&op, &data);
-        if let Err(refusal) = state.core.party_mode.check(principal, &op, action, "http") {
-            return error_response(&V6Error::new(ErrorCode::Forbidden, refusal.message));
-        }
-    }
-    if let Some(answer) = principal.as_ref().and_then(|principal| {
-        let may_stop = || {
-            let playback = permissions::Action::Change(permissions::Capability::Playback);
-            (state.core.party_mode)
-                .check(principal, &op, Some(playback), "http")
-                .map_err(|refusal| refusal.message)
-        };
-        state.core.power.handle(principal, &op, &data, &may_stop)
-    }) {
-        return respond(answer);
-    }
-    let core = state.core.clone();
     let outcome = tokio::task::spawn_blocking(move || {
-        commands_v6::dispatch(
-            &op,
-            &data,
-            core.providers.as_ref(),
-            Some(&core.now_playing),
-            Some(core.cover_store.as_ref()),
-            Some(core.metadata_cache.as_ref()),
-        )
-        .ok_or(op)
+        let principal = || state.principal(&headers);
+        // The router's gate refused an unpaired caller with a 401 before the body was read.
+        let caller = request_v6::Caller {
+            principal: &principal,
+            label: "http",
+            pairing_required: false,
+        };
+        request_v6::answer(&op, &data, &caller, &request_v6::Host::of(&state.core))
     })
     .await;
 
     match outcome {
-        Ok(Ok(answer)) => respond(answer),
-        Ok(Err(op)) => error_response(&V6Error::new(
-            ErrorCode::UnknownOp,
-            format!("unknown op: {op}"),
-        )),
+        Ok(answer) => respond(answer),
         Err(e) => error_response(&V6Error::new(ErrorCode::Internal, e.to_string())),
     }
 }

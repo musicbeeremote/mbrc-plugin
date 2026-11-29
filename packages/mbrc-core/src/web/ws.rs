@@ -2,9 +2,11 @@
 //!
 //! Once upgraded the browser is an ordinary V6 client: its first text message is
 //! the handshake frame, and every message after it goes to
-//! [`V6Session::handle_frame`] unaltered. Events arrive the same way they reach a
-//! TCP client, through [`Broadcaster`](crate::server::broadcaster::Broadcaster),
-//! whose frames are already JSON lines.
+//! [`V6Session::handle_line`] unaltered, so through the
+//! [request path](crate::server::request_v6) every transport shares. Events
+//! arrive the same way they reach a TCP client, through
+//! [`Broadcaster`](crate::server::broadcaster::Broadcaster), whose frames are
+//! already JSON lines.
 //!
 //! It is reaped as a TCP V6 socket is: one that never handshakes within the
 //! un-handshaked window, or falls silent for three ping intervals, is closed.
@@ -39,14 +41,7 @@ async fn run(mut socket: WebSocket, state: WebState, principal: Principal) {
     let conn_id = core.next_conn_id();
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
 
-    let mut session = V6Session::default()
-        .with_party_mode(&core.party_mode)
-        .with_pairing(&core.pairing, peer.ip())
-        .with_power(&core.power)
-        .with_server(&core.server)
-        .with_ping_interval(core.config.ping_interval_secs)
-        .requiring_pairing(core.config.web_auth_required)
-        .with_principal(principal);
+    let mut session = V6Session::for_peer(&core, peer.ip()).with_principal(principal);
     let mut subscribed = false;
     let timeouts = IdleTimeouts::from(&core.config);
     let mut deadline = tokio::time::Instant::now() + timeouts.unhandshaked;
@@ -70,16 +65,7 @@ async fn run(mut socket: WebSocket, state: WebState, principal: Principal) {
                 let Some(Ok(message)) = inbound else { break };
                 let Message::Text(line) = message else { continue };
                 // MusicBee calls block, and may wait on the serial lock behind other clients.
-                let outcome = tokio::task::block_in_place(|| {
-                    session.handle_frame(
-                        &line,
-                        core.providers.as_ref(),
-                        Some(&core.now_playing),
-                        Some(core.cover_store.as_ref()),
-                        Some(core.metadata_cache.as_ref()),
-                        Some(core.clients.as_ref()),
-                    )
-                });
+                let outcome = tokio::task::block_in_place(|| session.handle_line(&line, &core));
                 for frame in outcome.replies {
                     if socket.send(Message::Text(frame.into())).await.is_err() {
                         break;

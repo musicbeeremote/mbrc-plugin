@@ -156,14 +156,7 @@ impl Proto {
                 Some(core.cover_store.as_ref()),
                 Some(core.metadata_cache.as_ref()),
             ),
-            Proto::V6(s) => s.handle_frame(
-                line,
-                core.providers.as_ref(),
-                Some(&core.now_playing),
-                Some(core.cover_store.as_ref()),
-                Some(core.metadata_cache.as_ref()),
-                Some(core.clients.as_ref()),
-            ),
+            Proto::V6(s) => s.handle_line(line, core),
             // Never reached: a frame routes Pending to Legacy or V6 before this.
             Proto::Pending => Outcome::nothing(),
         }
@@ -518,15 +511,7 @@ impl Conn {
                 true
             }
             Route::V6 => {
-                *proto = Proto::V6(Box::new(
-                    V6Session::default()
-                        .with_party_mode(&self.core.party_mode)
-                        .with_pairing(&self.core.pairing, self.peer.ip())
-                        .with_power(&self.core.power)
-                        .with_server(&self.core.server)
-                        .with_ping_interval(self.core.config.ping_interval_secs)
-                        .requiring_pairing(self.core.config.web_auth_required),
-                ));
+                *proto = Proto::V6(Box::new(V6Session::for_peer(&self.core, self.peer.ip())));
                 let _ = self.terminator.set("\n");
                 true
             }
