@@ -8,7 +8,6 @@
   "reloaded": "The queue changed; the list was reloaded.",
   "failed": "Could not update the queue: {reason}",
   "readFailed": "Could not read the queue: {reason}",
-  "retry": "Try again",
   "action": {
     "remove": "Remove {title}",
     "reorder": "Reorder {title}",

@@ -2,6 +2,7 @@
   "app": {
     "name": "MusicBee Remote"
   },
+  "retry": "Try again",
   "state": {
     "reconnecting": "Reconnecting...",
     "reconnected": "Connected to MusicBee.",

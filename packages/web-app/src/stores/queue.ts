@@ -36,8 +36,10 @@ export const useQueueStore = defineStore('queue', () => {
   const upNext = ref(false)
   const loading = ref(false)
   const stale = ref(false)
-  /** Why the last change to the queue failed, until a later read or change succeeds. */
+  /** Why the last read or change of the queue failed, until a later one succeeds. */
   const failure = ref('')
+  /** Whether `failure` is from a read rather than a change, which the banner words differently. */
+  const failedRead = ref(false)
   /** Whether a read from the start has ever landed, so an empty list means an empty queue. */
   const loaded = ref(false)
 
@@ -137,17 +139,29 @@ export const useQueueStore = defineStore('queue', () => {
     return reading
   }
 
+  /** Sets `failure` and `failedRead` together, so the banner never words one with the other's kind. */
+  function fail(error: unknown, duringRead: boolean): void {
+    failure.value = reasonOf(error)
+    failedRead.value = duringRead
+  }
+
   /** A read from the start whose failure is shown in `failure` rather than thrown. */
   async function refresh(): Promise<void> {
     try {
       await reload()
     } catch (error) {
-      failure.value = reasonOf(error)
+      fail(error, true)
     }
   }
 
+  /**
+   * Reads the queue from the start, or the page past the rows held.
+   *
+   * A read from the start shows its failure in `failure` rather than throwing,
+   * since nothing else would tell an empty queue from one that could not be read.
+   */
   async function load(append = false): Promise<void> {
-    await (append ? read(true) : reload())
+    await (append ? read(true) : refresh())
   }
 
   /** Whether the server holds more of the queue than is on screen. */
@@ -187,9 +201,16 @@ export const useQueueStore = defineStore('queue', () => {
     return loadUntil(() => false)
   }
 
+  /** Switches between the full list and Up next, staying on the old view when the read fails. */
   async function setView(next: boolean) {
+    const was = upNext.value
     upNext.value = next
-    await refresh()
+    try {
+      await reload()
+    } catch (error) {
+      upNext.value = was
+      fail(error, true)
+    }
   }
 
   /**
@@ -210,8 +231,11 @@ export const useQueueStore = defineStore('queue', () => {
     } catch (error) {
       await reload().catch(() => undefined)
       // Set after the re-read, which clears both.
-      if (error instanceof OpError && error.code === ErrorCode.StaleList) stale.value = true
-      else failure.value = reasonOf(error)
+      if (error instanceof OpError && error.code === ErrorCode.StaleList) {
+        stale.value = true
+      } else {
+        fail(error, false)
+      }
       return false
     }
     await Promise.all([refresh(), usePlayerStore().refreshNowPlaying()])
@@ -249,10 +273,10 @@ export const useQueueStore = defineStore('queue', () => {
     loading,
     stale,
     failure,
+    failedRead,
     loaded,
     hasMore,
     load,
-    refresh,
     loadUntil,
     loadAll,
     setView,

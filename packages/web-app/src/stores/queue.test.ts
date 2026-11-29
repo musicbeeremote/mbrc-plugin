@@ -84,6 +84,7 @@ describe('a mutation the server refuses', () => {
     await queue.remove([0, 2])
 
     expect(queue.failure).toBe('host refused')
+    expect(queue.failedRead).toBe(false)
     expect(queue.stale).toBe(false)
     expect(queue.version).toBe('v2')
   })

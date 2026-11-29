@@ -92,7 +92,7 @@ describe('the first read', () => {
     const queue = useQueueStore()
     call.mockRejectedValue(new Error('HTTP 500'))
 
-    await queue.refresh()
+    await queue.load()
 
     expect(queue.failure).toBe('Error: HTTP 500')
     expect(queue.loaded).toBe(false)
@@ -101,14 +101,29 @@ describe('the first read', () => {
   it('clears the failure once a retry lands', async () => {
     const queue = useQueueStore()
     call.mockRejectedValueOnce(new Error('HTTP 500'))
-    await queue.refresh()
+    await queue.load()
     call.mockResolvedValue(page(3, 3))
 
-    await queue.refresh()
+    await queue.load()
 
     expect(queue.failure).toBe('')
     expect(queue.loaded).toBe(true)
     expect(queue.items).toHaveLength(3)
+  })
+})
+
+describe('switching to Up next', () => {
+  it('stays on the full list when the read fails, and says it was a read', async () => {
+    const queue = useQueueStore()
+    call.mockResolvedValueOnce(page(3, 3))
+    await queue.load()
+    call.mockRejectedValue(new Error('HTTP 500'))
+
+    await queue.setView(true)
+
+    expect(queue.upNext).toBe(false)
+    expect(queue.failure).toBe('Error: HTTP 500')
+    expect(queue.failedRead).toBe(true)
   })
 })
 

@@ -117,7 +117,7 @@ const readOnlyNote = computed(() => {
 
   <div v-else-if="tags.failure" class="space-y-2 py-6 text-center" role="alert">
     <p class="text-2xs text-danger">{{ $t('player.tags.failed', { reason: tags.failure }) }}</p>
-    <button class="text-2xs text-accent" @click="tags.reload()">{{ $t('player.tags.retry') }}</button>
+    <button class="text-2xs text-accent" @click="tags.reload()">{{ $t('common.retry') }}</button>
   </div>
 
   <EmptyState

@@ -181,7 +181,7 @@ async function showPlaying() {
 }
 
 onMounted(async () => {
-  await queue.refresh()
+  await queue.load()
   await showPlayingOnOpen()
 })
 
@@ -382,13 +382,14 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
       class="bg-danger/10 p-2 text-center text-xs text-danger"
       role="alert"
     >
-      {{ $t(queue.loaded ? 'queue.failed' : 'queue.readFailed', { reason: queue.failure }) }}
+      {{ $t(queue.failedRead ? 'queue.readFailed' : 'queue.failed', { reason: queue.failure }) }}
       <button
-        class="ml-1 text-accent underline disabled:opacity-40"
+        v-if="queue.failedRead"
+        class="tap-target ml-1 text-accent underline disabled:opacity-40"
         :disabled="queue.loading"
-        @click="queue.refresh()"
+        @click="queue.load()"
       >
-        {{ $t('queue.retry') }}
+        {{ $t('common.retry') }}
       </button>
     </p>
     <p v-else-if="queue.stale" class="bg-accent-soft p-2 text-center text-xs text-accent">

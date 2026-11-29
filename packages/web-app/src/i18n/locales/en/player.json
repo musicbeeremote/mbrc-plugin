@@ -101,8 +101,7 @@
     "showAll": "Show {count} more fields",
     "showFewer": "Show fewer fields",
     "loading": "Reading tags...",
-    "failed": "Could not read the tags: {reason}",
-    "retry": "Try again"
+    "failed": "Could not read the tags: {reason}"
   },
   "position": "Position",
   "volume": "Volume",
