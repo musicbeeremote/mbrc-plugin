@@ -38,6 +38,8 @@ export const useQueueStore = defineStore('queue', () => {
   const stale = ref(false)
   /** Why the last change to the queue failed, until a later read or change succeeds. */
   const failure = ref('')
+  /** Whether a read from the start has ever landed, so an empty list means an empty queue. */
+  const loaded = ref(false)
 
   /**
    * Reads the queue, or continues it.
@@ -77,6 +79,7 @@ export const useQueueStore = defineStore('queue', () => {
         totalDurationMs.value = page.total_duration_ms ?? 0
         stale.value = false
         failure.value = ''
+        loaded.value = true
       }
     } finally {
       loading.value = false
@@ -134,7 +137,7 @@ export const useQueueStore = defineStore('queue', () => {
     return reading
   }
 
-  /** A re-read nobody waits on, whose failure is shown rather than thrown. */
+  /** A read from the start whose failure is shown in `failure` rather than thrown. */
   async function refresh(): Promise<void> {
     try {
       await reload()
@@ -186,7 +189,7 @@ export const useQueueStore = defineStore('queue', () => {
 
   async function setView(next: boolean) {
     upNext.value = next
-    await reload()
+    await refresh()
   }
 
   /**
@@ -246,8 +249,10 @@ export const useQueueStore = defineStore('queue', () => {
     loading,
     stale,
     failure,
+    loaded,
     hasMore,
     load,
+    refresh,
     loadUntil,
     loadAll,
     setView,

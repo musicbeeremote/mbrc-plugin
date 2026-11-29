@@ -181,7 +181,7 @@ async function showPlaying() {
 }
 
 onMounted(async () => {
-  await queue.load()
+  await queue.refresh()
   await showPlayingOnOpen()
 })
 
@@ -220,6 +220,7 @@ onUnmounted(() => clearTimeout(disarm))
  * two numbers about different things read as one.
  */
 const summary = computed(() => {
+  if (!queue.loaded) return ''
   if (term.value !== '') {
     return t('queue.found', { shown: rows.value.length, total: queue.total })
   }
@@ -381,7 +382,14 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
       class="bg-danger/10 p-2 text-center text-xs text-danger"
       role="alert"
     >
-      {{ $t('queue.failed', { reason: queue.failure }) }}
+      {{ $t(queue.loaded ? 'queue.failed' : 'queue.readFailed', { reason: queue.failure }) }}
+      <button
+        class="ml-1 text-accent underline disabled:opacity-40"
+        :disabled="queue.loading"
+        @click="queue.refresh()"
+      >
+        {{ $t('queue.retry') }}
+      </button>
     </p>
     <p v-else-if="queue.stale" class="bg-accent-soft p-2 text-center text-xs text-accent">
       {{ $t('queue.reloaded') }}
@@ -488,10 +496,10 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
 
     <p id="queue-reorder-hint" class="sr-only">{{ $t('common.reorder.hint') }}</p>
 
-    <!-- A search that matches nothing is not an empty queue, and saying so
-         would send someone looking for tracks that are there. -->
+    <!-- A search that matches nothing is not an empty queue, and neither is a
+         queue never read: saying so would send someone looking for tracks that are there. -->
     <EmptyState
-      v-if="!queue.loading && rows.length === 0"
+      v-if="queue.loaded && !queue.loading && rows.length === 0"
       :icon="IconQueue"
       :title="term === '' ? $t('queue.empty') : $t('queue.search.none', { term })"
       :hint="term === '' ? $t('queue.emptyHint') : undefined"

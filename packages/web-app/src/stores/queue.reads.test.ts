@@ -85,6 +85,33 @@ describe('a burst of change events', () => {
   })
 })
 
+describe('the first read', () => {
+  // A 500 on the first read left an empty list and no error, which the view
+  // showed as "The queue is empty."
+  it('shows its failure and leaves the queue unread', async () => {
+    const queue = useQueueStore()
+    call.mockRejectedValue(new Error('HTTP 500'))
+
+    await queue.refresh()
+
+    expect(queue.failure).toBe('Error: HTTP 500')
+    expect(queue.loaded).toBe(false)
+  })
+
+  it('clears the failure once a retry lands', async () => {
+    const queue = useQueueStore()
+    call.mockRejectedValueOnce(new Error('HTTP 500'))
+    await queue.refresh()
+    call.mockResolvedValue(page(3, 3))
+
+    await queue.refresh()
+
+    expect(queue.failure).toBe('')
+    expect(queue.loaded).toBe(true)
+    expect(queue.items).toHaveLength(3)
+  })
+})
+
 describe('reading the whole queue', () => {
   // Asked while a page was loading, it read nothing more: a search matched only
   // the rows already held, and select all picked part of the queue as the whole.
