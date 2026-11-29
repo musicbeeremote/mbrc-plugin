@@ -8,6 +8,8 @@ import { useLibraryStore } from '../stores/library'
 import type { QueueOptions } from '../stores/libraryTypes'
 import { usePermissionsStore } from '../stores/permissions'
 
+import { noteQueued } from './queuedNotice'
+
 /** An album, genre or artist row queues a scope, whose size the server alone knows. */
 export const wholeScope = (): number | null => null
 
@@ -37,4 +39,5 @@ export async function queueTrack(
   await (mode === QueueMode.AddAll
     ? queueScope({ mode, play: src })
     : useLibraryStore().queue([src], mode))
+  noteQueued(1, mode)
 }

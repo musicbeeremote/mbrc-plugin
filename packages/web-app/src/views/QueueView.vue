@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import IconCheck from '~icons/lucide/check'
 import IconGrip from '~icons/lucide/grip-vertical'
 import IconListChecks from '~icons/lucide/list-checks'
 import IconListPlus from '~icons/lucide/list-plus'
+import IconLocate from '~icons/lucide/locate-fixed'
 import IconQueue from '~icons/lucide/list-music'
 import IconSearch from '~icons/lucide/search'
 import IconTrash from '~icons/lucide/trash-2'
@@ -18,6 +19,7 @@ import CoverPlaceholder from '../components/CoverPlaceholder.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PlayingIndicator from '../components/PlayingIndicator.vue'
 import { heardRows } from '../composables/queueHeard'
+import { holdsPlaying, playingRow } from '../composables/queuePlaying'
 import { useQueueSelection } from '../composables/queueSelection'
 import { useRunTime } from '../composables/runTime'
 import { useAnnouncer } from '../composables/useAnnouncer'
@@ -33,10 +35,6 @@ const permissions = usePermissionsStore()
 const player = usePlayerStore()
 const { t } = useI18n()
 const runTime = useRunTime()
-
-onMounted(() => {
-  void queue.load()
-})
 
 /**
  * The filter over the queue.
@@ -146,7 +144,7 @@ const heard = computed(() =>
 const ROW_REM = 3.5
 const rowRem = computed(() => ROW_REM)
 
-const { list, containerProps, wrapperProps } = useLazyRows(
+const { list, containerProps, wrapperProps, scrollTo } = useLazyRows(
   rows,
   {
     rowRem,
@@ -155,6 +153,53 @@ const { list, containerProps, wrapperProps } = useLazyRows(
     loadMore: () => queue.load(true),
   },
 )
+
+const { announce, announceWhen } = useAnnouncer()
+
+/** The playing row, worked out from what is held: -1 until it is paged in. */
+function playingIndex(): number {
+  return playingRow(rows.value, player.listOrder, player.track?.src)
+}
+
+/**
+ * Scrolls to the playing row on open, when it is already held and the reader
+ * has not scrolled. Focus stays where it is: opening a tab is not asking to
+ * land on a row, and paging a long queue in unasked costs a read per page.
+ */
+async function showPlayingOnOpen() {
+  await nextTick()
+  const index = playingIndex()
+  if (index < 0 || term.value !== '' || containerProps.ref.value?.scrollTop !== 0) return
+  scrollTo(index, { block: 'center' })
+}
+
+const seeking = ref(false)
+
+/** Pages in up to the playing track, scrolls it into view and moves focus to it. */
+async function showPlaying() {
+  if (seeking.value) return
+  seeking.value = true
+  try {
+    await queue.loadUntil(() => holdsPlaying(rows.value, player.listOrder, player.track?.src))
+  } finally {
+    seeking.value = false
+  }
+  const index = playingIndex()
+  if (index < 0) {
+    announce(t('queue.playingMissing'))
+    return
+  }
+  scrollTo(index, { block: 'center' })
+  await nextTick()
+  containerProps.ref.value
+    ?.querySelector<HTMLElement>(`[data-drag-index="${index}"] [data-row-main]`)
+    ?.focus({ preventScroll: true })
+}
+
+onMounted(async () => {
+  await queue.load()
+  await showPlayingOnOpen()
+})
 
 /** How long the clear button stays armed before it forgets it was pressed. */
 const CLEAR_ARMED_MS = 4000
@@ -198,8 +243,6 @@ const summary = computed(() => {
   const length = runTime(queue.totalDurationMs)
   return length === '' ? count : `${count} · ${length}`
 })
-
-const { announce, announceWhen } = useAnnouncer()
 
 const drag = useDragSort(
   () => rows.value.length,
@@ -286,6 +329,16 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         {{ $t('queue.view.upNext') }}
       </button>
       <span class="ml-auto text-xs text-outline">{{ summary }}</span>
+      <button
+        v-if="queue.total > 0 && player.track"
+        class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
+        :aria-label="$t('queue.action.showPlaying')"
+        :title="$t('queue.action.showPlaying')"
+        :aria-busy="seeking"
+        @click="showPlaying"
+      >
+        <IconLocate class="size-4" />
+      </button>
       <button
         v-if="queue.total > 0 && permissions.can(Capability.QueueEdit)"
         class="tap-target flex items-center gap-1 rounded-control p-1 text-xs transition-colors"
@@ -420,6 +473,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         </div>
         <button
           class="min-w-0 flex-1 text-left"
+          data-row-main
           :aria-current="isPlaying(item.src) || undefined"
           @click="onRowPress(item.order, $event)"
         >

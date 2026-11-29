@@ -23,6 +23,7 @@ import EmptyState from '../components/EmptyState.vue'
 import PlayingIndicator from '../components/PlayingIndicator.vue'
 import QueueMenu from '../components/QueueMenu.vue'
 import { browsePlaylists, playlistLabel } from '../composables/playlistFolders'
+import { noteQueued } from '../composables/queuedNotice'
 import { useQueueSelection } from '../composables/queueSelection'
 import { useRunTime } from '../composables/runTime'
 import { useAnnouncer } from '../composables/useAnnouncer'
@@ -259,14 +260,17 @@ function back() {
   else router.push(playlistsRoute(path.value.slice(0, -1)))
 }
 
-function queueTrack(src: string, mode: QueueMode) {
-  if (mode === QueueMode.Now) void library.playNow([src], src)
-  else void library.queue([src], mode)
+async function queueTrack(src: string, mode: QueueMode) {
+  if (mode === QueueMode.Now) await library.playNow([src], src)
+  else {
+    await library.queue([src], mode)
+    noteQueued(1, mode)
+  }
 }
 
 function onRowPress(src: string, order: number, event: MouseEvent) {
   if (selection.active.value) selection.toggle(order, event.shiftKey)
-  else if (permissions.canQueue(QueueMode.Now, 1)) queueTrack(src, QueueMode.Now)
+  else if (permissions.canQueue(QueueMode.Now, 1)) void queueTrack(src, QueueMode.Now)
 }
 
 /** What the open playlist holds: how many tracks, and how long they run. */

@@ -24,7 +24,7 @@
     "playThese": "Play {scope}",
     "shuffleThese": "Shuffle {scope}"
   },
-  "queued": "Queued {count} tracks",
+  "queued": "Queued {count} track | Queued {count} tracks",
   "emptyHint": "MusicBee's library has nothing to list here.",
   "sort": {
     "label": "Sort",

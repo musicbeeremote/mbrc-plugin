@@ -151,27 +151,36 @@ export const useQueueStore = defineStore('queue', () => {
   const hasMore = computed(() => items.value.length < total.value)
 
   /**
-   * Reads the rest of the queue, a page at a time.
+   * Reads further into the queue, a page at a time, until `done` holds or the
+   * queue runs out.
    *
-   * What a search needs: filtering the rows that happen to be paged in answers
-   * with a list missing the track being looked for, and no way to say why. The
-   * pages are read in turn rather than at once so the rows already held stay
+   * The pages are read in turn rather than at once so the rows already held stay
    * usable while the rest arrives. A read already running is waited out rather
-   * than taken as the rest, which it may not be.
+   * than taken as the answer, which it may not be.
    */
-  async function loadAll(): Promise<void> {
+  async function loadUntil(done: () => boolean): Promise<void> {
     if (current) {
       await current.catch(() => undefined)
-      return loadAll()
+      return loadUntil(done)
     }
-    if (!hasMore.value) return
+    if (done() || !hasMore.value) return
 
     const held = items.value.length
     await load(true)
     // A page that added nothing would spin here: the list is shorter than its
     // own total, which a mutation racing the read can leave behind.
     if (items.value.length <= held) return
-    await loadAll()
+    await loadUntil(done)
+  }
+
+  /**
+   * Reads the rest of the queue.
+   *
+   * What a search needs: filtering the rows that happen to be paged in answers
+   * with a list missing the track being looked for, and no way to say why.
+   */
+  function loadAll(): Promise<void> {
+    return loadUntil(() => false)
   }
 
   async function setView(next: boolean) {
@@ -238,6 +247,7 @@ export const useQueueStore = defineStore('queue', () => {
     failure,
     hasMore,
     load,
+    loadUntil,
     loadAll,
     setView,
     play,

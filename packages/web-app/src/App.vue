@@ -21,6 +21,7 @@ import NowPlayingBar from './components/NowPlayingBar.vue'
 import SettingsMenu from './components/SettingsMenu.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import { linkNotice, linkState } from './composables/linkNotice'
+import { useQueuedNotice } from './composables/queuedNotice'
 import { useAnnouncer } from './composables/useAnnouncer'
 import { usePreferences } from './composables/usePreferences'
 import { useShortcuts } from './composables/useShortcuts'
@@ -153,6 +154,11 @@ announceWhen(
   () => update.available.value !== null,
   () => t('common.state.updated', { version: update.available.value }),
 )
+
+const queued = useQueuedNotice()
+watch(queued, (shown) => {
+  if (shown) announce(t('library.queued', shown.count))
+})
 
 /** What a screen reader hears when the track changes, which it otherwise never would. */
 const announcement = computed(() => {
@@ -351,8 +357,24 @@ function onPaired() {
         <SettingsMenu variant="rail" />
       </nav>
 
-      <main id="main" class="min-w-0 flex-1" tabindex="-1">
+      <main id="main" class="relative min-w-0 flex-1" tabindex="-1">
         <RouterView />
+        <!-- Announced through the live region, so this copy is only for the eye. -->
+        <Transition
+          enter-from-class="translate-y-2 opacity-0"
+          leave-to-class="translate-y-2 opacity-0"
+          enter-active-class="transition duration-150 motion-reduce:transition-none"
+          leave-active-class="transition duration-300 motion-reduce:transition-none"
+        >
+          <p
+            v-if="queued"
+            :key="queued.count"
+            class="pointer-events-none absolute inset-x-0 bottom-3 mx-auto w-fit max-w-[calc(100%-1.5rem)] rounded-full bg-ink px-4 py-2 text-center text-sm text-surface shadow-lg"
+            aria-hidden="true"
+          >
+            {{ $t('library.queued', queued.count) }}
+          </p>
+        </Transition>
       </main>
 
       <!-- Wide: now playing is always on screen, never a place you navigate to. -->

@@ -19,6 +19,7 @@ import CoverPlaceholder from '../components/CoverPlaceholder.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PlayingIndicator from '../components/PlayingIndicator.vue'
 import QueueMenu from '../components/QueueMenu.vue'
+import { noteQueued } from '../composables/queuedNotice'
 import { queueTrack, trackOrLevel } from '../composables/queueTracks'
 import { useGridPaging } from '../composables/useGridPaging'
 import { mediaFromRoute, mediaRoute } from '../router/locations'
@@ -88,8 +89,12 @@ function queueChapter(track: Track, mode: QueueMode) {
   void queueTrack(track.src, mode, media.queueOpen)
 }
 
+async function queueBook(book: MediaScope, mode: QueueMode) {
+  noteQueued(await media.queue(book, { mode }), mode)
+}
+
 function queueOpen(mode: QueueMode) {
-  if (scope.value !== null) void media.queue(scope.value, { mode })
+  if (scope.value !== null) void queueBook(scope.value, mode)
 }
 
 const onGridScroll = useGridPaging({
@@ -185,7 +190,7 @@ const onGridScroll = useGridPaging({
             :modes="BOOK_MODES"
             :detail="$t('media.fileCount', entry.count)"
             @open="openBook(entry)"
-            @select="(mode) => media.queue(bookScope(entry), { mode })"
+            @select="(mode) => queueBook(bookScope(entry), mode)"
           />
         </li>
       </ul>

@@ -46,6 +46,7 @@ import { useLibraryStore, LibraryLevel } from '../stores/library'
 import { usePlayerStore } from '../stores/player'
 import { usePlaylistPicker } from '../stores/playlistPicker'
 import { usePermissionsStore } from '../stores/permissions'
+import { noteQueued } from '../composables/queuedNotice'
 import { queueTrack, trackOrLevel, wholeScope } from '../composables/queueTracks'
 
 const { t } = useI18n()
@@ -235,7 +236,7 @@ const shuffleAllLabel = computed(() =>
 )
 
 async function queueScope(add: LibraryScope, mode: QueueMode) {
-  await library.queueScope(add, { mode })
+  noteQueued(await library.queueScope(add, { mode }), mode)
 }
 
 // A row's tracks for a playlist are scoped exactly as its queue actions scope them.

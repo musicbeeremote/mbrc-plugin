@@ -104,3 +104,40 @@ describe('reading the whole queue', () => {
     expect(queue.items).toHaveLength(400)
   })
 })
+
+describe('reading up to a row', () => {
+  it('stops at the page that holds it', async () => {
+    const queue = useQueueStore()
+    call.mockResolvedValue(page(200, 1000))
+    await queue.load()
+    call.mockResolvedValueOnce(page(200, 1000, { offset: 200 }))
+    call.mockResolvedValueOnce(page(200, 1000, { offset: 400 }))
+
+    await queue.loadUntil(() => queue.items.some((item) => item.order === 450))
+
+    expect(queue.items).toHaveLength(600)
+    expect(call).toHaveBeenCalledTimes(3)
+  })
+
+  it('reads nothing when the row is already held', async () => {
+    const queue = useQueueStore()
+    call.mockResolvedValue(page(200, 1000))
+    await queue.load()
+
+    await queue.loadUntil(() => queue.items.some((item) => item.order === 10))
+
+    expect(call).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops at the end of a queue that never holds it', async () => {
+    const queue = useQueueStore()
+    call.mockResolvedValue(page(200, 300))
+    await queue.load()
+    call.mockResolvedValue(page(100, 300, { offset: 200 }))
+
+    await queue.loadUntil(() => false)
+
+    expect(queue.items).toHaveLength(300)
+    expect(call).toHaveBeenCalledTimes(2)
+  })
+})
