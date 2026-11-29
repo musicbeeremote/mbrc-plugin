@@ -136,3 +136,16 @@ fn http_carries_the_socket_s_data_and_error_objects() {
         }
     }
 }
+
+/// An unknown op is the same error on every transport, its message included.
+#[test]
+fn http_names_an_unknown_op_in_the_socket_s_words() {
+    let (port, _, net) = start(Config::for_test, |_| {});
+
+    let tcp: Value = serde_json::from_str(&over_tcp(port, &[REQUESTS[1]])[0]).unwrap();
+    let http = over_http_framed(port, REQUESTS[1]);
+    net.stop();
+
+    assert_eq!(tcp["error"]["message"], "unknown op: no_such_op");
+    assert_eq!(tcp, http);
+}

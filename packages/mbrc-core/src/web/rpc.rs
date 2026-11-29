@@ -185,7 +185,7 @@ pub async fn call(
         Ok(Ok(answer)) => respond(answer),
         Ok(Err(op)) => error_response(&V6Error::new(
             ErrorCode::UnknownOp,
-            format!("unknown op `{op}`"),
+            format!("unknown op: {op}"),
         )),
         Err(e) => error_response(&V6Error::new(ErrorCode::Internal, e.to_string())),
     }
