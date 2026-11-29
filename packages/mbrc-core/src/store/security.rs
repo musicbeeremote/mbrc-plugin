@@ -359,9 +359,6 @@ mod tests {
 
         let store = SecurityDb::open(path(&dir), &cache);
 
-        let pairing = Pairing::default();
-        pairing.open(store.clone());
-        assert!(pairing.is_paired(&token), "the upgrade unpaired nobody");
         assert_eq!(
             snapshot(&store),
             LegacyRows {
@@ -371,6 +368,9 @@ mod tests {
                 roles: vec![("legacy:y".to_owned(), "dj".to_owned())],
             }
         );
+        let pairing = Pairing::default();
+        pairing.open(store.clone());
+        assert!(pairing.is_paired(&token), "the upgrade unpaired nobody");
         let left = table_names(&cache);
         for gone in [
             PAIRED_BROWSERS.name(),
