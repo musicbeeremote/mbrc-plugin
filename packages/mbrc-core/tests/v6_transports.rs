@@ -189,3 +189,17 @@ fn with_pairing(port: u16) -> Config {
         ..Config::for_test(port)
     }
 }
+
+/// Under pairing a WebSocket is only upgraded for a paired browser, so it is
+/// paired, but the server still requires pairing and must say so as TCP does.
+#[test]
+fn under_pairing_a_websocket_handshake_says_pairing_is_required() {
+    let (port, core, net) = start(with_pairing, |_| {});
+    let (token, _) = paired_browser(&core);
+    let mut ws = WsClient::open(port, Some(&token));
+    let reply: Value = serde_json::from_str(&ws.round_trip(&handshake("ws-client"))).unwrap();
+    net.stop();
+
+    assert_eq!(reply["data"]["pairing_required"], true, "{reply}");
+    assert_eq!(reply["data"]["paired"], true, "{reply}");
+}

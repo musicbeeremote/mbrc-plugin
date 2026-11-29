@@ -45,6 +45,7 @@ async fn run(mut socket: WebSocket, state: WebState, principal: Principal) {
         .with_power(&core.power)
         .with_server(&core.server)
         .with_ping_interval(core.config.ping_interval_secs)
+        .requiring_pairing(core.config.web_auth_required)
         .with_principal(principal);
     let mut subscribed = false;
     let timeouts = IdleTimeouts::from(&core.config);
@@ -84,7 +85,7 @@ async fn run(mut socket: WebSocket, state: WebState, principal: Principal) {
                         break;
                     }
                 }
-                if !subscribed && session.reg_meta().is_some_and(|m| m.is_main) {
+                if !subscribed && session.takes_events() {
                     core.v6_broadcaster.register(conn_id, out_tx.clone());
                     if let Some((principal, told)) = session.permissions_watch() {
                         core.party_mode.watch(principal, told, out_tx.clone());
