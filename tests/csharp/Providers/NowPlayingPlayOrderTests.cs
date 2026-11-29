@@ -88,16 +88,7 @@ namespace MusicBeeRemote.Core.Tests.Providers
         }
 
         [Fact]
-        public void GetNowPlayingListOrdered_Window_ReadsOnlyItsSlice()
-        {
-            var tracks = new TrackDataProvider(RepeatAll()).GetNowPlayingListOrdered(3, 10).ToList();
-
-            tracks.Select(t => t.position).Should().Equal(0, 1);
-            tracks.Select(t => t.path).Should().Equal("track0.mp3", "track1.mp3");
-        }
-
-        [Fact]
-        public void GetNowPlayingListOrdered_Window_StopsWalkingAtItsEnd()
+        public void GetNowPlayingListOrdered_Window_ReadsItsSliceAndStopsWalkingAtItsEnd()
         {
             var steps = 0;
             var api = Queue(offset =>
@@ -109,6 +100,7 @@ namespace MusicBeeRemote.Core.Tests.Providers
             var tracks = new TrackDataProvider(api).GetNowPlayingListOrdered(1, 2).ToList();
 
             tracks.Select(t => t.position).Should().Equal(3, 4);
+            tracks.Select(t => t.path).Should().Equal("track3.mp3", "track4.mp3");
             steps.Should().Be(2);
         }
     }

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using MusicBeePlugin.Providers;
 using MusicBeePlugin.Models;
 using MusicBeePlugin.Ffi;
@@ -255,33 +256,29 @@ namespace MusicBeePlugin.Providers
 
             // Tags are read ONLY inside the window [offset, offset+limit), so a
             // page costs O(limit) tag reads, not O(list).
-            var windowEnd = limit > 0 ? (long)offset + limit : long.MaxValue;
-            var position = 0;
-            foreach (var step in PlayOrder())
-            {
-                position++;
-                if (position > windowEnd)
-                    yield break;
-                if (position > offset)
-                    yield return ReadOrderedTrack(step);
-                if (position == windowEnd)
-                    yield break;
-            }
+            // Take before Skip: a window ending at or before 0 stays empty.
+            var windowEnd = limit > 0 ? Math.Min((long)offset + limit, int.MaxValue) : int.MaxValue;
+            foreach (var step in PlayOrder().Take((int)windowEnd).Skip(offset))
+                yield return ReadTrack(step.Index, step.Path, step.Index);
         }
 
-        private NowPlayingListTrack ReadOrderedTrack(PlayOrderStep step)
+        /// <summary>A now-playing row with its tags read by storage index.</summary>
+        /// <remarks>
+        ///     By INDEX, not URL: every virtual track of a single-file .cue album reports
+        ///     the container URL, whose tags are empty (#87). Values are raw; the V4
+        ///     "Unknown Artist" and file-name title fallbacks live in the Rust wire codec.
+        /// </remarks>
+        private NowPlayingListTrack ReadTrack(int index, string path, int position)
         {
-            // By INDEX, not URL: every virtual track of a single-file .cue
-            // album reports the container URL, whose tags are empty (#87).
-            var success = _api.NowPlayingList_GetFileTags(step.Index, NowPlayingFields, out var results);
+            var success = _api.NowPlayingList_GetFileTags(index, NowPlayingFields, out var results);
             return new NowPlayingListTrack
             {
                 artist = SafeGetResult(success, results, 0),
                 album = SafeGetResult(success, results, 1),
                 album_artist = SafeGetResult(success, results, 2),
                 title = SafeGetResult(success, results, 3),
-                position = step.Index,
-                path = step.Path
+                position = position,
+                path = path
             };
         }
 
@@ -306,31 +303,19 @@ namespace MusicBeePlugin.Providers
         ///     out, so the walk stops at the first index it has already visited (#307). The
         ///     caller has already run <c>NowPlayingList_QueryFiles</c>.
         /// </remarks>
-        private IEnumerable<PlayOrderStep> PlayOrder()
+        private IEnumerable<(int Index, string Path)> PlayOrder()
         {
             var visited = new HashSet<int>();
             var itemIndex = _api.NowPlayingList_GetCurrentIndex();
-            for (var position = 1; visited.Add(itemIndex); position++)
+            while (visited.Add(itemIndex))
             {
                 var trackPath = _api.NowPlayingList_GetListFileUrl(itemIndex);
                 if (string.IsNullOrEmpty(trackPath))
                     yield break;
 
-                yield return new PlayOrderStep(itemIndex, trackPath);
-                itemIndex = _api.NowPlayingList_GetNextIndex(position);
+                yield return (itemIndex, trackPath);
+                itemIndex = _api.NowPlayingList_GetNextIndex(visited.Count);
             }
-        }
-
-        private struct PlayOrderStep
-        {
-            public PlayOrderStep(int index, string path)
-            {
-                Index = index;
-                Path = path;
-            }
-
-            public int Index { get; }
-            public string Path { get; }
         }
 
         public IEnumerable<NowPlayingListTrack> GetNowPlayingListPage(int offset, int limit)
@@ -351,18 +336,7 @@ namespace MusicBeePlugin.Providers
                 if (string.IsNullOrEmpty(trackPath))
                     break;
 
-                var success = _api.NowPlayingList_GetFileTags(index, NowPlayingFields, out var results);
-                // Raw values; the V4 empty-artist -> "Unknown Artist" and empty
-                // title -> file name fallbacks live in the Rust V4 wire codec.
-                yield return new NowPlayingListTrack
-                {
-                    artist = SafeGetResult(success, results, 0),
-                    album = SafeGetResult(success, results, 1),
-                    album_artist = SafeGetResult(success, results, 2),
-                    title = SafeGetResult(success, results, 3),
-                    position = position,
-                    path = trackPath
-                };
+                yield return ReadTrack(index, trackPath, position);
 
                 index++;
                 position++;
