@@ -106,6 +106,8 @@ namespace MusicBeePlugin.Providers
         ///     per step, no tag reads. <see cref="GetNowPlayingListOrdered" />
         ///     walks the same sequence but reads tags, so it cannot be asked how
         ///     long the walk is without paying for a window nobody wanted.
+        ///     Each index appears once: under shuffle and repeat all the walk
+        ///     ends with the current shuffle cycle.
         /// </summary>
         NowPlayingOrder GetNowPlayingListOrder();
 

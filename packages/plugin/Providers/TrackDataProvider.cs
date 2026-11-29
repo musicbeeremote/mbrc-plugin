@@ -260,9 +260,11 @@ namespace MusicBeePlugin.Providers
             foreach (var step in PlayOrder())
             {
                 position++;
+                if (position > windowEnd)
+                    yield break;
                 if (position > offset)
                     yield return ReadOrderedTrack(step);
-                if (position >= windowEnd)
+                if (position == windowEnd)
                     yield break;
             }
         }

@@ -48,6 +48,22 @@ namespace MusicBeeRemote.Core.Tests.Providers
         }
 
         [Fact]
+        public void GetNowPlayingListOrder_ShuffleRepeatAllReshuffles_StopsAtTheEndOfTheCycle()
+        {
+            // As seen live: the rest of this cycle, then a new cycle that opens on the current index.
+            var steps = new[] { 3, 4, Current, 0, 4, 1, 3 };
+            var api = Queue(offset => steps[(offset - 1) % steps.Length]);
+
+            new TrackDataProvider(api).GetNowPlayingListOrder().positions.Should().Equal(2, 3, 4);
+        }
+
+        [Fact]
+        public void GetNowPlayingListOrdered_WindowEndingBeforeTheStart_IsEmpty()
+        {
+            new TrackDataProvider(RepeatAll()).GetNowPlayingListOrdered(-10, 5).Should().BeEmpty();
+        }
+
+        [Fact]
         public void GetNowPlayingListOrder_NoRepeat_StopsAtTheEnd()
         {
             var api = Queue(offset => Current + offset < TrackCount ? Current + offset : -1);

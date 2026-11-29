@@ -186,7 +186,7 @@ namespace MusicBeePlugin.Ffi
             var data = (ordered
                 ? _track.GetNowPlayingListOrdered(p.offset, p.limit)
                 : _track.GetNowPlayingListPage(p.offset, p.limit)).ToList();
-            // The ordered walk stops at the end of the queue, so its total is the
+            // The ordered walk stops at the end of the queue (or shuffle cycle), so its total is the
             // walk's length, not the full-queue count. Reporting the latter ships
             // total=N beside fewer than N items, and an iOS client sizing its list
             // off total then indexes past the end.
