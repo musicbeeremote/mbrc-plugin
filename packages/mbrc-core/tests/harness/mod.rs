@@ -6,7 +6,7 @@
 #[path = "../../src/test_dir.rs"]
 pub mod test_dir;
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -160,4 +160,142 @@ pub fn listen_silently(reader: &mut BufReader<TcpStream>, window: Duration) -> (
         }
     }
     (saw_ping, false)
+}
+
+/// Reads one frame as the bytes the server wrote, terminator dropped.
+pub fn read_line_raw(reader: &mut BufReader<TcpStream>) -> String {
+    let mut line = String::new();
+    reader.read_line(&mut line).expect("read frame");
+    line.trim_end_matches(['\r', '\n']).to_string()
+}
+
+/// Sends one HTTP/1.1 request and returns `(status line, body)`.
+///
+/// The server keeps the connection alive, so the body is read to its declared
+/// length rather than to EOF.
+pub fn http(port: u16, request: &str) -> (String, String) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut status = String::new();
+    let mut length = 0usize;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+            break;
+        }
+        if status.is_empty() {
+            status = line.trim_end().to_string();
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap_or(0);
+        }
+    }
+    let mut body = vec![0u8; length];
+    reader.read_exact(&mut body).unwrap();
+    (status, String::from_utf8_lossy(&body).into_owned())
+}
+
+/// `POST /api/v6/{op}` with a JSON body, returning `(status line, body)`.
+pub fn http_op(port: u16, op: &str, body: &str, headers: &str) -> (String, String) {
+    http(
+        port,
+        &format!(
+            "POST /api/v6/{op} HTTP/1.1\r\nHost: 127.0.0.1\r\n{headers}Content-Length: {}\r\n\
+             Content-Type: application/json\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        ),
+    )
+}
+
+/// A WebSocket client with just enough of RFC 6455 to send and read text.
+pub struct WsClient {
+    stream: TcpStream,
+}
+
+impl WsClient {
+    /// Upgrades `GET /ws`, presenting `token` as the browser's cookie.
+    ///
+    /// Panics unless the server answers 101.
+    pub fn open(port: u16, token: Option<&str>) -> Self {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let cookie = token.map_or(String::new(), |t| format!("Cookie: mbrc_token={t}\r\n"));
+        stream
+            .write_all(
+                format!(
+                    "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{cookie}\
+                     Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+                     Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).expect("upgrade response");
+            head.push(byte[0]);
+        }
+        let head = String::from_utf8_lossy(&head);
+        assert!(head.starts_with("HTTP/1.1 101"), "no upgrade: {head}");
+        Self { stream }
+    }
+
+    /// Sends `text` as one masked text message, as a browser must.
+    pub fn send(&mut self, text: &str) {
+        const MASK: [u8; 4] = [0x37, 0xfa, 0x21, 0x3d];
+        let payload = text.as_bytes();
+        let mut frame = vec![0x81];
+        match u16::try_from(payload.len()) {
+            Ok(len) if len < 126 => frame.push(0x80 | len as u8),
+            Ok(len) => {
+                frame.push(0x80 | 126);
+                frame.extend(len.to_be_bytes());
+            }
+            Err(_) => panic!("a test message this long is a mistake"),
+        }
+        frame.extend(MASK);
+        frame.extend(payload.iter().zip(MASK.iter().cycle()).map(|(b, m)| b ^ m));
+        self.stream.write_all(&frame).unwrap();
+    }
+
+    /// The next text message, or `None` once the server closes.
+    pub fn recv(&mut self) -> Option<String> {
+        loop {
+            let mut head = [0u8; 2];
+            self.stream.read_exact(&mut head).ok()?;
+            let len = match head[1] & 0x7f {
+                126 => {
+                    let mut ext = [0u8; 2];
+                    self.stream.read_exact(&mut ext).ok()?;
+                    u64::from(u16::from_be_bytes(ext))
+                }
+                127 => {
+                    let mut ext = [0u8; 8];
+                    self.stream.read_exact(&mut ext).ok()?;
+                    u64::from_be_bytes(ext)
+                }
+                short => u64::from(short),
+            };
+            let mut payload = vec![0u8; usize::try_from(len).unwrap()];
+            self.stream.read_exact(&mut payload).ok()?;
+            match head[0] & 0x0f {
+                0x1 => return Some(String::from_utf8(payload).expect("text is UTF-8")),
+                0x8 => return None,
+                _ => {}
+            }
+        }
+    }
+
+    /// Sends `text` and returns the message that answers it.
+    pub fn round_trip(&mut self, text: &str) -> String {
+        self.send(text);
+        self.recv().expect("an answer")
+    }
 }

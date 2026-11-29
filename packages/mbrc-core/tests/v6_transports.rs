@@ -1,0 +1,138 @@
+//! Integration test: one V6 request gets one answer, whichever transport carries it.
+//!
+//! The protocol says a WebSocket is the TCP socket transport exactly and that
+//! HTTP-RPC carries the same `data` and error object. These tests send the same
+//! requests over all three to the real server and compare what comes back.
+
+#![allow(clippy::unwrap_used)]
+
+mod harness;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use mbrc_core::config::Config;
+use mbrc_core::server;
+use mbrc_core::state::Core;
+
+use harness::{WsClient, connect, http_op, read_line_raw, send, start_core};
+
+/// Requests whose answers do not depend on the transport, after a handshake.
+const REQUESTS: &[&str] = &[
+    r#"{"id":1,"kind":"request","op":"player_status","data":{}}"#,
+    r#"{"id":2,"kind":"request","op":"no_such_op","data":{}}"#,
+    r#"{"id":3,"kind":"request","op":"track_details","data":{"src":"\\\\evil\\share\\a.mp3"}}"#,
+    r#"{"id":4,"kind":"request","op":"ping","data":{"n":1}}"#,
+    r#"{"id":5,"kind":"request","data":{}}"#,
+    r#"{"id":6,"kind":"request","op":"system_auto_shutdown","data":{}}"#,
+    r#"{"id":7,"kind":"request","op":"pair","data":{}}"#,
+    r#"{"id":0,"kind":"request","op":"player_status","data":{}}"#,
+    r#"{"id":8,"kind":"request","op":"handshake","data":{}}"#,
+    "not json",
+    r#"{"id":9,"kind":"request","op":"player_next","data":{}}"#,
+];
+
+fn handshake(client_id: &str) -> String {
+    format!(
+        r#"{{"id":0,"kind":"request","op":"handshake","data":{{"protocol_version":6,"client_id":"{client_id}","client_type":"web"}}}}"#
+    )
+}
+
+fn start(
+    config: impl Fn(u16) -> Config,
+    prepare: impl Fn(&Core),
+) -> (u16, Arc<Core>, server::NetHandle) {
+    start_core(|port| {
+        let core = harness::null_core(config(port));
+        prepare(&core);
+        core
+    })
+}
+
+/// The replies to `requests` on a fresh handshaked TCP socket, as written.
+fn over_tcp(port: u16, requests: &[&str]) -> Vec<String> {
+    let (mut writer, mut reader) = connect(port, Duration::from_secs(5));
+    send(&mut writer, &handshake("tcp-client"));
+    read_line_raw(&mut reader);
+    requests
+        .iter()
+        .map(|request| {
+            send(&mut writer, request);
+            read_line_raw(&mut reader)
+        })
+        .collect()
+}
+
+/// The replies to `requests` on a fresh handshaked WebSocket, as written.
+fn over_ws(port: u16, token: Option<&str>, requests: &[&str]) -> Vec<String> {
+    let mut ws = WsClient::open(port, token);
+    ws.round_trip(&handshake("ws-client"));
+    requests
+        .iter()
+        .map(|request| ws.round_trip(request))
+        .collect()
+}
+
+/// What HTTP-RPC answers for a socket request, as the socket would frame it.
+fn over_http_framed(port: u16, request: &str) -> Value {
+    let request: Value = serde_json::from_str(request).unwrap();
+    let op = request["op"].as_str().unwrap();
+    let (status, body) = http_op(port, op, &request["data"].to_string(), "");
+    let body: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{status}: {e}"));
+    let mut framed = json!({ "id": request["id"], "kind": "response" });
+    match body.get("error") {
+        Some(error) if !status.starts_with("HTTP/1.1 2") => framed["error"] = error.clone(),
+        _ => framed["data"] = body,
+    }
+    framed
+}
+
+#[test]
+fn a_websocket_answers_every_request_byte_for_byte_as_tcp_does() {
+    let (port, _, net) = start(Config::for_test, |_| {});
+
+    let tcp = over_tcp(port, REQUESTS);
+    let ws = over_ws(port, None, REQUESTS);
+    net.stop();
+
+    for ((request, tcp), ws) in REQUESTS.iter().zip(&tcp).zip(&ws) {
+        assert_eq!(tcp, ws, "{request}");
+    }
+}
+
+#[test]
+fn under_party_mode_a_websocket_is_refused_in_the_same_words_as_tcp() {
+    let (port, _, net) = start(Config::for_test, |core| core.party_mode.set_enabled(true));
+
+    let tcp = over_tcp(port, REQUESTS);
+    let ws = over_ws(port, None, REQUESTS);
+    net.stop();
+
+    assert!(tcp[10].contains("forbidden"), "{}", tcp[10]);
+    for ((request, tcp), ws) in REQUESTS.iter().zip(&tcp).zip(&ws) {
+        assert_eq!(tcp, ws, "{request}");
+    }
+}
+
+/// Every op HTTP-RPC offers answers with the `data` or error object the socket
+/// frames, Party Mode's refusal included.
+#[test]
+fn http_carries_the_socket_s_data_and_error_objects() {
+    let requests = [REQUESTS[0], REQUESTS[2], REQUESTS[5], REQUESTS[10]];
+    for party_mode in [false, true] {
+        let (port, _, net) = start(Config::for_test, |core| {
+            core.party_mode.set_enabled(party_mode);
+        });
+
+        let tcp = over_tcp(port, &requests);
+        let http: Vec<Value> = requests.iter().map(|r| over_http_framed(port, r)).collect();
+        net.stop();
+
+        for ((request, tcp), http) in requests.iter().zip(&tcp).zip(&http) {
+            let tcp: Value = serde_json::from_str(tcp).unwrap();
+            assert_eq!(&tcp, http, "party mode {party_mode}: {request}");
+        }
+    }
+}
