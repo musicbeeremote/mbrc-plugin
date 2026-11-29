@@ -129,6 +129,25 @@ describe('reading up to a row', () => {
     expect(call).toHaveBeenCalledTimes(1)
   })
 
+  // The re-read leaves fewer rows than were held, which read as the end of the
+  // queue: the jump then said the playing track was not in the list.
+  it('reads on after the queue changes under it', async () => {
+    const queue = useQueueStore()
+    call.mockResolvedValue(page(200, 1000))
+    await queue.load()
+    call.mockResolvedValueOnce(page(200, 1000, { offset: 200 }))
+    await queue.load(true)
+    call.mockResolvedValueOnce(page(200, 1000, { offset: 400, version: 'v2' }))
+    call.mockResolvedValueOnce(page(200, 1000, { version: 'v2' }))
+    call.mockResolvedValueOnce(page(200, 1000, { offset: 200, version: 'v2' }))
+    call.mockResolvedValueOnce(page(200, 1000, { offset: 400, version: 'v2' }))
+
+    await queue.loadUntil(() => queue.items.some((item) => item.order === 450))
+
+    expect(queue.items).toHaveLength(600)
+    expect(queue.version).toBe('v2')
+  })
+
   it('stops at the end of a queue that never holds it', async () => {
     const queue = useQueueStore()
     call.mockResolvedValue(page(200, 300))

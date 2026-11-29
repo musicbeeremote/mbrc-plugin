@@ -166,10 +166,11 @@ export const useQueueStore = defineStore('queue', () => {
     if (done() || !hasMore.value) return
 
     const held = items.value.length
+    const readAt = version.value
     await load(true)
-    // A page that added nothing would spin here: the list is shorter than its
-    // own total, which a mutation racing the read can leave behind.
-    if (items.value.length <= held) return
+    // Same version and no new rows would spin: a mutation racing the read left
+    // the list short of its own total. A new version re-read from the start.
+    if (version.value === readAt && items.value.length <= held) return
     await loadUntil(done)
   }
 
