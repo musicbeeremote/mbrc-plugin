@@ -227,9 +227,7 @@ impl V6Session {
     /// Whether this connection's pairing was revoked while it was open.
     fn pairing_was_revoked(&self) -> bool {
         match (&self.principal, &self.pairing) {
-            (Some(Principal::Paired(id)), Some((pairing, _))) => {
-                !self.settled_by_transport && !pairing.holds(id)
-            }
+            (Some(Principal::Paired(id)), Some((pairing, _))) => !pairing.holds(id),
             _ => false,
         }
     }
@@ -1115,11 +1113,12 @@ mod tests {
     fn a_browser_socket_cannot_pair_as_an_app() {
         let clients = identities("pair-browser");
         let pairing = Arc::new(Pairing::default());
+        let browser = pairing.redeem(&pairing.new_code(), "browser", LAN).unwrap();
         let code = pairing.new_code();
         let mut s = V6Session::default()
             .with_party_mode(&party_gate())
             .with_pairing(&pairing, LAN)
-            .with_principal(Principal::Paired("paired".into()));
+            .with_principal(Principal::Paired(browser.id));
         handshake_with(&mut s, &clients, None);
         assert_eq!(pair_with(&mut s, &code)["error"]["code"], "not_allowed");
     }

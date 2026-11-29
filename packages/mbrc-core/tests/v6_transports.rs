@@ -149,3 +149,43 @@ fn http_names_an_unknown_op_in_the_socket_s_words() {
     assert_eq!(tcp["error"]["message"], "unknown op: no_such_op");
     assert_eq!(tcp, http);
 }
+
+/// A browser paired through `POST /api/pair`, as the token its cookie carries
+/// and the id the panel unpairs it by.
+fn paired_browser(core: &Core) -> (String, String) {
+    let code = core.pairing.new_code();
+    let paired = core
+        .pairing
+        .redeem(&code, "browser", "127.0.0.1".parse().unwrap())
+        .unwrap();
+    (paired.token, paired.id)
+}
+
+/// The panel's unpair has to reach an open WebSocket as it reaches a TCP
+/// socket, or the browser keeps its role until it reloads.
+#[test]
+fn a_websocket_unpaired_while_open_is_closed_on_its_next_frame() {
+    for config in [Config::for_test, with_pairing] {
+        let (port, core, net) = start(config, |_| {});
+        let (token, id) = paired_browser(&core);
+        let mut ws = WsClient::open(port, Some(&token));
+        ws.round_trip(&handshake("ws-client"));
+        let before = ws.round_trip(REQUESTS[0]);
+
+        assert!(core.pairing.revoke(&id));
+        let after: Value = serde_json::from_str(&ws.round_trip(REQUESTS[0])).unwrap();
+        let closed = ws.recv().is_none();
+        net.stop();
+
+        assert!(!before.contains("error"), "{before}");
+        assert_eq!(after["error"]["code"], "pairing_required", "{after}");
+        assert!(closed, "the socket stayed open");
+    }
+}
+
+fn with_pairing(port: u16) -> Config {
+    Config {
+        web_auth_required: true,
+        ..Config::for_test(port)
+    }
+}
