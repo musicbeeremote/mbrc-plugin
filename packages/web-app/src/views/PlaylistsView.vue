@@ -261,11 +261,8 @@ function back() {
 }
 
 async function queueTrack(src: string, mode: QueueMode) {
-  if (mode === QueueMode.Now) await library.playNow([src], src)
-  else {
-    await library.queue([src], mode)
-    noteQueued(1, mode)
-  }
+  await (mode === QueueMode.Now ? library.playNow([src], src) : library.queue([src], mode))
+  noteQueued(1, mode)
 }
 
 function onRowPress(src: string, order: number, event: MouseEvent) {

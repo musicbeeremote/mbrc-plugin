@@ -12,6 +12,7 @@ import { QueueMode } from '../api/types'
 import type { PodcastEpisode } from '../api/types'
 import EmptyState from '../components/EmptyState.vue'
 import QueueMenu from '../components/QueueMenu.vue'
+import { noteQueued } from '../composables/queuedNotice'
 import { openPodcastFromRoute, podcastsRoute } from '../router/locations'
 import { usePodcastStore } from '../stores/podcast'
 import { usePermissionsStore } from '../stores/permissions'
@@ -27,6 +28,11 @@ const EPISODE_MODES = [QueueMode.Now, QueueMode.Next, QueueMode.Last]
 /** Tapping an episode plays it now, for a role that may replace the queue. */
 function playEpisode(index: number) {
   if (permissions.canQueue(QueueMode.Now, 1)) void podcast.play(index)
+}
+
+async function queueEpisode(index: number, mode: QueueMode) {
+  await podcast.play(index, mode)
+  noteQueued(1, mode)
 }
 
 const openId = computed(() => openPodcastFromRoute(route.query))
@@ -202,7 +208,7 @@ function published(episode: PodcastEpisode): string {
             <QueueMenu
               :label="$t('podcasts.action.queue', { title: episode.title })"
               :modes="EPISODE_MODES"
-              @select="(mode) => podcast.play(episode.index, mode)"
+              @select="(mode) => queueEpisode(episode.index, mode)"
             />
           </div>
         </li>

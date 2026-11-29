@@ -13,13 +13,20 @@ interface QueueRow {
   src: string
 }
 
-/** Whether the row the player names, by order and path, is among `rows`. */
-export function holdsPlaying(
+/**
+ * Whether enough of the queue is held to place the playing row, so paging can stop.
+ *
+ * Either the row the order names is held, or everything up to that order is and
+ * a row with the path stands in for an order that has gone stale.
+ */
+export function reachedPlaying(
   rows: readonly QueueRow[],
   order: number | null,
   src: string | undefined,
 ): boolean {
-  return src !== undefined && rows.some((row) => row.order === order && row.src === src)
+  if (src === undefined) return true
+  if (rows.some((row) => row.order === order && row.src === src)) return true
+  return (order === null || rows.length > order) && rows.some((row) => row.src === src)
 }
 
 /** The playing row among `rows`, or -1. */

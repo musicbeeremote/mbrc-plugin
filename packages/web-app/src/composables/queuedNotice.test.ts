@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { QueueMode } from '../api/types'
 
-import { QUEUED_NOTICE_MS, noteQueued, useQueuedNotice } from './queuedNotice'
+import { QUEUED_NOTICE_MS, noteQueued, queuedNotice } from './queuedNotice'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -15,7 +15,7 @@ afterEach(() => {
 
 describe('the queued notice', () => {
   it('shows the count for play next and add to queue, then goes', () => {
-    const notice = useQueuedNotice()
+    const notice = queuedNotice
 
     noteQueued(12, QueueMode.Last)
     expect(notice.value).toStrictEqual({ count: 12 })
@@ -32,11 +32,11 @@ describe('the queued notice', () => {
     noteQueued(3, QueueMode.Now)
     noteQueued(40, QueueMode.AddAll)
 
-    expect(useQueuedNotice().value).toBeNull()
+    expect(queuedNotice.value).toBeNull()
   })
 
   it('restarts for a second placement, as a new notice even at the same count', () => {
-    const notice = useQueuedNotice()
+    const notice = queuedNotice
     noteQueued(2, QueueMode.Last)
     const first = notice.value
     vi.advanceTimersByTime(QUEUED_NOTICE_MS - 1)

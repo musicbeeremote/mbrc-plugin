@@ -21,7 +21,7 @@ import NowPlayingBar from './components/NowPlayingBar.vue'
 import SettingsMenu from './components/SettingsMenu.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import { linkNotice, linkState } from './composables/linkNotice'
-import { useQueuedNotice } from './composables/queuedNotice'
+import { queuedNotice as queued } from './composables/queuedNotice'
 import { useAnnouncer } from './composables/useAnnouncer'
 import { usePreferences } from './composables/usePreferences'
 import { useShortcuts } from './composables/useShortcuts'
@@ -155,7 +155,6 @@ announceWhen(
   () => t('common.state.updated', { version: update.available.value }),
 )
 
-const queued = useQueuedNotice()
 watch(queued, (shown) => {
   if (shown) announce(t('library.queued', shown.count))
 })
@@ -368,7 +367,6 @@ function onPaired() {
         >
           <p
             v-if="queued"
-            :key="queued.count"
             class="pointer-events-none absolute inset-x-0 bottom-3 mx-auto w-fit max-w-[calc(100%-1.5rem)] rounded-full bg-ink px-4 py-2 text-center text-sm text-surface shadow-lg"
             aria-hidden="true"
           >

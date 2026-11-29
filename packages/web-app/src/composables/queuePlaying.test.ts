@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { holdsPlaying, playingRow } from './queuePlaying'
+import { playingRow, reachedPlaying } from './queuePlaying'
 
 const rows = (...srcs: string[]) => srcs.map((src, order) => ({ order, src }))
 
@@ -25,10 +25,22 @@ describe('which queue row is playing', () => {
   })
 })
 
-describe('whether the playing row is held yet', () => {
-  it('waits for the exact row, not a path-only stand-in', () => {
-    expect(holdsPlaying(rows('/a', '/b'), 1, '/b')).toBe(true)
-    expect(holdsPlaying(rows('/a', '/b'), 300, '/b')).toBe(false)
-    expect(holdsPlaying(rows('/a'), 0, undefined)).toBe(false)
+describe('when paging can stop', () => {
+  it('stops once the row the order names is held', () => {
+    expect(reachedPlaying(rows('/a', '/b'), 1, '/b')).toBe(true)
+  })
+
+  it('reads on while the order is past what is held', () => {
+    expect(reachedPlaying(rows('/a', '/b'), 300, '/b')).toBe(false)
+  })
+
+  // A reorder in MusicBee refreshes the queue but not the player, so the order
+  // can name a row that no longer holds the track; the path then stands in.
+  it('stops on the path once the stale order is held', () => {
+    expect(reachedPlaying(rows('/a', '/b', '/c'), 1, '/c')).toBe(true)
+  })
+
+  it('has nothing to look for when nothing plays', () => {
+    expect(reachedPlaying([], null, undefined)).toBe(true)
   })
 })

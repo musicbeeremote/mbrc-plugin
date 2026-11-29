@@ -19,7 +19,7 @@ import CoverPlaceholder from '../components/CoverPlaceholder.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PlayingIndicator from '../components/PlayingIndicator.vue'
 import { heardRows } from '../composables/queueHeard'
-import { holdsPlaying, playingRow } from '../composables/queuePlaying'
+import { playingRow, reachedPlaying } from '../composables/queuePlaying'
 import { useQueueSelection } from '../composables/queueSelection'
 import { useRunTime } from '../composables/runTime'
 import { useAnnouncer } from '../composables/useAnnouncer'
@@ -120,16 +120,8 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', onKeydown))
 onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
-/**
- * Which row is playing, by path rather than by index.
- *
- * MusicBee's current index follows a moved file rather than the playing track,
- * so for a moment after a reorder it names the wrong row. The path is what is
- * actually coming out of the speakers.
- */
-function isPlaying(src: string): boolean {
-  return src === player.track?.src
-}
+/** The playing row among those shown, or -1 until it is paged in. */
+const playing = computed(() => playingRow(rows.value, player.listOrder, player.track?.src))
 
 /**
  * Rows already heard, dimmed. Worked out here rather than refetched: the ranks
@@ -156,11 +148,6 @@ const { list, containerProps, wrapperProps, scrollTo } = useLazyRows(
 
 const { announce, announceWhen } = useAnnouncer()
 
-/** The playing row, worked out from what is held: -1 until it is paged in. */
-function playingIndex(): number {
-  return playingRow(rows.value, player.listOrder, player.track?.src)
-}
-
 /**
  * Scrolls to the playing row on open, when it is already held and the reader
  * has not scrolled. Focus stays where it is: opening a tab is not asking to
@@ -168,23 +155,20 @@ function playingIndex(): number {
  */
 async function showPlayingOnOpen() {
   await nextTick()
-  const index = playingIndex()
+  const index = playing.value
   if (index < 0 || term.value !== '' || containerProps.ref.value?.scrollTop !== 0) return
   scrollTo(index, { block: 'center' })
 }
 
-const seeking = ref(false)
-
-/** Pages in up to the playing track, scrolls it into view and moves focus to it. */
+/**
+ * Pages in up to the playing track, scrolls it into view and moves focus to it.
+ *
+ * Paging judges the whole queue rather than the rows a search shows, so a
+ * search that hides the track does not read on to the end looking for it.
+ */
 async function showPlaying() {
-  if (seeking.value) return
-  seeking.value = true
-  try {
-    await queue.loadUntil(() => holdsPlaying(rows.value, player.listOrder, player.track?.src))
-  } finally {
-    seeking.value = false
-  }
-  const index = playingIndex()
+  await queue.loadUntil(() => reachedPlaying(queue.items, player.listOrder, player.track?.src))
+  const index = playing.value
   if (index < 0) {
     announce(t('queue.playingMissing'))
     return
@@ -334,7 +318,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
         :aria-label="$t('queue.action.showPlaying')"
         :title="$t('queue.action.showPlaying')"
-        :aria-busy="seeking"
+        :aria-busy="queue.loading"
         @click="showPlaying"
       >
         <IconLocate class="size-4" />
@@ -465,7 +449,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
           />
           <CoverPlaceholder v-else :name="item.artist_display" />
           <div
-            v-if="isPlaying(item.src)"
+            v-if="index === playing"
             class="absolute inset-0 grid place-items-center bg-surface/90"
           >
             <PlayingIndicator class="text-accent" />
@@ -474,12 +458,12 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         <button
           class="min-w-0 flex-1 text-left"
           data-row-main
-          :aria-current="isPlaying(item.src) || undefined"
+          :aria-current="index === playing || undefined"
           @click="onRowPress(item.order, $event)"
         >
           <p
             class="truncate text-sm"
-            :class="isPlaying(item.src) ? 'font-bold text-accent' : 'font-medium'"
+            :class="index === playing ? 'font-bold text-accent' : 'font-medium'"
           >
             {{ trackLabel(item.title, item.src) }}
           </p>

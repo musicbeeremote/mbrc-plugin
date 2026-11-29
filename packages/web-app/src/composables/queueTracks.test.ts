@@ -7,7 +7,7 @@ import { Capability } from '../api/permissions'
 import { QueueMode } from '../api/types'
 import { usePermissionsStore } from '../stores/permissions'
 
-import { useQueuedNotice } from './queuedNotice'
+import { queuedNotice } from './queuedNotice'
 import { queueTrack, trackOrLevel, wholeScope } from './queueTracks'
 import type { ScopeQueuer } from './queueTracks'
 
@@ -24,7 +24,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   call.mockReset()
   call.mockResolvedValue({ count: 0 })
-  useQueuedNotice().value = null
+  queuedNotice.value = null
 })
 
 describe('how many tracks a library row queues', () => {
@@ -63,12 +63,12 @@ describe('queueing a library track', () => {
 
   it('says the track was queued once the server took it', async () => {
     await queueTrack('a.mp3', QueueMode.Next)
-    expect(useQueuedNotice().value).toStrictEqual({ count: 1 })
+    expect(queuedNotice.value).toStrictEqual({ count: 1 })
   })
 
   it('says nothing when the server refused it', async () => {
     call.mockRejectedValue(new Error('refused'))
     await expect(queueTrack('a.mp3', QueueMode.Last)).rejects.toThrow('refused')
-    expect(useQueuedNotice().value).toBeNull()
+    expect(queuedNotice.value).toBeNull()
   })
 })

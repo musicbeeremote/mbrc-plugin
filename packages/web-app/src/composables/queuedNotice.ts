@@ -9,7 +9,6 @@
  */
 
 import { shallowRef } from 'vue'
-import type { ShallowRef } from 'vue'
 
 import { QueueMode } from '../api/types'
 
@@ -17,20 +16,12 @@ import { QueueMode } from '../api/types'
 export const QUEUED_NOTICE_MS = 3000
 
 /** A fresh object per placement, so queueing the same count twice still shows twice. */
-export interface QueuedNotice {
-  count: number
-}
-
-const notice = shallowRef<QueuedNotice | null>(null)
+export const queuedNotice = shallowRef<{ count: number } | null>(null)
 let hide: ReturnType<typeof setTimeout> | undefined = undefined
 
 export function noteQueued(count: number, mode: QueueMode): void {
   if (mode === QueueMode.Now || mode === QueueMode.AddAll) return
   clearTimeout(hide)
-  notice.value = { count }
-  hide = setTimeout(() => (notice.value = null), QUEUED_NOTICE_MS)
-}
-
-export function useQueuedNotice(): ShallowRef<QueuedNotice | null> {
-  return notice
+  queuedNotice.value = { count }
+  hide = setTimeout(() => (queuedNotice.value = null), QUEUED_NOTICE_MS)
 }
