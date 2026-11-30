@@ -221,7 +221,7 @@ impl NowPlaying {
         let moved_on = fetched
             .track_info
             .as_ref()
-            .is_some_and(|t| t.path != self.track_info.path);
+            .is_some_and(|t| !same_song(t, &self.track_info));
         set(&mut self.track_info, fetched.track_info);
         settle(&mut self.track_details, fetched.track_details, moved_on);
         settle(&mut self.rating, fetched.rating, moved_on);
@@ -230,6 +230,14 @@ impl NowPlaying {
         settle(&mut self.lyrics, fetched.lyrics, moved_on);
         set(&mut self.player, fetched.player);
     }
+}
+
+/// Whether two reads describe one song.
+///
+/// The path alone is not enough: a stream keeps its URL while the songs it
+/// plays change, and only the artist and title say a new one began.
+fn same_song(a: &TrackInfo, b: &TrackInfo) -> bool {
+    a.path == b.path && a.artist == b.artist && a.title == b.title
 }
 
 /// Overwrites `slot` only when the refresh produced a value; a provider error
@@ -283,6 +291,22 @@ mod tests {
         assert_eq!(s.track_info.path, "b.mp3");
         assert_eq!(s.cover.cover, "");
         assert_eq!(s.rating, "");
+    }
+
+    /// A stream keeps one path while its songs change under it.
+    #[test]
+    fn a_new_song_on_the_same_stream_does_not_keep_the_last_one_s_art() {
+        let mut s = on_track("http://radio.example/live");
+        s.track_info.title = "First Song".into();
+        let next = TrackInfo {
+            title: "Second Song".into(),
+            ..s.track_info.clone()
+        };
+        s.take(Fetched {
+            track_info: Some(next),
+            ..Default::default()
+        });
+        assert_eq!(s.cover.cover, "");
     }
 
     #[test]
