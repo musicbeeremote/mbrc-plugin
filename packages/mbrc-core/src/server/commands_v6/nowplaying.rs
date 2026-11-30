@@ -13,8 +13,7 @@ use serde_json::Value;
 use mbrc_wire::v6::ErrorCode;
 
 use super::{
-    OpResult, V6Error, host_error, i32_saturating, opt_bool, reply, req_i64, req_str, to_json,
-    track,
+    OpResult, V6Error, host_error, i32_saturating, opt_bool, reply, req_i64, req_str, track,
 };
 use crate::cover::store::CoverStore;
 use crate::nowplaying::NowPlayingCache;
@@ -86,18 +85,13 @@ fn state(
                 tags
             })
     };
-    let artwork = now_playing.map(|c| c.cover().cover).unwrap_or_default();
-    let hash = tags
-        .as_ref()
-        .and_then(|t| track::playing_cover_hash(&track::Covers::new(store, p), t, &artwork));
-    let pos = p.playback_position().map_err(host_error)?;
-    let position = Position::of(&pos);
+    let position = Position::of(&p.playback_position().map_err(host_error)?);
     let track = tags.as_ref().map(|tags| {
+        let artwork = now_playing.map(|c| c.cover().cover).unwrap_or_default();
+        let hash = track::playing_cover_hash(&track::Covers::new(store, p), tags, &artwork);
         let images = store.map(CoverStore::artists);
-        let mut track = track::Track::live(tags, hash.as_deref(), track::Credits::All(images));
-        if let Some(total) = position.duration_ms {
-            track.duration_ms = Some(total);
-        }
+        let mut track = track::Track::live(tags, hash, track::Credits::All(images));
+        track.duration_ms = position.duration_ms.or(track.duration_ms);
         track
     });
     let list_order = if opt_bool(data, "include_list_order")?.unwrap_or(false) {
@@ -285,7 +279,7 @@ fn position(p: &dyn Providers) -> OpResult {
 
 fn lyrics(p: &dyn Providers) -> OpResult {
     let raw = p.now_playing_synced_lyrics().map_err(host_error)?;
-    Ok(parse_lyrics(&raw.lyrics))
+    reply(&parse_lyrics(&raw.lyrics))
 }
 
 fn seek(data: &Value, p: &dyn Providers) -> OpResult {
@@ -379,7 +373,7 @@ fn format_rating(r: f64) -> String {
 
 /// Lyrics as a V6 reply: synced lines carry `at_ms`, plain lines do not.
 #[derive(Serialize)]
-pub(crate) struct Lyrics<'a> {
+struct Lyrics<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
     lines: Vec<LyricLine<'a>>,
@@ -392,21 +386,21 @@ struct LyricLine<'a> {
     at_ms: Option<i64>,
 }
 
-const NO_LYRICS: Lyrics<'static> = Lyrics {
-    kind: "none",
-    lines: Vec::new(),
-};
+impl Lyrics<'_> {
+    fn none() -> Self {
+        Self {
+            kind: "none",
+            lines: Vec::new(),
+        }
+    }
+}
 
 /// Parse lyrics (possibly LRC-timestamped) into structured V6 lines:
 /// `{ type: "synced"|"plain"|"none", lines: [{ text, at_ms? }] }`.
-pub(crate) fn parse_lyrics(raw: &str) -> Value {
-    to_json(&structured_lyrics(raw))
-}
-
-fn structured_lyrics(raw: &str) -> Lyrics<'_> {
+fn parse_lyrics(raw: &str) -> Lyrics<'_> {
     let text = raw.trim();
     if text.is_empty() {
-        return NO_LYRICS;
+        return Lyrics::none();
     }
     let mut lines = Vec::new();
     let mut any_synced = false;
@@ -425,7 +419,7 @@ fn structured_lyrics(raw: &str) -> Lyrics<'_> {
         });
     }
     if lines.is_empty() {
-        return NO_LYRICS;
+        return Lyrics::none();
     }
     Lyrics {
         kind: if any_synced { "synced" } else { "plain" },
@@ -519,42 +513,42 @@ mod tests {
     use crate::protocol::messages::Lyrics;
     use crate::providers::MockProviders;
 
+    fn parsed(raw: &str) -> Value {
+        super::super::to_json(&parse_lyrics(raw))
+    }
+
     fn run(op: &str, data: Value, m: &MockProviders) -> OpResult {
         dispatch(op, &data, m, None, None).expect("now_playing op should be recognized")
     }
 
     #[test]
     fn parse_lyrics_synced_plain_and_none() {
-        let synced = parse_lyrics("[00:12.34] hello\n[00:15.90]world");
+        let synced = parsed("[00:12.34] hello\n[00:15.90]world");
         assert_eq!(synced["type"], "synced");
         assert_eq!(synced["lines"][0]["at_ms"], 12_340);
         assert_eq!(synced["lines"][0]["text"], "hello");
         assert_eq!(synced["lines"][1]["at_ms"], 15_900);
 
-        let plain = parse_lyrics("line one\nline two");
+        let plain = parsed("line one\nline two");
         assert_eq!(plain["type"], "plain");
         assert_eq!(plain["lines"][1]["text"], "line two");
         assert!(plain["lines"][0].get("at_ms").is_none());
 
-        assert_eq!(parse_lyrics("")["type"], "none");
-        assert_eq!(parse_lyrics("   \n  ")["type"], "none");
+        assert_eq!(parsed("")["type"], "none");
+        assert_eq!(parsed("   \n  ")["type"], "none");
     }
 
     /// The spec promises `lines` on every reply, so a client never checks for it.
     #[test]
     fn no_lyrics_still_carry_an_empty_lines() {
         for raw in ["", "[ti:Song][ar:Artist]"] {
-            assert_eq!(
-                parse_lyrics(raw),
-                json!({ "type": "none", "lines": [] }),
-                "{raw}"
-            );
+            assert_eq!(parsed(raw), json!({ "type": "none", "lines": [] }), "{raw}");
         }
     }
 
     #[test]
     fn parse_lyrics_skips_metadata_tags() {
-        let v = parse_lyrics("[ti:Song][ar:Artist]\n[00:01.00] real line");
+        let v = parsed("[ti:Song][ar:Artist]\n[00:01.00] real line");
         assert_eq!(v["type"], "synced");
         assert_eq!(v["lines"].as_array().unwrap().len(), 1);
         assert_eq!(v["lines"][0]["text"], "real line");

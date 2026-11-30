@@ -363,10 +363,7 @@ fn shaped_field(field: &TagField, raw: &str, display: &str, multi: bool) -> Valu
     match field.form {
         Form::Plain => shaped(raw, multi),
         Form::Names => json!(credits::lead_names(&credits::or_display(raw, display))),
-        Form::Credits => {
-            let all = credits::or_display(raw, display);
-            json!(all.iter().map(Credit::to_json).collect::<Vec<Value>>())
-        }
+        Form::Credits => super::to_json(&credits::or_display(raw, display)),
     }
 }
 

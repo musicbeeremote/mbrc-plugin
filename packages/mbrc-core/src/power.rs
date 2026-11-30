@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use mbrc_wire::v6::ErrorCode;
 use redb::{Durability, ReadableTable};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::sync::Notify;
 
 use crate::protocol::messages::PlayState;
@@ -186,17 +186,37 @@ pub struct Status {
 }
 
 impl Status {
+    /// The status as the V6 ops and `auto_shutdown_changed` carry it.
     pub fn to_json(&self) -> Value {
-        json!({
-            "active": self.action.is_some(),
-            "action": self.action.map(PowerAction::as_str),
-            "remaining_ms": u64::try_from(self.remaining.as_millis()).unwrap_or(u64::MAX),
-            "final_countdown": self.final_countdown,
-            "waiting_for_track": self.waiting_for_track,
-            "fade_out": self.options.fade_out,
-            "complete_last_track": self.options.complete_last_track,
-        })
+        crate::server::commands_v6::to_json(&self.reply(None))
     }
+
+    /// `power_allowed` is answered to the device asking, and left out of the event.
+    fn reply(&self, power_allowed: Option<bool>) -> StatusReply {
+        StatusReply {
+            active: self.action.is_some(),
+            action: self.action.map(PowerAction::as_str),
+            remaining_ms: u64::try_from(self.remaining.as_millis()).unwrap_or(u64::MAX),
+            final_countdown: self.final_countdown,
+            waiting_for_track: self.waiting_for_track,
+            fade_out: self.options.fade_out,
+            complete_last_track: self.options.complete_last_track,
+            power_allowed,
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct StatusReply {
+    active: bool,
+    action: Option<&'static str>,
+    remaining_ms: u64,
+    final_countdown: bool,
+    waiting_for_track: bool,
+    fade_out: bool,
+    complete_last_track: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    power_allowed: Option<bool>,
 }
 
 /// What MusicBee is playing, as far as the timer needs to know.
@@ -706,10 +726,8 @@ impl Power {
             "system_set_auto_shutdown" => self.set(principal, data, may_stop, Instant::now()),
             _ => return None,
         };
-        Some(answer.map(|status| {
-            let mut out = status.to_json();
-            out["power_allowed"] = json!(self.grants.allows(principal));
-            out
+        Some(answer.and_then(|status| {
+            crate::server::commands_v6::reply(&status.reply(Some(self.grants.allows(principal))))
         }))
     }
 
@@ -891,6 +909,8 @@ mod windows {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     const MINUTE: Duration = Duration::from_secs(60);

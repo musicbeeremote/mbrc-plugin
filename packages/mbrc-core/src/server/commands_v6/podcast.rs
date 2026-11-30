@@ -21,7 +21,7 @@ use serde_json::Value;
 use mbrc_wire::v6::ErrorCode;
 
 use super::{
-    Empty, OpResult, Page, V6Error, host_error, i32_saturating, page_args, reply, req_i64, req_str,
+    Empty, OpResult, V6Error, host_error, i32_saturating, page_args, paged, reply, req_i64, req_str,
 };
 use crate::cover::store::CoverStore;
 use crate::protocol::messages::{PodcastEpisode, PodcastSubscription, QueueType};
@@ -65,11 +65,7 @@ fn subscriptions(data: &Value, p: &dyn Providers, store: Option<&CoverStore>) ->
         .iter()
         .map(|s| Subscription::of(s, artwork_hash(p, store, &s.id)))
         .collect();
-    reply(&Page {
-        total: page.total.max(0) as usize,
-        offset,
-        items,
-    })
+    paged(page.total.max(0) as usize, offset, items)
 }
 
 fn subscription(data: &Value, p: &dyn Providers, store: Option<&CoverStore>) -> OpResult {
@@ -91,11 +87,7 @@ fn episodes(data: &Value, p: &dyn Providers) -> OpResult {
         .podcast_episodes(id, i32_saturating(offset), i32_saturating(limit))
         .map_err(host_error)?;
     let items = page.data.iter().map(Episode::of).collect();
-    reply(&Page {
-        total: page.total.max(0) as usize,
-        offset,
-        items,
-    })
+    paged(page.total.max(0) as usize, offset, items)
 }
 
 fn episode(data: &Value, p: &dyn Providers) -> OpResult {

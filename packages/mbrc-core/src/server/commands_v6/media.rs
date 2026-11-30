@@ -14,7 +14,7 @@ use serde_json::Value;
 use mbrc_wire::v6::ErrorCode;
 
 use super::library::{QueueRequest, albums_page, descending, needle, slice, sort_field};
-use super::{OpResult, Page, V6Error, host_error, opt_str, page_args, reply, req_str, track};
+use super::{OpResult, V6Error, host_error, opt_str, page_args, paged, reply, req_str, track};
 use crate::cover::store::CoverStore;
 use crate::media::{MediaLibrary, MediaSource, MediaTags, album_cover_key};
 use crate::metadata_cache::{
@@ -185,14 +185,10 @@ fn tracks(
                     .get(&key)
                     .and_then(|src| covers.item(&album_cover_key(source, &key), src))
             };
-            track::Track::live(t, cover.as_deref(), track::Credits::Lead)
+            track::Track::live(t, cover, track::Credits::Lead)
         })
         .collect();
-    reply(&Page {
-        total,
-        offset,
-        items,
-    })
+    paged(total, offset, items)
 }
 
 /// Queues a category's files, narrowed as `media_tracks` narrows them, in its

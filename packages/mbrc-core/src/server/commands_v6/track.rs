@@ -18,18 +18,18 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, host_error, reply, req_str, to_json};
-use crate::cover::artists::ArtistImages;
+use super::{OpResult, V6Error, host_error, reply, req_str};
+use crate::cover::artists::{ArtistImages, Picture};
 use crate::cover::cover_identifier;
 use crate::cover::store::{Artwork, CoverStore, PLAYING_KEY_PREFIX, track_cover_key};
 use crate::credits::{self, Role};
 use crate::metadata_cache::{CachedTags, MetadataCache, parse_year};
 use crate::multi_value;
-use crate::protocol::messages::TrackTags;
+use crate::protocol::messages::{NowPlayingListTrack, TrackTags};
 use crate::providers::Providers;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
@@ -59,11 +59,7 @@ fn track_get(data: &Value, p: &dyn Providers, cover_store: Option<&CoverStore>) 
         .ok_or_else(|| V6Error::new(ErrorCode::NotFound, format!("no track for src: {src}")))?;
     let cover_hash = Covers::new(cover_store, p).track(&tags);
     let images = cover_store.map(CoverStore::artists);
-    Ok(track_json(
-        &tags,
-        cover_hash.as_deref(),
-        Credits::All(images),
-    ))
+    reply(&Track::live(&tags, cover_hash, Credits::All(images)))
 }
 
 /// Content-addressed cover fetch (#136). Returns the image bytes (base64), a
@@ -276,26 +272,40 @@ pub(crate) enum Credits<'a> {
     All(Option<&'a ArtistImages>),
 }
 
+/// A credit as a track carries it, with its artist's picture on a view of one track.
+#[derive(Debug, Serialize)]
+pub(crate) struct CreditRow {
+    #[serde(flatten)]
+    pub credit: credits::Credit,
+    #[serde(flatten)]
+    pub picture: Option<Picture>,
+}
+
 /// `artist` and `artist_credits` from a `MultiArtist` value and the display
 /// artist: the names a track is browsed under, and each credit with its role.
-pub(crate) fn artist_json(raw: &str, display: &str, shown: Credits<'_>) -> (Value, Value) {
+pub(crate) fn artists(
+    raw: &str,
+    display: &str,
+    shown: Credits<'_>,
+) -> (Vec<String>, Vec<CreditRow>) {
     let all = credits::or_display(raw, display);
+    let names = credits::lead_names(&all)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     let (every, images) = match shown {
         Credits::Lead => (false, None),
         Credits::All(images) => (true, images),
     };
-    let listed: Vec<Value> = all
-        .iter()
+    let listed = all
+        .into_iter()
         .filter(|c| every || c.role != Role::Performer)
-        .map(|c| {
-            let mut credit = c.to_json();
-            if let Some(images) = images {
-                images.add_picture_to(&c.name, &mut credit);
-            }
-            credit
+        .map(|credit| CreditRow {
+            picture: images.and_then(|images| images.picture(&credit.name)),
+            credit,
         })
         .collect();
-    (json!(credits::lead_names(&all)), json!(listed))
+    (names, listed)
 }
 
 /// The composers in a `MultiComposer` value, split the way the `composer` tag
@@ -325,9 +335,9 @@ struct Cover<'a> {
 #[derive(Debug, Serialize)]
 pub(crate) struct Track<'a> {
     pub src: &'a str,
-    pub artist: Value,
+    pub artist: Vec<String>,
     pub artist_display: &'a str,
-    pub artist_credits: Value,
+    pub artist_credits: Vec<CreditRow>,
     pub title: &'a str,
     pub album: &'a str,
     pub album_artist: &'a str,
@@ -346,8 +356,12 @@ pub(crate) struct Track<'a> {
 
 impl<'a> Track<'a> {
     /// From the host's raw tags, parsing what arrives as text.
-    pub(crate) fn live(tags: &'a TrackTags, cover_hash: Option<&str>, shown: Credits<'_>) -> Self {
-        let (artist, artist_credits) = artist_json(&tags.multi_artist, &tags.artist, shown);
+    pub(crate) fn live(
+        tags: &'a TrackTags,
+        cover_hash: Option<String>,
+        shown: Credits<'_>,
+    ) -> Self {
+        let (artist, artist_credits) = artists(&tags.multi_artist, &tags.artist, shown);
         Self {
             src: &tags.src,
             artist,
@@ -365,27 +379,21 @@ impl<'a> Track<'a> {
             duration_ms: parse_duration_ms(&tags.duration),
             rating: parse_rating(&tags.rating),
             date_added: non_empty(&tags.date_added),
-            cover_hash: cover_hash.map(str::to_owned),
+            cover_hash,
         }
     }
 
     /// From a queue entry the library cannot describe: its basic fields only.
-    pub(crate) fn basic(
-        src: &'a str,
-        artist: &'a str,
-        title: &'a str,
-        album: &'a str,
-        album_artist: &'a str,
-    ) -> Self {
-        let (artist_names, artist_credits) = artist_json("", artist, Credits::Lead);
+    pub(crate) fn basic(entry: &'a NowPlayingListTrack) -> Self {
+        let (artist, artist_credits) = artists("", &entry.artist, Credits::Lead);
         Self {
-            src,
-            artist: artist_names,
-            artist_display: artist,
+            src: &entry.path,
+            artist,
+            artist_display: &entry.artist,
             artist_credits,
-            title,
-            album,
-            album_artist,
+            title: &entry.title,
+            album: &entry.album,
+            album_artist: &entry.album_artist,
             track_no: 0,
             disc_no: 0,
             genre: Vec::new(),
@@ -400,8 +408,8 @@ impl<'a> Track<'a> {
     }
 
     /// From a cached row, which holds what the host already parsed.
-    pub(crate) fn cached(tags: &'a CachedTags, cover_hash: Option<&str>) -> Self {
-        let (artist, artist_credits) = artist_json(&tags.multi_artist, &tags.artist, Credits::Lead);
+    pub(crate) fn cached(tags: &'a CachedTags, cover_hash: Option<String>) -> Self {
+        let (artist, artist_credits) = artists(&tags.multi_artist, &tags.artist, Credits::Lead);
         Self {
             src: &tags.src,
             artist,
@@ -419,20 +427,21 @@ impl<'a> Track<'a> {
             duration_ms: (tags.duration_ms > 0).then_some(tags.duration_ms),
             rating: (tags.rating > 0.0).then_some(f64::from(tags.rating)),
             date_added: non_empty(&tags.date_added),
-            cover_hash: cover_hash.map(str::to_owned),
+            cover_hash,
         }
     }
 }
 
-/// [`Track::live`] as JSON.
+/// [`Track::live`] as JSON, for the tests that index a track by key.
+#[cfg(test)]
 pub(crate) fn track_json(tags: &TrackTags, cover_hash: Option<&str>, shown: Credits<'_>) -> Value {
-    to_json(&Track::live(tags, cover_hash, shown))
+    super::to_json(&Track::live(tags, cover_hash.map(str::to_owned), shown))
 }
 
 /// [`Track::cached`] as JSON, for the tests that hold it against [`track_json`].
 #[cfg(test)]
 pub(crate) fn cached_track_json(tags: &CachedTags, cover_hash: Option<&str>) -> Value {
-    to_json(&Track::cached(tags, cover_hash))
+    super::to_json(&Track::cached(tags, cover_hash.map(str::to_owned)))
 }
 
 /// The tags for a set of paths, answered from the shared cache and asked of the
@@ -516,6 +525,8 @@ pub(crate) fn parse_rating(raw: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::cover::test_jpeg_bytes;
     use crate::providers::MockProviders;

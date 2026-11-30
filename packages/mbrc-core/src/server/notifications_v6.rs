@@ -48,13 +48,7 @@ pub fn build(ntype: NotificationType, snap: &NowPlaying) -> Vec<String> {
         }
         NotificationType::TrackChanged => vec![v6::event(
             "now_playing_changed",
-            json!({
-                "artist": track::artist_json(&snap.track_info.multi_artist, &snap.track_info.artist, track::Credits::Lead).0,
-                "artist_display": snap.track_info.artist,
-                "title": snap.track_info.title,
-                "album": snap.track_info.album,
-                "src": snap.track_info.path,
-            }),
+            super::commands_v6::to_json(&TrackChanged::of(&snap.track_info)),
         )],
         // Lyrics load asynchronously; re-querying does the synced fetch + parse.
         NotificationType::NowPlayingLyricsReady => {
@@ -80,6 +74,28 @@ pub fn build(ntype: NotificationType, snap: &NowPlaying) -> Vec<String> {
         | NotificationType::StopAfterCurrentChanged
         | NotificationType::ShuffleChanged
         | NotificationType::RepeatChanged => Vec::new(),
+    }
+}
+
+/// The `now_playing_changed` summary: enough to draw at once, named as on the track.
+#[derive(serde::Serialize)]
+struct TrackChanged<'a> {
+    artist: Vec<String>,
+    artist_display: &'a str,
+    title: &'a str,
+    album: &'a str,
+    src: &'a str,
+}
+
+impl<'a> TrackChanged<'a> {
+    fn of(info: &'a crate::protocol::messages::TrackInfo) -> Self {
+        Self {
+            artist: track::artists(&info.multi_artist, &info.artist, track::Credits::Lead).0,
+            artist_display: &info.artist,
+            title: &info.title,
+            album: &info.album,
+            src: &info.path,
+        }
     }
 }
 

@@ -23,8 +23,8 @@ use serde_json::Value;
 
 use super::nowplaying_list::orders_highest_first;
 use super::{
-    Empty, OpResult, Page, V6Error, host_error, opt_bool, opt_str, page_args, reply, req_i64,
-    req_str, req_str_array, to_json, track,
+    Empty, OpResult, Page, V6Error, host_error, opt_bool, opt_str, page_args, paged, reply,
+    req_i64, req_str, req_str_array, track,
 };
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::{CachedTags, MetadataCache, ordered_fingerprint};
@@ -83,11 +83,7 @@ fn list(data: &Value, p: &dyn Providers) -> OpResult {
             name: pl.name,
         })
         .collect();
-    reply(&Page {
-        total,
-        offset,
-        items,
-    })
+    paged(total, offset, items)
 }
 
 #[derive(Serialize)]
@@ -99,9 +95,9 @@ struct PlaylistRow {
 
 /// A playlist page: the rows, and what a client needs to edit what it shows.
 #[derive(Serialize)]
-struct PlaylistPage {
+struct PlaylistPage<'a> {
     #[serde(flatten)]
-    page: Page<Value>,
+    page: Page<PlaylistItem<'a>>,
     name: String,
     version: String,
     editable: bool,
@@ -129,7 +125,7 @@ struct Edited {
 }
 
 impl Edited {
-    fn to(version: String) -> Self {
+    fn version(version: String) -> Self {
         Self {
             version,
             added: None,
@@ -202,27 +198,32 @@ fn tracks(
     let start = (offset.max(0) as usize).min(total);
     let take = if limit > 0 { limit as usize } else { total };
 
+    let window: Vec<String> = if whole {
+        Vec::new()
+    } else {
+        files.paths[start..].iter().take(take).cloned().collect()
+    };
+    let window_tags = window_tags(p, cache, &window)?;
+    let by_path: HashMap<&str, &CachedTags> =
+        window_tags.iter().map(|t| (t.src.as_str(), t)).collect();
     let covers = track::Covers::new(store, p);
-    let items: Vec<Value> = if whole {
+    let item = |t, order, position| PlaylistItem {
+        track: track::Track::cached(t, covers.cached(t)),
+        order,
+        position,
+    };
+    let items: Vec<PlaylistItem<'_>> = if whole {
         rows[start..]
             .iter()
             .take(take)
             .enumerate()
-            .map(|(i, (order, t))| item_json(t, *order, start + i, &covers))
+            .map(|(i, (order, t))| item(t, *order, start + i))
             .collect()
     } else {
-        let window: Vec<String> = files.paths[start..].iter().take(take).cloned().collect();
-        let tags = track::tags_for_paths(p, cache, &window)?;
-        let by_path: HashMap<&str, &CachedTags> =
-            tags.iter().map(|t| (t.src.as_str(), t)).collect();
         window
             .iter()
             .enumerate()
-            .map(|(i, path)| {
-                let untagged = untagged_track(path);
-                let t = by_path.get(path.as_str()).copied().unwrap_or(&untagged);
-                item_json(t, start + i, start + i, &covers)
-            })
+            .filter_map(|(i, path)| Some(item(by_path.get(path.as_str())?, start + i, start + i)))
             .collect()
     };
 
@@ -240,13 +241,25 @@ fn tracks(
     })
 }
 
-/// A canonical track with the two indices every playlist row carries.
-fn item_json(t: &CachedTags, order: usize, position: usize, covers: &track::Covers<'_>) -> Value {
-    to_json(&PlaylistItem {
-        track: track::Track::cached(t, covers.cached(t).as_deref()),
-        order,
-        position,
-    })
+/// The tags of a window of the playlist, a path the host cannot describe
+/// standing in with its tags empty so it keeps its place.
+fn window_tags(
+    p: &dyn Providers,
+    cache: Option<&MetadataCache>,
+    window: &[String],
+) -> Result<Vec<CachedTags>, V6Error> {
+    if window.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut tags = track::tags_for_paths(p, cache, window)?;
+    let described: std::collections::HashSet<String> = tags.iter().map(|t| t.src.clone()).collect();
+    tags.extend(
+        window
+            .iter()
+            .filter(|path| !described.contains(path.as_str()))
+            .map(|path| untagged_track(path)),
+    );
+    Ok(tags)
 }
 
 /// The whole playlist as `(order, tags)`, narrowed to a query when there is one.
@@ -501,7 +514,7 @@ fn add_tracks(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) ->
     }
     reply(&Edited {
         added: Some(added),
-        ..Edited::to(written_version(p, url)?)
+        ..Edited::version(written_version(p, url)?)
     })
 }
 
@@ -533,7 +546,7 @@ fn remove_tracks(data: &Value, p: &dyn Providers) -> OpResult {
     p.set_playlist_files(url, kept).map_err(host_error)?;
     reply(&Edited {
         removed: Some(orders.len()),
-        ..Edited::to(written_version(p, url)?)
+        ..Edited::version(written_version(p, url)?)
     })
 }
 
@@ -555,7 +568,7 @@ fn move_tracks(data: &Value, p: &dyn Providers) -> OpResult {
     }
     p.set_playlist_files(url, moved_to(files.paths, &from, to as usize))
         .map_err(host_error)?;
-    reply(&Edited::to(written_version(p, url)?))
+    reply(&Edited::version(written_version(p, url)?))
 }
 
 /// The list with the slots in `from` lifted out, keeping their own order, and
@@ -579,7 +592,7 @@ fn set_tracks(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) ->
     editable_files(data, p, url)?;
     let paths = required_tracks(data, p, cache)?;
     p.set_playlist_files(url, paths).map_err(host_error)?;
-    reply(&Edited::to(written_version(p, url)?))
+    reply(&Edited::version(written_version(p, url)?))
 }
 
 #[cfg(test)]

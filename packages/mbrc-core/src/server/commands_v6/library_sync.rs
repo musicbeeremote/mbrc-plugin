@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, opt_str, page_limit, reply, to_json, track};
+use super::{OpResult, V6Error, opt_str, page_limit, reply, track};
 use crate::cover::store::CoverStore;
 use crate::library_changes::{Change, ChangePage, Continuation, Cursor, ReadFrom};
 use crate::metadata_cache::{CachedTags, MetadataCache};
@@ -42,35 +42,37 @@ pub fn changes(
         ));
     };
 
-    reply(&match page {
-        ChangePage::Resync { .. } => Changes {
+    let ChangePage::Changes {
+        head,
+        total,
+        changes,
+        next,
+    } = page
+    else {
+        return reply(&Changes {
             resync: true,
             total: 0,
             items: Vec::new(),
             next: None,
             cursor: None,
-        },
-        ChangePage::Changes {
-            head,
-            total,
-            changes,
-            next,
-        } => Changes {
-            resync: false,
-            total,
-            items: items(&changes, p, store, cache)?,
-            next: next.as_ref().map(Continuation::token),
-            cursor: next.is_none().then(|| head.token()),
-        },
+        });
+    };
+    let tags = live_tags(&changes, p, cache)?;
+    reply(&Changes {
+        resync: false,
+        total,
+        items: items(&changes, &tags, &track::Covers::new(store, p)),
+        next: next.as_ref().map(Continuation::token),
+        cursor: next.is_none().then(|| head.token()),
     })
 }
 
 /// A page of `library_changes`; `next` and `cursor` are `null`, never absent.
 #[derive(Serialize)]
-struct Changes {
+struct Changes<'a> {
     resync: bool,
     total: u64,
-    items: Vec<Value>,
+    items: Vec<Item<'a>>,
     next: Option<String>,
     cursor: Option<String>,
 }
@@ -87,34 +89,39 @@ enum Item<'a> {
 ///
 /// A path the host no longer describes is left out: it was removed after the
 /// pass that filed it, and the next pass files that.
-fn items(
+fn items<'a>(
+    changes: &'a [Change],
+    tags: &'a [CachedTags],
+    covers: &track::Covers<'_>,
+) -> Vec<Item<'a>> {
+    let by_path: std::collections::HashMap<&str, &CachedTags> =
+        tags.iter().map(|t| (t.src.as_str(), t)).collect();
+    changes
+        .iter()
+        .filter_map(|c| {
+            if !c.live {
+                return Some(Item::Delete { src: &c.src });
+            }
+            let t = by_path.get(c.src.as_str())?;
+            Some(Item::Upsert {
+                track: Box::new(track::Track::cached(t, covers.cached(t))),
+            })
+        })
+        .collect()
+}
+
+/// The tags of the tracks a page files as in the library.
+fn live_tags(
     changes: &[Change],
     p: &dyn Providers,
-    store: Option<&CoverStore>,
     cache: &MetadataCache,
-) -> Result<Vec<Value>, V6Error> {
+) -> Result<Vec<CachedTags>, V6Error> {
     let live: Vec<String> = changes
         .iter()
         .filter(|c| c.live)
         .map(|c| c.src.clone())
         .collect();
-    let tags = track::tags_for_paths(p, Some(cache), &live)?;
-    let by_path: std::collections::HashMap<&str, &CachedTags> =
-        tags.iter().map(|t| (t.src.as_str(), t)).collect();
-    let covers = track::Covers::new(store, p);
-
-    Ok(changes
-        .iter()
-        .filter_map(|c| {
-            if !c.live {
-                return Some(to_json(&Item::Delete { src: &c.src }));
-            }
-            let t = by_path.get(c.src.as_str())?;
-            Some(to_json(&Item::Upsert {
-                track: Box::new(track::Track::cached(t, covers.cached(t).as_deref())),
-            }))
-        })
-        .collect())
+    track::tags_for_paths(p, Some(cache), &live)
 }
 
 /// The optional `since` cursor.

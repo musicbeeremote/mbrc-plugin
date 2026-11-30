@@ -465,11 +465,23 @@ fn artist_image_event(
     artist: &str,
     hash: &str,
 ) -> serde_json::Value {
-    let mut data = serde_json::json!({ "artist": artist });
-    if !images.add_picture_to(artist, &mut data) || data["image_hash"] != hash {
-        data = serde_json::json!({ "artist": artist, "image_hash": hash });
-    }
-    data
+    let picture = images.picture(artist).filter(|p| p.image_hash == hash);
+    commands_v6::to_json(&ArtistImageEvent {
+        artist,
+        image_hash: picture.is_none().then_some(hash),
+        picture,
+    })
+}
+
+/// The stored picture flattens in when it is still the one announced; else only its hash.
+#[cfg(any(windows, test))]
+#[derive(serde::Serialize)]
+struct ArtistImageEvent<'a> {
+    artist: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_hash: Option<&'a str>,
+    #[serde(flatten)]
+    picture: Option<crate::cover::artists::Picture>,
 }
 
 /// Waits for the mDNS advertisement to withdraw, rather than aborting it.

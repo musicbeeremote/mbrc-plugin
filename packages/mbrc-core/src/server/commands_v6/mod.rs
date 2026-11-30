@@ -165,18 +165,30 @@ pub type OpResult = Result<Value, V6Error>;
 #[derive(Serialize)]
 pub(crate) struct Empty {}
 
-/// A typed reply as the `data` of an [`OpResult`].
+/// A typed reply as the `data` of an [`OpResult`]; a struct's field order is its wire order.
 pub(crate) fn reply<T: Serialize>(value: &T) -> OpResult {
-    Ok(to_json(value))
+    serde_json::to_value(value).map_err(|error| {
+        V6Error::new(
+            ErrorCode::Internal,
+            format!("the reply did not serialize: {error}"),
+        )
+    })
 }
 
-/// A typed reply as JSON; a struct's field order is its wire order.
-///
-/// The reply structs hold only strings, numbers, lists and string-keyed maps,
-/// which always serialize, so a failure is logged and answers `null`.
+/// A [`Page`] as a reply.
+pub(crate) fn paged<T: Serialize>(total: usize, offset: i64, items: Vec<T>) -> OpResult {
+    reply(&Page {
+        total,
+        offset,
+        items,
+    })
+}
+
+/// A typed value as JSON where it is embedded rather than answered, such as an
+/// event's `data`. A failure is logged and gives `null`.
 pub(crate) fn to_json<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or_else(|error| {
-        tracing::error!(%error, "a V6 reply did not serialize");
+        tracing::error!(%error, "a V6 value did not serialize");
         Value::Null
     })
 }

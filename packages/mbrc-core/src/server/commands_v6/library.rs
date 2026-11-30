@@ -28,7 +28,9 @@ use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{Empty, OpResult, V6Error, host_error, opt_bool, opt_str, page_args, reply, track};
+use super::{
+    Empty, OpResult, V6Error, host_error, opt_bool, opt_str, page_args, paged, reply, track,
+};
 use crate::cover::artists::ArtistImages;
 use crate::cover::artists::Picture;
 use crate::cover::store::CoverStore;
@@ -96,11 +98,7 @@ fn genres(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpR
             count: g.count,
         })
         .collect();
-    reply(&super::Page {
-        total,
-        offset,
-        items,
-    })
+    paged(total, offset, items)
 }
 
 #[derive(Serialize)]
@@ -191,11 +189,7 @@ fn artists(
             count: Some(a.count),
         })
         .collect();
-    reply(&super::Page {
-        total,
-        offset,
-        items,
-    })
+    paged(total, offset, items)
 }
 
 /// The most artists one `library_artist_images` request may name.
@@ -329,11 +323,7 @@ pub(super) fn albums_page(
             original_year: (dated.original_year > 0).then_some(dated.original_year),
         })
         .collect();
-    reply(&super::Page {
-        total,
-        offset,
-        items,
-    })
+    paged(total, offset, items)
 }
 
 /// Albums by the year each first came out, falling back to its year, then by
@@ -420,13 +410,9 @@ fn tracks(
     let items = page_paths
         .iter()
         .filter_map(|path| tags.get(path))
-        .map(|t| track::Track::cached(t, covers.cached(t).as_deref()))
+        .map(|t| track::Track::cached(t, covers.cached(t)))
         .collect();
-    reply(&super::Page {
-        total,
-        offset,
-        items,
-    })
+    paged(total, offset, items)
 }
 
 /// The tracks of a level that named no album, sliced to the page.
@@ -549,11 +535,7 @@ fn radio(data: &Value, p: &dyn Providers) -> OpResult {
             url: r.url,
         })
         .collect();
-    reply(&super::Page {
-        total,
-        offset,
-        items,
-    })
+    paged(total, offset, items)
 }
 
 /// Queues every track the given filters select, in browse order.

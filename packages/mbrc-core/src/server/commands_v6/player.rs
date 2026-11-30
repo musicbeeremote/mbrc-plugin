@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::nowplaying::NowPlayingCache;
-use crate::protocol::messages::{PlayState, PlayerState, RepeatMode, ShuffleMode};
+use crate::protocol::messages::{OutputDevices, PlayState, PlayerState, RepeatMode, ShuffleMode};
 use crate::providers::Providers;
 
 use super::{Empty, OpResult, V6Error, host_error, reply, req_bool, req_i64, req_str};
@@ -181,14 +181,14 @@ fn status(p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult 
 }
 
 fn output(p: &dyn Providers) -> OpResult {
-    reply(&p.output_devices().map_err(host_error)?)
+    reply(&Output::of(&p.output_devices().map_err(host_error)?))
 }
 
 fn set_output(data: &Value, p: &dyn Providers) -> OpResult {
     let device = req_str(data, "device")?;
     let devices =
         crate::server::commands::player::switch_output_to(p, device).map_err(host_error)?;
-    reply(&devices)
+    reply(&Output::of(&devices))
 }
 
 // ── canonical player state -> V6 JSON (real types, snake_case enums) ─────────
@@ -215,6 +215,22 @@ impl Status {
             repeat: repeat_str(s.repeat),
             scrobbling: s.scrobble,
             stop_after_current: s.stop_after_current,
+        }
+    }
+}
+
+/// The output in use and the ones MusicBee offers.
+#[derive(Serialize)]
+struct Output<'a> {
+    active: &'a str,
+    devices: &'a [String],
+}
+
+impl<'a> Output<'a> {
+    fn of(d: &'a OutputDevices) -> Self {
+        Self {
+            active: &d.active,
+            devices: &d.devices,
         }
     }
 }
@@ -280,7 +296,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::protocol::messages::OutputDevices;
     use crate::providers::MockProviders;
 
     fn mock() -> MockProviders {

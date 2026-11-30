@@ -7,7 +7,7 @@
 //! same encoding back to `MultiArtist` sets every role field the way the
 //! splitter does and leaves the display artist alone.
 
-use serde_json::{Value, json};
+use serde::Serialize;
 
 /// What a credited name did on the track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,13 +59,20 @@ impl Role {
     }
 }
 
-/// One credited name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One credited name, as a V6 credit carries it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Credit {
     pub name: String,
     pub role: Role,
     /// A performer's instrument or part, from `Name (instrument)`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+}
+
+impl Serialize for Role {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
 }
 
 impl Credit {
@@ -75,14 +82,6 @@ impl Credit {
             role,
             detail: None,
         }
-    }
-
-    pub fn to_json(&self) -> Value {
-        let mut obj = json!({ "name": self.name, "role": self.role.as_str() });
-        if let Some(detail) = &self.detail {
-            obj["detail"] = json!(detail);
-        }
-        obj
     }
 }
 

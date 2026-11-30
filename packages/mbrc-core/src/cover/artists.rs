@@ -578,21 +578,6 @@ impl ArtistImages {
             .map(|s| s.hash.clone())
     }
 
-    /// Adds `image_hash`, `image_source` and, for Commons, `image_credit` for
-    /// `name`'s stored picture to a V6 reply object; false, leaving it as it
-    /// was, when there is none.
-    pub fn add_picture_to(&self, name: &str, item: &mut serde_json::Value) -> bool {
-        let Some(picture) = self.picture(name) else {
-            return false;
-        };
-        if let (Some(item), Ok(serde_json::Value::Object(fields))) =
-            (item.as_object_mut(), serde_json::to_value(picture))
-        {
-            item.extend(fields);
-        }
-        true
-    }
-
     /// `name`'s stored picture, as a reply carries it.
     pub fn picture(&self, name: &str) -> Option<Picture> {
         self.read_images()

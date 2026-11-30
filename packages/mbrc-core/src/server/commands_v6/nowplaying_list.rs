@@ -115,14 +115,8 @@ fn list(
         .enumerate()
         .map(|(i, npt)| {
             let track = match by_path.get(npt.path.as_str()) {
-                Some(t) => track::Track::cached(t, covers.cached(t).as_deref()),
-                None => track::Track::basic(
-                    &npt.path,
-                    &npt.artist,
-                    &npt.title,
-                    &npt.album,
-                    &npt.album_artist,
-                ),
+                Some(t) => track::Track::cached(t, covers.cached(t)),
+                None => track::Track::basic(npt),
             };
             let rank = offset + i as i64;
             // The up-next walk carries the storage index in `position`; in list
