@@ -59,6 +59,26 @@ describe('playlist store', () => {
     expect(store.hasMore).toBe(false)
   })
 
+  it('shows the playlist opened last when an earlier one answers late', async () => {
+    let answerLate: (value: unknown) => void = () => undefined
+    call.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerLate = resolve
+      }),
+    )
+    call.mockResolvedValueOnce({ ...page(1, 1), name: 'Second' })
+    const store = usePlaylistStore()
+
+    const first = store.load('first')
+    await store.load('second')
+    answerLate({ ...page(3, 3), name: 'First' })
+    await first
+
+    expect(store.name).toBe('Second')
+    expect(store.playlistId).toBe('second')
+    expect(store.tracks).toHaveLength(1)
+  })
+
   /** Closing has to empty it, or the next playlist opens showing the last one. */
   it('drops what it held when closed', async () => {
     call.mockResolvedValueOnce(page(2, 2))

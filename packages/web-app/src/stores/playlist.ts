@@ -8,16 +8,17 @@
  */
 
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 
 import { client } from '../api/client'
 import { Op } from '../api/ops'
 import type { OpRequests, PlaylistSource } from '../api/ops'
 import { OpError, reasonOf } from '../api/parse'
-import type { PlaylistTrack, QueryField } from '../api/types'
+import type { QueryField } from '../api/types'
 import { ErrorCode, QueryField as Field } from '../api/types'
 
 import { useLibraryStore } from './library'
+import { pagedList } from './pagedList'
 
 /** Rows per request, matching the library's own page size. */
 const PAGE_SIZE = 200
@@ -28,24 +29,19 @@ type GuardedOp = typeof Op.PlaylistRemoveTracks | typeof Op.PlaylistMoveTracks
 export const usePlaylistStore = defineStore('playlist', () => {
   /** The playlist open, which every edit of "this playlist" is made to. */
   const playlistId = ref('')
-  const tracks = ref<PlaylistTrack[]>([])
   const name = ref('')
   /** Echoed back on an edit, so a playlist that moved since is refused. */
   const version = ref('')
   /** False for an auto playlist, which offers no edits at all. */
   const editable = ref(false)
-  const total = ref(0)
   const totalDurationMs = ref(0)
   const query = ref('')
   /** Which column the search reads; `any` takes them all. */
   const queryField = ref<QueryField>(Field.Any)
-  const loading = ref(false)
   /** The playlist changed under an edit, so the list shown was read again. */
   const stale = ref(false)
   /** Why the last edit failed, until a later read or edit succeeds. */
   const failure = ref('')
-
-  const hasMore = computed(() => tracks.value.length < total.value)
 
   /**
    * The search parameters, or nothing at all when the box is empty.
@@ -61,6 +57,19 @@ export const usePlaylistStore = defineStore('playlist', () => {
       : { query: trimmed, query_field: queryField.value }
   }
 
+  /** The playlist the next page is read from, set as a read is asked for. */
+  let reading = ''
+  const list = pagedList((offset, fromStart) =>
+    client.call(Op.PlaylistTracks, {
+      playlist_id: reading,
+      offset,
+      limit: PAGE_SIZE,
+      ...searchArg(),
+      ...(fromStart ? { totals: true } : {}),
+    }),
+  )
+  const { items: tracks, total, loading, hasMore } = list
+
   /**
    * Reads a playlist, or continues the one already open when appending.
    *
@@ -69,29 +78,17 @@ export const usePlaylistStore = defineStore('playlist', () => {
    * server to count what the first page already reported.
    */
   async function load(from: string, append = false): Promise<void> {
-    loading.value = true
-    try {
-      const offset = append ? tracks.value.length : 0
-      const page = await client.call(Op.PlaylistTracks, {
-        playlist_id: from,
-        offset,
-        limit: PAGE_SIZE,
-        ...searchArg(),
-        ...(append ? {} : { totals: true }),
-      })
-      playlistId.value = from
-      tracks.value = append ? [...tracks.value, ...page.items] : page.items
-      name.value = page.name
-      version.value = page.version
-      editable.value = page.editable
-      total.value = page.total
-      if (!append) {
-        totalDurationMs.value = page.total_duration_ms ?? 0
-        stale.value = false
-        failure.value = ''
-      }
-    } finally {
-      loading.value = false
+    reading = from
+    const page = await list.load(append)
+    if (page === undefined) return
+    playlistId.value = from
+    name.value = page.name
+    version.value = page.version
+    editable.value = page.editable
+    if (!append) {
+      totalDurationMs.value = page.total_duration_ms ?? 0
+      stale.value = false
+      failure.value = ''
     }
   }
 
@@ -163,11 +160,10 @@ export const usePlaylistStore = defineStore('playlist', () => {
   /** Drops what is held, so the next playlist opened cannot show these rows. */
   function close() {
     playlistId.value = ''
-    tracks.value = []
+    list.reset()
     name.value = ''
     version.value = ''
     editable.value = false
-    total.value = 0
     totalDurationMs.value = 0
     query.value = ''
     queryField.value = Field.Any

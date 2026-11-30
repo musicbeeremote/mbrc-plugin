@@ -1,18 +1,18 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 
 import { client } from '../api/client'
 import { isMediaSource } from '../api/browse'
-import type { AlbumEntry, MediaSource, MediaSourceEntry } from '../api/browse'
+import type { MediaSource, MediaSourceEntry } from '../api/browse'
 import { reasonOf } from '../api/parse'
 import { Op, WireEvent } from '../api/ops'
 import type { MediaScope } from '../api/ops'
 import { QueueMode } from '../api/types'
-import type { Track } from '../api/types'
 
 import { usePreferences } from '../composables/usePreferences'
 
 import type { QueueOptions } from './libraryTypes'
+import { pagedList } from './pagedList'
 
 const PAGE_SIZE = 100
 
@@ -41,22 +41,37 @@ export const useMediaStore = defineStore('media', () => {
   const sources = ref<SourceEntry[]>([])
 
   const source = ref<MediaSource | undefined>(undefined)
-  const albums = ref<AlbumEntry[]>([])
-  const albumTotal = ref(0)
-  const loadingAlbums = ref(false)
+  const albumList = pagedList((offset) =>
+    client.call(Op.MediaAlbums, { source: source.value as MediaSource, offset, limit: PAGE_SIZE }),
+  )
+  const {
+    items: albums,
+    total: albumTotal,
+    loading: loadingAlbums,
+    hasMore: hasMoreAlbums,
+  } = albumList
   /** The source whose first page of albums was read, so returning to it needs no read. */
   const loadedSource = ref<MediaSource | undefined>(undefined)
 
   /** The book open, `{}` for every file in the category, `null` for none. */
   const open = ref<MediaScope | null>(null)
-  const tracks = ref<Track[]>([])
-  const trackTotal = ref(0)
-  const loadingTracks = ref(false)
+  const trackList = pagedList((offset) =>
+    client.call(Op.MediaTracks, {
+      source: source.value as MediaSource,
+      ...(open.value as MediaScope),
+      offset,
+      limit: PAGE_SIZE,
+    }),
+  )
+  const {
+    items: tracks,
+    total: trackTotal,
+    loading: loadingTracks,
+    hasMore: hasMoreTracks,
+  } = trackList
 
   const failure = ref<string | null>(null)
 
-  const hasMoreAlbums = computed(() => albums.value.length < albumTotal.value)
-  const hasMoreTracks = computed(() => tracks.value.length < trackTotal.value)
 
   /**
    * Reads which categories hold anything.
@@ -94,19 +109,11 @@ export const useMediaStore = defineStore('media', () => {
   async function loadAlbums(append = false): Promise<void> {
     const asked = source.value
     if (asked === undefined) return
-    loadingAlbums.value = true
     failure.value = null
     try {
-      const offset = append ? albums.value.length : 0
-      const page = await client.call(Op.MediaAlbums, { source: asked, offset, limit: PAGE_SIZE })
-      if (source.value !== asked) return
-      albumTotal.value = page.total
-      albums.value = append ? [...albums.value, ...page.items] : page.items
-      loadedSource.value = asked
+      if ((await albumList.load(append)) !== undefined) loadedSource.value = asked
     } catch (error) {
       if (source.value === asked) failure.value = reasonOf(error)
-    } finally {
-      loadingAlbums.value = false
     }
   }
 
@@ -114,29 +121,16 @@ export const useMediaStore = defineStore('media', () => {
     const asked = source.value
     const scope = open.value
     if (asked === undefined || scope === null) return
-    loadingTracks.value = true
     failure.value = null
     try {
-      const offset = append ? tracks.value.length : 0
-      const page = await client.call(Op.MediaTracks, {
-        source: asked,
-        ...scope,
-        offset,
-        limit: PAGE_SIZE,
-      })
-      if (source.value !== asked || !sameScope(open.value, scope)) return
-      trackTotal.value = page.total
-      tracks.value = append ? [...tracks.value, ...page.items] : page.items
+      await trackList.load(append)
     } catch (error) {
       if (source.value === asked && sameScope(open.value, scope)) failure.value = reasonOf(error)
-    } finally {
-      loadingTracks.value = false
     }
   }
 
   function resetTracks(): void {
-    tracks.value = []
-    trackTotal.value = 0
+    trackList.reset()
   }
 
   /** Drops the open book, so the next one opened shows none of it. */
@@ -159,8 +153,7 @@ export const useMediaStore = defineStore('media', () => {
     }
     source.value = next
     loadedSource.value = undefined
-    albums.value = []
-    albumTotal.value = 0
+    albumList.reset()
     close()
     await loadAlbums()
   }

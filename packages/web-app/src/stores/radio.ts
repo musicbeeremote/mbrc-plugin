@@ -1,10 +1,10 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
 
 import { client } from '../api/client'
 import { Op } from '../api/ops'
 import { QueueMode } from '../api/types'
-import type { RadioEntry } from '../api/browse'
+
+import { pagedList } from './pagedList'
 
 /** One page per batch. Station lists are short, so this is usually all of it. */
 const PAGE_SIZE = 100
@@ -17,22 +17,11 @@ const PAGE_SIZE = 100
  * library's levels apply to it.
  */
 export const useRadioStore = defineStore('radio', () => {
-  const stations = ref<RadioEntry[]>([])
-  const total = ref(0)
-  const loading = ref(false)
-
-  const hasMore = computed(() => stations.value.length < total.value)
+  const list = pagedList((offset) => client.call(Op.LibraryRadio, { offset, limit: PAGE_SIZE }))
+  const { items: stations, total, loading, hasMore } = list
 
   async function load(append = false): Promise<void> {
-    loading.value = true
-    try {
-      const offset = append ? stations.value.length : 0
-      const page = await client.call(Op.LibraryRadio, { offset, limit: PAGE_SIZE })
-      total.value = page.total
-      stations.value = append ? [...stations.value, ...page.items] : page.items
-    } finally {
-      loading.value = false
-    }
+    await list.load(append)
   }
 
   /**

@@ -4,7 +4,8 @@ import { computed, ref } from 'vue'
 import { client } from '../api/client'
 import { Op } from '../api/ops'
 import { QueueMode } from '../api/types'
-import type { PodcastEpisode, PodcastSubscription } from '../api/types'
+
+import { pagedList } from './pagedList'
 
 const PAGE_SIZE = 100
 
@@ -21,29 +22,25 @@ const PAGE_SIZE = 100
  * and that is the whole cost: there is nothing to destroy at the wrong index.
  */
 export const usePodcastStore = defineStore('podcast', () => {
-  const subscriptions = ref<PodcastSubscription[]>([])
-  const total = ref(0)
-  const loading = ref(false)
+  const subscriptionList = pagedList((offset) =>
+    client.call(Op.PodcastSubscriptions, { offset, limit: PAGE_SIZE }),
+  )
+  const { items: subscriptions, total, loading, hasMore } = subscriptionList
 
-  const episodes = ref<PodcastEpisode[]>([])
-  const episodeTotal = ref(0)
   const openId = ref('')
-  const loadingEpisodes = ref(false)
-
-  const hasMore = computed(() => subscriptions.value.length < total.value)
-  const hasMoreEpisodes = computed(() => episodes.value.length < episodeTotal.value)
+  const episodeList = pagedList((offset) =>
+    client.call(Op.PodcastEpisodes, { id: openId.value, offset, limit: PAGE_SIZE }),
+  )
+  const {
+    items: episodes,
+    total: episodeTotal,
+    loading: loadingEpisodes,
+    hasMore: hasMoreEpisodes,
+  } = episodeList
   const open = computed(() => subscriptions.value.find((s) => s.id === openId.value))
 
   async function load(append = false): Promise<void> {
-    loading.value = true
-    try {
-      const offset = append ? subscriptions.value.length : 0
-      const page = await client.call(Op.PodcastSubscriptions, { offset, limit: PAGE_SIZE })
-      total.value = page.total
-      subscriptions.value = append ? [...subscriptions.value, ...page.items] : page.items
-    } finally {
-      loading.value = false
-    }
+    await subscriptionList.load(append)
   }
 
   /**
@@ -53,27 +50,15 @@ export const usePodcastStore = defineStore('podcast', () => {
    * never shows the previous one's episodes under the new one's name.
    */
   async function openSubscription(id: string, append = false): Promise<void> {
-    if (!append && openId.value !== id) {
-      episodes.value = []
-      episodeTotal.value = 0
-    }
+    if (!append && openId.value !== id) episodeList.reset()
     openId.value = id
-    loadingEpisodes.value = true
-    try {
-      const offset = append ? episodes.value.length : 0
-      const page = await client.call(Op.PodcastEpisodes, { id, offset, limit: PAGE_SIZE })
-      episodeTotal.value = page.total
-      episodes.value = append ? [...episodes.value, ...page.items] : page.items
-    } finally {
-      loadingEpisodes.value = false
-    }
+    await episodeList.load(append)
   }
 
   /** Drops the open subscription, so the next one opened shows none of it. */
   function close(): void {
     openId.value = ''
-    episodes.value = []
-    episodeTotal.value = 0
+    episodeList.reset()
   }
 
   /**
