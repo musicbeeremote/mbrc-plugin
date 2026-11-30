@@ -620,7 +620,7 @@ impl V6Session {
             Err(refused) => return render(id, Err(refused.to_error())),
         };
         let principal = Principal::Paired(paired.id);
-        let mut reply = json!({ "role": paired.role.as_str(), "token": paired.token });
+        let mut reply = json!({ "role": paired.role.as_str(), "token": paired.token.reveal() });
         self.party_mode.assign_role(&principal, paired.role);
         let permissions = self.party_mode.permissions(&principal);
         reply["permissions"] = permissions.clone();

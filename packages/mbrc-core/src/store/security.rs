@@ -311,7 +311,9 @@ mod tests {
         let token = pairing
             .redeem(&pairing.new_code(), "phone", LAN)
             .expect("redeem")
-            .token;
+            .token
+            .reveal()
+            .to_owned();
         let rows = store
             .read(|txn| rows(txn, PAIRED_BROWSERS, <[u8]>::to_vec))
             .unwrap();
@@ -427,7 +429,7 @@ mod tests {
         let pairing = Pairing::default();
         pairing.open(SecurityDb::open(path(&dir), &cache));
 
-        assert!(pairing.is_paired(&token));
+        assert!(pairing.is_paired(token.reveal()));
     }
 
     #[test]

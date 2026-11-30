@@ -62,6 +62,77 @@ const MAX_LABEL: usize = 64;
 /// unguessable for a window.
 const TOKEN_BYTES: usize = 32;
 
+/// The handle a pairing is listed, unpaired and given a role by.
+///
+/// It is the SHA-1 of the token, so it names a pairing without granting it:
+/// a type of its own keeps one from being sent where a token is expected.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PairingId(String);
+
+impl PairingId {
+    /// The id a token's pairing is filed under.
+    ///
+    /// It is both what the panel shows and what admission looks up, which lets
+    /// the token itself stay out of the file.
+    pub fn of(token: &str) -> Self {
+        Self(crate::cover::sha1_hex_str(token))
+    }
+
+    /// An id as the panel or a stored key hands it back. It names a pairing
+    /// only if one is filed under it, which every use checks.
+    pub fn named(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+impl std::fmt::Display for PairingId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[cfg(test)]
+impl From<&str> for PairingId {
+    fn from(id: &str) -> Self {
+        Self::named(id)
+    }
+}
+
+/// A bearer credential a pairing issued. Its `Debug` prints nothing of it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SessionToken(String);
+
+impl SessionToken {
+    fn random() -> Self {
+        let mut bytes = [0u8; TOKEN_BYTES];
+        getrandom::fill(&mut bytes).expect("OS entropy");
+        Self(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    }
+
+    /// The token as the client is given it, once, in the pairing reply.
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
+
+    pub fn id(&self) -> PairingId {
+        PairingId::of(&self.0)
+    }
+}
+
+impl std::fmt::Debug for SessionToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SessionToken(..)")
+    }
+}
+
 /// A paired browser.
 #[derive(Debug, Clone)]
 pub struct PairedClient {
@@ -69,8 +140,7 @@ pub struct PairedClient {
     ///
     /// Derived from the token rather than being part of it, so a panel can name
     /// a browser, and a screenshot of that panel gives nothing away.
-    pub id: String,
-    pub token: String,
+    pub id: PairingId,
     pub label: String,
     /// Unix seconds, so the panel can say how long ago rather than just how many.
     pub paired_at: i64,
@@ -146,8 +216,8 @@ impl PairingRefused {
 /// A browser that has just paired.
 #[derive(Debug, Clone)]
 pub struct NewPairing {
-    pub token: String,
-    pub id: String,
+    pub token: SessionToken,
+    pub id: PairingId,
     /// The role the code carried.
     pub role: Role,
 }
@@ -181,9 +251,9 @@ struct State {
     /// Whether the last code was voided by too many wrong attempts.
     voided: bool,
     strikes: HashMap<IpAddr, Strikes>,
-    /// Keyed by the token itself while the process runs, so admitting one is a
-    /// lookup rather than a scan. What reaches disk is keyed by id and hashed.
-    tokens: HashMap<String, PairedClient>,
+    /// Keyed by the id a presented token hashes to, so admitting one is a
+    /// lookup rather than a scan; no token is kept.
+    tokens: HashMap<PairingId, PairedClient>,
 }
 
 /// Prints nothing from the state: it holds the live code and every token.
@@ -214,11 +284,11 @@ impl Pairing {
 
         let mut state = self.lock();
         for record in stored {
+            let id = PairingId::named(record.id);
             state.tokens.insert(
-                record.id.clone(),
+                id.clone(),
                 PairedClient {
-                    id: record.id,
-                    token: String::new(),
+                    id,
                     label: record.label,
                     paired_at: record.paired_at,
                     last_seen: record.last_seen,
@@ -233,7 +303,7 @@ impl Pairing {
             return;
         };
         let record = Record {
-            id: client.id.clone(),
+            id: client.id.to_string(),
             label: client.label.clone(),
             paired_at: client.paired_at,
             last_seen: client.last_seen,
@@ -249,13 +319,13 @@ impl Pairing {
         });
     }
 
-    fn forget(&self, id: &str) {
+    fn forget(&self, id: &PairingId) {
         let Some(db) = self.store().clone() else {
             return;
         };
         db.write(Durability::Immediate, |txn| {
             let mut table = txn.open_table(PAIRED_BROWSERS)?;
-            table.remove(id)?;
+            table.remove(id.as_str())?;
             Ok(())
         });
     }
@@ -383,11 +453,10 @@ impl Pairing {
     ) -> Result<NewPairing, PairingRefused> {
         let role = self.take_code(offered, from)?;
         let mut state = self.lock();
-        let token = random_token();
+        let token = SessionToken::random();
         let now = now_unix_seconds();
         let client = PairedClient {
-            id: client_id(&token),
-            token: token.clone(),
+            id: token.id(),
             label: clamp_label(label),
             paired_at: now,
             last_seen: now,
@@ -414,10 +483,10 @@ impl Pairing {
 
     /// The id of the paired browser a token names, recording the moment as
     /// [`is_paired`](Self::is_paired) does, and `from` when it is known.
-    pub fn paired_id(&self, token: &str, from: Option<IpAddr>) -> Option<String> {
+    pub fn paired_id(&self, token: &str, from: Option<IpAddr>) -> Option<PairingId> {
         let updated = {
             let mut state = self.lock();
-            match state.tokens.get_mut(&client_id(token)) {
+            match state.tokens.get_mut(&PairingId::of(token)) {
                 Some(client) => {
                     client.last_seen = now_unix_seconds();
                     if let Some(from) = from {
@@ -437,7 +506,7 @@ impl Pairing {
     ///
     /// Unlike [`paired_id`](Self::paired_id) this writes nothing, because it is asked
     /// on every frame.
-    pub fn holds(&self, id: &str) -> bool {
+    pub fn holds(&self, id: &PairingId) -> bool {
         self.lock().tokens.contains_key(id)
     }
 
@@ -450,7 +519,7 @@ impl Pairing {
     ///
     /// The panel is where that ambiguity is seen, and this repairs a browser
     /// that is already paired, which naming one at pairing time cannot.
-    pub fn rename(&self, id: &str, label: &str) -> bool {
+    pub fn rename(&self, id: &PairingId, label: &str) -> bool {
         let renamed = {
             let mut state = self.lock();
             match state.tokens.get_mut(id) {
@@ -475,7 +544,7 @@ impl Pairing {
     /// Reports whether anything was dropped, so a stale panel pressing the
     /// button on a browser that is already gone can be told rather than left
     /// to believe it did something.
-    pub fn revoke(&self, id: &str) -> bool {
+    pub fn revoke(&self, id: &PairingId) -> bool {
         let removed = self.lock().tokens.remove(id).is_some();
         if removed {
             self.forget(id);
@@ -485,7 +554,7 @@ impl Pairing {
 
     /// Drops every token, so all paired browsers must pair again.
     pub fn revoke_all(&self) {
-        let ids: Vec<String> = {
+        let ids: Vec<PairingId> = {
             let mut state = self.lock();
             let ids = state.tokens.keys().cloned().collect();
             state.tokens.clear();
@@ -546,12 +615,6 @@ fn random_digits(count: u32) -> String {
     bytes.iter().map(|b| char::from(b'0' + b % 10)).collect()
 }
 
-fn random_token() -> String {
-    let mut bytes = [0u8; TOKEN_BYTES];
-    getrandom::fill(&mut bytes).expect("OS entropy");
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// A label as it is kept: trimmed, bounded, and never empty.
 fn clamp_label(label: &str) -> String {
     let trimmed: String = label
@@ -565,15 +628,6 @@ fn clamp_label(label: &str) -> String {
     } else {
         trimmed
     }
-}
-
-/// The handle a browser is known by: a hash of its token, not a piece of it.
-///
-/// It is both what the panel shows and what admission looks up, which is what
-/// lets the token itself stay out of the file: the same hash is computed from
-/// whatever a browser presents.
-fn client_id(token: &str) -> String {
-    crate::cover::sha1_hex_str(token)
 }
 
 /// Every paired browser written down, ignoring any record that will not read.
@@ -608,6 +662,15 @@ mod tests {
 
     const LAN: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 1, 20));
 
+    #[test]
+    fn a_new_pairing_logged_by_debug_shows_no_token() {
+        let pairing = Pairing::default();
+        let paired = pairing.redeem(&pairing.new_code(), "phone", LAN).unwrap();
+        let logged = format!("{paired:?}");
+        assert!(!logged.contains(paired.token.reveal()), "{logged}");
+        assert!(logged.contains(paired.id.as_str()), "{logged}");
+    }
+
     /// A phone is paired once, not once per launch - and the toggle that
     /// enforces pairing restarts the core, so without this, turning pairing on
     /// would unpair everything it was turned on for.
@@ -632,7 +695,10 @@ mod tests {
         let after = Pairing::default();
         after.open(SecurityDb::open_alone(dir.to_str().unwrap()));
 
-        assert!(after.is_paired(&token), "the browser is still paired");
+        assert!(
+            after.is_paired(token.reveal()),
+            "the browser is still paired"
+        );
         let listed = after.paired();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].label, "Vivaldi on Android");
@@ -652,12 +718,12 @@ mod tests {
 
         let written = read_all(&db);
         assert_eq!(written.len(), 1);
-        assert_ne!(written[0].id, token, "the id is not the token");
+        assert_ne!(written[0].id, token.reveal(), "the id is not the token");
         assert!(
             !pairing.is_paired(&written[0].id),
             "nor does it work as one"
         );
-        assert!(pairing.is_paired(&token));
+        assert!(pairing.is_paired(token.reveal()));
     }
 
     #[test]
@@ -670,11 +736,15 @@ mod tests {
             let phone = pairing
                 .redeem(&pairing.new_code(), "phone", LAN)
                 .expect("phone pairs")
-                .token;
+                .token
+                .reveal()
+                .to_owned();
             let desk = pairing
                 .redeem(&pairing.new_code(), "desk", LAN)
                 .expect("desk pairs")
-                .token;
+                .token
+                .reveal()
+                .to_owned();
 
             let phone_id = pairing
                 .paired()
@@ -703,7 +773,9 @@ mod tests {
         let token = pairing
             .redeem(&code, "browser", LAN)
             .expect("first redeem")
-            .token;
+            .token
+            .reveal()
+            .to_owned();
         assert!(pairing.is_paired(&token));
         assert!(pairing.redeem(&code, "browser", LAN).is_err());
     }
@@ -731,7 +803,7 @@ mod tests {
         let code = pairing.new_code();
         let token = pairing.redeem(&code, "browser", LAN).expect("redeem").token;
         pairing.revoke_all();
-        assert!(!pairing.is_paired(&token));
+        assert!(!pairing.is_paired(token.reveal()));
         assert!(pairing.paired().is_empty());
     }
 

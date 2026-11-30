@@ -211,8 +211,8 @@ async fn pair(
                 .party_mode
                 .assign_role(&Principal::Paired(paired.id), paired.role);
             (
-                [(header::SET_COOKIE, token_cookie(&paired.token))],
-                Json(json!({ "token": paired.token, "role": paired.role.as_str() })),
+                [(header::SET_COOKIE, token_cookie(paired.token.reveal()))],
+                Json(json!({ "token": paired.token.reveal(), "role": paired.role.as_str() })),
             )
                 .into_response()
         }

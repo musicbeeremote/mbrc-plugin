@@ -592,7 +592,13 @@ fn a_token_in_the_url_is_not_accepted() {
     let core = core_slot.get().expect("prepared");
     let code = core.pairing.new_code();
     let local = "127.0.0.1".parse().unwrap();
-    let token = core.pairing.redeem(&code, "x", local).unwrap().token;
+    let token = core
+        .pairing
+        .redeem(&code, "x", local)
+        .unwrap()
+        .token
+        .reveal()
+        .to_owned();
 
     let (status, body) = request(
         port,

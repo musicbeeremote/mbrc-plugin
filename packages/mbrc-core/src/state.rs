@@ -546,9 +546,9 @@ pub fn host_command(kind: HostCommandType, params: &[u8]) -> MbrcResult {
         HostCommandType::RevokeWebPairing => {
             match rmp_serde::from_slice::<crate::ffi::dtos::PairedBrowserRef>(params) {
                 Ok(named) => with_core(|core| {
-                    if core.pairing.revoke(&named.id) {
-                        let paired =
-                            crate::server::permissions::Principal::Paired(named.id.clone());
+                    let id = crate::web::auth::PairingId::named(named.id);
+                    if core.pairing.revoke(&id) {
+                        let paired = crate::server::permissions::Principal::Paired(id);
                         core.party_mode.unassign_role(&paired);
                         core.power.revoke(&paired);
                         MbrcResult::Ok
@@ -565,7 +565,8 @@ pub fn host_command(kind: HostCommandType, params: &[u8]) -> MbrcResult {
         HostCommandType::RenameWebPairing => {
             match rmp_serde::from_slice::<crate::ffi::dtos::PairedBrowserName>(params) {
                 Ok(named) => with_core(|core| {
-                    if core.pairing.rename(&named.id, &named.label) {
+                    let id = crate::web::auth::PairingId::named(named.id);
+                    if core.pairing.rename(&id, &named.label) {
                         MbrcResult::Ok
                     } else {
                         MbrcResult::InvalidArgument
@@ -875,7 +876,7 @@ fn web_status_bytes() -> Option<Vec<u8>> {
         .paired()
         .into_iter()
         .map(|client| crate::ffi::dtos::PairedBrowser {
-            id: client.id,
+            id: client.id.into_string(),
             label: client.label,
             paired_at: client.paired_at,
             last_seen: client.last_seen,
@@ -1527,7 +1528,9 @@ mod tests {
             .pairing
             .redeem(&code, "Laptop", lan)
             .expect("redeem")
-            .token;
+            .token
+            .reveal()
+            .to_owned();
         let browser = Principal::Paired(core.pairing.paired_id(&token, Some(lan)).unwrap());
         let key = browser.key().unwrap();
         let allow = |allowed: bool| {

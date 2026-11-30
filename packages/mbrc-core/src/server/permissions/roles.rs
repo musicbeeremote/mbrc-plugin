@@ -15,6 +15,7 @@ use redb::{Durability, ReadableTable};
 
 use super::Role;
 use crate::store::security::{PARTY_ROLES, SecurityDb};
+use crate::web::auth::PairingId;
 
 const PAIRED_PREFIX: &str = "browser:";
 const LEGACY_PREFIX: &str = "v4:";
@@ -23,7 +24,7 @@ const LEGACY_PREFIX: &str = "v4:";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub enum Principal {
     /// A paired client, by the id its pairing token hashes to.
-    Paired(String),
+    Paired(PairingId),
     /// An Android 1.6 V4 client, by its unverified `client_id`.
     LegacyDevice(String),
     /// A client that cannot be told apart from any other.
@@ -45,7 +46,7 @@ impl Principal {
     pub fn from_key(key: &str) -> Option<Principal> {
         let named = |prefix: &str| key.strip_prefix(prefix).filter(|id| !id.is_empty());
         if let Some(id) = named(PAIRED_PREFIX) {
-            Some(Principal::Paired(id.to_owned()))
+            Some(Principal::Paired(PairingId::named(id)))
         } else {
             named(LEGACY_PREFIX).map(|id| Principal::LegacyDevice(id.to_owned()))
         }

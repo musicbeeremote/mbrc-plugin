@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use mbrc_core::config::Config;
 use mbrc_core::server;
 use mbrc_core::state::Core;
+use mbrc_core::web::auth::PairingId;
 
 use harness::{WsClient, connect, http_op, read_line_raw, send, start_core};
 
@@ -152,13 +153,13 @@ fn http_names_an_unknown_op_in_the_socket_s_words() {
 
 /// A browser paired through `POST /api/pair`, as the token its cookie carries
 /// and the id the panel unpairs it by.
-fn paired_browser(core: &Core) -> (String, String) {
+fn paired_browser(core: &Core) -> (String, PairingId) {
     let code = core.pairing.new_code();
     let paired = core
         .pairing
         .redeem(&code, "browser", "127.0.0.1".parse().unwrap())
         .unwrap();
-    (paired.token, paired.id)
+    (paired.token.reveal().to_owned(), paired.id)
 }
 
 /// The panel's unpair has to reach an open WebSocket as it reaches a TCP

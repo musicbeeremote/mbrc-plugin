@@ -305,11 +305,12 @@ fn now_unix_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::web::auth::PairingId;
 
     /// A gate that is on, with one principal of each role that holds one.
     fn with_role(role: Role) -> (PartyMode, Principal) {
         let gate = on();
-        let who = Principal::Paired(format!("{role:?}"));
+        let who = Principal::Paired(PairingId::named(format!("{role:?}")));
         gate.assign_role(&who, role);
         (gate, who)
     }
