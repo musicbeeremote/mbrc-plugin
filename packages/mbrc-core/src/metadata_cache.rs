@@ -680,10 +680,8 @@ impl MetadataCache {
             return None;
         }
         let bytes = self.db.read(|txn| {
-            let table = match txn.open_table(METADATA_CACHE) {
-                Ok(t) => t,
-                Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
-                Err(e) => return Err(e.into()),
+            let Some(table) = crate::store::open_if_present(txn, METADATA_CACHE)? else {
+                return Ok(None);
             };
             Ok(table.get(key)?.map(|g| g.value().to_vec()))
         })??;
@@ -700,10 +698,8 @@ impl MetadataCache {
         }
         self.db
             .read(|txn| {
-                let table = match txn.open_table(METADATA_CACHE) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(false),
-                    Err(e) => return Err(e.into()),
+                let Some(table) = crate::store::open_if_present(txn, METADATA_CACHE)? else {
+                    return Ok(false);
                 };
                 Ok(table.get(key)?.is_some())
             })
@@ -767,10 +763,8 @@ impl MetadataCache {
         }
         self.db
             .read(|txn| {
-                let table = match txn.open_table(TRACK_PATHS) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(0),
-                    Err(e) => return Err(e.into()),
+                let Some(table) = crate::store::open_if_present(txn, TRACK_PATHS)? else {
+                    return Ok(0);
                 };
                 Ok(table.len()?)
             })
@@ -793,10 +787,8 @@ impl MetadataCache {
         };
         self.db
             .read(|txn| {
-                let table = match txn.open_table(TRACK_PATHS) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(Vec::new()),
-                    Err(e) => return Err(e.into()),
+                let Some(table) = crate::store::open_if_present(txn, TRACK_PATHS)? else {
+                    return Ok(Vec::new());
                 };
                 let mut paths = Vec::new();
                 for row in table.range(start..end)? {
@@ -852,10 +844,8 @@ impl MetadataCache {
             return None;
         }
         let bytes = self.db.read(|txn| {
-            let table = match txn.open_table(TRACK_TAGS) {
-                Ok(t) => t,
-                Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
-                Err(e) => return Err(e.into()),
+            let Some(table) = crate::store::open_if_present(txn, TRACK_TAGS)? else {
+                return Ok(None);
             };
             Ok(table.get(path)?.map(|g| g.value().to_vec()))
         })??;
@@ -901,10 +891,8 @@ impl MetadataCache {
     pub fn tracks_synced_at(&self) -> i64 {
         self.db
             .read(|txn| {
-                let table = match txn.open_table(META) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(0),
-                    Err(e) => return Err(e.into()),
+                let Some(table) = crate::store::open_if_present(txn, META)? else {
+                    return Ok(0);
                 };
                 Ok(table
                     .get(TRACKS_SYNCED_AT)?
@@ -998,10 +986,8 @@ impl MetadataCache {
     fn stored_nav_lists_version(&self) -> Option<u32> {
         self.db
             .read(|txn| {
-                let table = match txn.open_table(META) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
-                    Err(e) => return Err(e.into()),
+                let Some(table) = crate::store::open_if_present(txn, META)? else {
+                    return Ok(None);
                 };
                 Ok(table
                     .get(NAV_LISTS_SCHEMA)?
@@ -1578,10 +1564,8 @@ impl MetadataCache {
     fn stored_tags_schema(&self) -> Option<u32> {
         self.db
             .read(|txn| {
-                let table = match txn.open_table(META) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
-                    Err(e) => return Err(e.into()),
+                let Some(table) = crate::store::open_if_present(txn, META)? else {
+                    return Ok(None);
                 };
                 Ok(table
                     .get(TAGS_SCHEMA)?
@@ -1719,10 +1703,8 @@ impl MetadataCache {
 
     fn stored_fingerprint(&self) -> Option<u64> {
         self.db.read(|txn| {
-            let table = match txn.open_table(META) {
-                Ok(t) => t,
-                Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
-                Err(e) => return Err(e.into()),
+            let Some(table) = crate::store::open_if_present(txn, META)? else {
+                return Ok(None);
             };
             Ok(table
                 .get(LIBRARY_FINGERPRINT)?

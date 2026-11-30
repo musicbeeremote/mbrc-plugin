@@ -246,10 +246,8 @@ fn rows<V: redb::Value + 'static, T>(
     table: TableDefinition<'static, &'static str, V>,
     own: impl Fn(V::SelfType<'_>) -> T,
 ) -> Result<Vec<(String, T)>, redb::Error> {
-    let table = match txn.open_table(table) {
-        Ok(table) => table,
-        Err(redb::TableError::TableDoesNotExist(_)) => return Ok(Vec::new()),
-        Err(e) => return Err(e.into()),
+    let Some(table) = crate::store::open_if_present(txn, table)? else {
+        return Ok(Vec::new());
     };
     let mut out = Vec::new();
     for row in table.iter()? {

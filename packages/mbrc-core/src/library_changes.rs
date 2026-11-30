@@ -184,10 +184,8 @@ impl ChangeLog {
         }
         self.db
             .read(|txn| {
-                let known = match txn.open_table(TRACK_CHANGES) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(Vec::new()),
-                    Err(e) => return Err(e.into()),
+                let Some(known) = crate::store::open_if_present(txn, TRACK_CHANGES)? else {
+                    return Ok(Vec::new());
                 };
                 let mut live = Vec::new();
                 for path in paths {

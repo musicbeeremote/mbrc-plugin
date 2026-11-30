@@ -853,10 +853,8 @@ fn insert_lookup(txn: &redb::WriteTransaction, key: &str, l: &Lookup) -> Result<
 
 fn load_images(db: &Db) -> HashMap<String, String> {
     db.read(|txn| {
-        let table = match txn.open_table(ARTIST_IMAGE) {
-            Ok(t) => t,
-            Err(redb::TableError::TableDoesNotExist(_)) => return Ok(HashMap::new()),
-            Err(e) => return Err(e.into()),
+        let Some(table) = crate::store::open_if_present(txn, ARTIST_IMAGE)? else {
+            return Ok(HashMap::new());
         };
         let mut map = HashMap::new();
         for entry in table.iter()? {
@@ -870,10 +868,8 @@ fn load_images(db: &Db) -> HashMap<String, String> {
 
 fn load_credits(db: &Db) -> HashMap<String, Credit> {
     db.read(|txn| {
-        let table = match txn.open_table(ARTIST_CREDIT) {
-            Ok(t) => t,
-            Err(redb::TableError::TableDoesNotExist(_)) => return Ok(HashMap::new()),
-            Err(e) => return Err(e.into()),
+        let Some(table) = crate::store::open_if_present(txn, ARTIST_CREDIT)? else {
+            return Ok(HashMap::new());
         };
         let mut map = HashMap::new();
         for entry in table.iter()? {
@@ -889,10 +885,8 @@ fn load_credits(db: &Db) -> HashMap<String, Credit> {
 
 fn load_lookups(db: &Db) -> HashMap<String, Lookup> {
     db.read(|txn| {
-        let table = match txn.open_table(ARTIST_LOOKUP) {
-            Ok(t) => t,
-            Err(redb::TableError::TableDoesNotExist(_)) => return Ok(HashMap::new()),
-            Err(e) => return Err(e.into()),
+        let Some(table) = crate::store::open_if_present(txn, ARTIST_LOOKUP)? else {
+            return Ok(HashMap::new());
         };
         let mut map = HashMap::new();
         for entry in table.iter()? {

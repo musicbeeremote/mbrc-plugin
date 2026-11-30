@@ -463,10 +463,8 @@ impl CoverStore {
     fn stored_cover_size(&self) -> Option<u32> {
         self.db
             .read(|txn| {
-                let table = match txn.open_table(COVER_META) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(None),
-                    Err(e) => return Err(e.into()),
+                let Some(table) = crate::store::open_if_present(txn, COVER_META)? else {
+                    return Ok(None);
                 };
                 Ok(table.get(COVER_SIZE)?.map(|g| g.value() as u32))
             })
@@ -959,10 +957,8 @@ impl CoverStore {
         let covers = self
             .db
             .read(|txn| {
-                let table = match txn.open_table(COVER_COVERS) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(HashMap::new()),
-                    Err(e) => return Err(e.into()),
+                let Some(table) = crate::store::open_if_present(txn, COVER_COVERS)? else {
+                    return Ok(HashMap::new());
                 };
                 let mut map = HashMap::new();
                 for entry in table.iter()? {
@@ -975,10 +971,8 @@ impl CoverStore {
         let last_check = self
             .db
             .read(|txn| {
-                let table = match txn.open_table(COVER_META) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(0),
-                    Err(e) => return Err(e.into()),
+                let Some(table) = crate::store::open_if_present(txn, COVER_META)? else {
+                    return Ok(0);
                 };
                 Ok(table.get(LAST_CHECK)?.map(|g| g.value()).unwrap_or(0))
             })
@@ -1065,10 +1059,8 @@ impl CoverStore {
     fn load_no_art(&self) -> HashMap<String, i64> {
         self.db
             .read(|txn| {
-                let table = match txn.open_table(COVER_NO_ART) {
-                    Ok(t) => t,
-                    Err(redb::TableError::TableDoesNotExist(_)) => return Ok(HashMap::new()),
-                    Err(e) => return Err(e.into()),
+                let Some(table) = crate::store::open_if_present(txn, COVER_NO_ART)? else {
+                    return Ok(HashMap::new());
                 };
                 let mut map = HashMap::new();
                 for entry in table.iter()? {
@@ -1155,10 +1147,8 @@ enum Job {
 /// The item covers redb holds; none when the table or the store is missing.
 fn load_items(db: &Db) -> HashMap<String, ItemCover> {
     db.read(|txn| {
-        let table = match txn.open_table(COVER_ITEMS) {
-            Ok(t) => t,
-            Err(redb::TableError::TableDoesNotExist(_)) => return Ok(HashMap::new()),
-            Err(e) => return Err(e.into()),
+        let Some(table) = crate::store::open_if_present(txn, COVER_ITEMS)? else {
+            return Ok(HashMap::new());
         };
         let mut map = HashMap::new();
         for entry in table.iter()? {

@@ -20,9 +20,24 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use redb::{
-    Builder, Database, DatabaseError, Durability, ReadTransaction, ReadableDatabase,
-    TableDefinition, WriteTransaction,
+    Builder, Database, DatabaseError, Durability, Key, ReadOnlyTable, ReadTransaction,
+    ReadableDatabase, TableDefinition, Value, WriteTransaction,
 };
+
+/// Opens `table` to read, or `None` when nothing was ever written to it.
+///
+/// A table is created by its first write, so a fresh store reads as empty
+/// rather than as an error.
+pub(crate) fn open_if_present<K: Key + 'static, V: Value + 'static>(
+    txn: &ReadTransaction,
+    table: TableDefinition<K, V>,
+) -> Result<Option<ReadOnlyTable<K, V>>, redb::Error> {
+    match txn.open_table(table) {
+        Ok(t) => Ok(Some(t)),
+        Err(redb::TableError::TableDoesNotExist(_)) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
 
 /// redb page-cache ceiling. The core is a 32-bit (i686) process, so we pin a
 /// small deterministic cap rather than let redb's default grow opportunistically
@@ -355,10 +370,8 @@ impl Db {
     /// Whether a 1-byte marker key is present in [`META`].
     fn has_marker(&self, key: &str) -> bool {
         self.read(|txn| {
-            let table = match txn.open_table(META) {
-                Ok(t) => t,
-                Err(redb::TableError::TableDoesNotExist(_)) => return Ok(false),
-                Err(e) => return Err(e.into()),
+            let Some(table) = crate::store::open_if_present(txn, META)? else {
+                return Ok(false);
             };
             Ok(table.get(key)?.is_some())
         })
