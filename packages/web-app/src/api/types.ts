@@ -287,10 +287,7 @@ export type LyricLine = z.infer<typeof LyricLineSchema>
 
 export const LyricsSchema = z.object({
   type: LyricsTypeSchema,
-  // Absent, not empty, when there is nothing to show: the server omits the key
-  // entirely for `type: "none"`. Defaulting here keeps every reader able to
-  // treat it as a list rather than checking twice.
-  lines: z.array(LyricLineSchema).default([]),
+  lines: z.array(LyricLineSchema),
 })
 export type Lyrics = z.infer<typeof LyricsSchema>
 

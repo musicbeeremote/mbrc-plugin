@@ -55,14 +55,9 @@ describe('parsing an op response', () => {
     )
   })
 
-  // The server omits `lines` entirely when a track has no lyrics, and every
-  // reader treats them as a list. Without a default that is a TypeError on the
-  // first track nobody has written words for.
-  it('reads lyrics that carry no lines at all', () => {
-    expect(parseResponse('now_playing_lyrics', { type: 'none' })).toStrictEqual({
-      type: 'none',
-      lines: [],
-    })
+  it('reads lyrics with nothing to show as an empty list', () => {
+    const none = { type: 'none', lines: [] }
+    expect(parseResponse('now_playing_lyrics', none)).toStrictEqual(none)
   })
 })
 

@@ -382,7 +382,6 @@ fn format_rating(r: f64) -> String {
 pub(crate) struct Lyrics<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     lines: Vec<LyricLine<'a>>,
 }
 
@@ -539,6 +538,18 @@ mod tests {
 
         assert_eq!(parse_lyrics("")["type"], "none");
         assert_eq!(parse_lyrics("   \n  ")["type"], "none");
+    }
+
+    /// The spec promises `lines` on every reply, so a client never checks for it.
+    #[test]
+    fn no_lyrics_still_carry_an_empty_lines() {
+        for raw in ["", "[ti:Song][ar:Artist]"] {
+            assert_eq!(
+                parse_lyrics(raw),
+                json!({ "type": "none", "lines": [] }),
+                "{raw}"
+            );
+        }
     }
 
     #[test]
