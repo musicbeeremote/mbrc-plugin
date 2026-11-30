@@ -371,11 +371,13 @@ fn album_page(
         .map(CachedTags::from)
         .collect();
     if let Some(field) = sort {
-        let paths: Vec<String> = tracks.iter().map(|t| t.src.clone()).collect();
-        let mut tagged = track::tags_by_path(p, cache, &paths)?;
-        for thin in &mut tracks {
-            if let Some(whole) = tagged.remove(&thin.src) {
-                *thin = whole;
+        if field.needs_full_tags() {
+            let paths: Vec<String> = tracks.iter().map(|t| t.src.clone()).collect();
+            let mut tagged = track::tags_by_path(p, cache, &paths)?;
+            for thin in &mut tracks {
+                if let Some(whole) = tagged.remove(&thin.src) {
+                    *thin = whole;
+                }
             }
         }
         tracks.sort_by(|a, b| field.compare(a, b));
@@ -2222,6 +2224,33 @@ mod tests {
                 .collect();
             assert_eq!(srcs, expected, "sort {sort}");
         }
+    }
+
+    #[test]
+    fn one_album_sorted_by_what_the_walk_carries_reads_no_tags() {
+        let m = MockProviders {
+            album_tracks: vec![Track {
+                src: "a.mp3".into(),
+                album: "Live".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        dispatch(
+            "library_tracks",
+            &json!({ "album": "Live", "sort": "title" }),
+            &m,
+            None,
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        let reads = m
+            .recorded()
+            .into_iter()
+            .filter(|c| c.starts_with("tracks_detailed_for_paths"))
+            .count();
+        assert_eq!(reads, 1, "only the page's own read");
     }
 
     /// A banned track is still listed with its album, but a queued scope leaves

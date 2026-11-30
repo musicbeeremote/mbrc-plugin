@@ -581,8 +581,6 @@ mod tests {
         );
     }
 
-    /// An unknown tag is `null` on both sides rather than a zero that reads as
-    /// a real value.
     #[test]
     fn cached_and_live_tracks_agree_on_malformed_tags() {
         for (rating, duration) in [
@@ -606,6 +604,8 @@ mod tests {
         }
     }
 
+    /// An unknown tag is `null` on both sides rather than a zero that reads as
+    /// a real value.
     #[test]
     fn cached_and_live_tracks_agree_when_tags_say_nothing() {
         let live = TrackTags {

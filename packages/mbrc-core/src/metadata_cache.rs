@@ -322,6 +322,15 @@ impl SortField {
         Self::ALL.into_iter().find(|f| f.as_str() == value)
     }
 
+    /// Whether this order needs a track's year, rating or date, which a host
+    /// album walk does not carry.
+    pub fn needs_full_tags(self) -> bool {
+        matches!(
+            self,
+            Self::Year | Self::OriginalYear | Self::Rating | Self::DateAdded
+        )
+    }
+
     /// Orders two tracks, falling back to the natural reading order of an album
     /// so that equal keys do not come back shuffled between requests.
     pub fn compare(self, a: &CachedTags, b: &CachedTags) -> std::cmp::Ordering {
