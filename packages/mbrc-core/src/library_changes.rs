@@ -104,6 +104,12 @@ impl Continuation {
         format!("p1.{}", URL_SAFE_NO_PAD.encode(fields.to_string()))
     }
 
+    /// Whether the change it resumes after lies in the window it pins, as on
+    /// every continuation a read hands out.
+    fn resumes_inside_its_window(&self) -> bool {
+        self.since.is_none_or(|since| since < self.generation) && self.generation <= self.until
+    }
+
     /// The continuation a [`Continuation::token`] names, or `None` for one this
     /// server cannot read.
     pub fn from_token(token: &str) -> Option<Self> {
@@ -235,7 +241,9 @@ impl ChangeLog {
                 let foreign = match from {
                     ReadFrom::Start => false,
                     ReadFrom::Since(c) => c.epoch != epoch,
-                    ReadFrom::Resume(c) => c.epoch != epoch || c.until > generation,
+                    ReadFrom::Resume(c) => {
+                        c.epoch != epoch || c.until > generation || !c.resumes_inside_its_window()
+                    }
                 };
                 let unanswerable = since.is_some_and(|s| s < floor || s > generation);
                 if foreign || unanswerable {
@@ -807,6 +815,32 @@ mod tests {
             src: "C:/Music/a.b.mp3".into(),
         };
         assert_eq!(Continuation::from_token(&page.token()), Some(page));
+    }
+
+    /// A continuation names a change inside its own window; one that does not
+    /// was not handed out by this log, so its reader starts again.
+    #[test]
+    fn a_continuation_outside_its_own_window_is_told_to_resync() {
+        let log = log("forged-next");
+        log.record(Some(&paths(&["/a", "/b"])), &[]);
+        log.record(Some(&paths(&["/a"])), &[]);
+        log.record(Some(&paths(&["/a", "/c"])), &[]);
+        let epoch = log.head().unwrap().epoch;
+        for (since, until, generation) in [(Some(2), 1, 0), (None, 1, 3), (Some(2), 3, 1)] {
+            let forged = Continuation {
+                epoch: epoch.clone(),
+                since,
+                until,
+                total: 9,
+                generation,
+                src: String::new(),
+            };
+            let page = log.read(ReadFrom::Resume(&forged), 10).unwrap();
+            assert!(
+                matches!(page, ChangePage::Resync { .. }),
+                "{since:?} {until} {generation}: {page:?}"
+            );
+        }
     }
 
     #[test]
