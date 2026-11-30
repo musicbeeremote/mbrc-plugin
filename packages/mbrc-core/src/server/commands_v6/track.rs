@@ -67,7 +67,7 @@ fn track_get(data: &Value, p: &dyn Providers, cover_store: Option<&CoverStore>) 
 /// `not_found` error.
 fn cover_get(data: &Value, cover_store: Option<&CoverStore>) -> OpResult {
     let hash = req_str(data, "hash")?;
-    if !crate::cover::store::is_content_hash(hash) {
+    if crate::cover::store::ContentHash::parse(hash).is_none() {
         return Err(V6Error::field(
             ErrorCode::InvalidField,
             "hash",

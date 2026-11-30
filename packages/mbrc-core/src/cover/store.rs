@@ -278,8 +278,8 @@ impl CoverStore {
     fn covers_dir(&self) -> PathBuf {
         covers_dir_under(&self.storage_path)
     }
-    fn cover_file(&self, content_hash: &str) -> PathBuf {
-        self.covers_dir().join(content_hash)
+    fn cover_file(&self, hash: ContentHash<'_>) -> PathBuf {
+        self.covers_dir().join(hash.0)
     }
 
     /// The artist pictures sharing this store's files.
@@ -317,10 +317,7 @@ impl CoverStore {
 
     /// Reads a cached cover's JPEG bytes by content hash.
     pub fn read_cover_bytes(&self, content_hash: &str) -> Option<Vec<u8>> {
-        if !is_content_hash(content_hash) {
-            return None;
-        }
-        std::fs::read(self.cover_file(content_hash)).ok()
+        std::fs::read(self.cover_file(ContentHash::parse(content_hash)?)).ok()
     }
 
     /// Reads a cached cover as base64 (the wire `cover` field), by content hash.
@@ -607,7 +604,9 @@ impl CoverStore {
                 .filter(|(k, _)| !no_art.contains_key(*k))
                 .filter(|(k, _)| match covers.get(*k) {
                     None => true,
-                    Some(hash) => !self.cover_file(hash).exists(),
+                    Some(hash) => {
+                        ContentHash::parse(hash).is_none_or(|h| !self.cover_file(h).exists())
+                    }
                 })
                 .map(|(k, p)| (k.clone(), p.clone()))
                 .collect()
@@ -1100,18 +1099,24 @@ impl CoverStore {
     }
 }
 
-/// Where the content-addressed cover files live under a storage directory.
-/// Whether `hash` is a name the store gives a cover: 40 lowercase hex digits.
+/// A name the store gives a cover: 40 lowercase hex digits.
 ///
-/// A client names a cover by hash, and a name the store joins onto its folder
-/// must never be a path that leads out of it.
-pub fn is_content_hash(hash: &str) -> bool {
-    hash.len() == 40
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+/// The only way to name a cover file, so a name a client sent can never be a
+/// path that leads out of the covers folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentHash<'a>(&'a str);
+
+impl<'a> ContentHash<'a> {
+    pub fn parse(hash: &'a str) -> Option<Self> {
+        let valid = hash.len() == 40
+            && hash
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
+        valid.then_some(Self(hash))
+    }
 }
 
+/// Where the content-addressed cover files live under a storage directory.
 pub(super) fn covers_dir_under(storage_path: &Path) -> PathBuf {
     storage_path.join("cache").join("covers")
 }
@@ -1391,6 +1396,20 @@ mod tests {
     use super::*;
     use crate::cover::test_jpeg_bytes as jpeg_bytes;
 
+    #[test]
+    fn only_lowercase_hex_sha1_is_a_content_hash() {
+        assert!(ContentHash::parse("da39a3ee5e6b4b0d3255bfef95601890afd80709").is_some());
+        assert!(ContentHash::parse("DA39A3EE5E6B4B0D3255BFEF95601890AFD80709").is_none());
+        assert!(ContentHash::parse("da39a3ee").is_none());
+        assert!(ContentHash::parse("").is_none());
+    }
+
+    #[test]
+    fn traversal_attempts_are_not_content_hashes() {
+        assert!(ContentHash::parse("../../../windows/system32/config/sam").is_none());
+        assert!(ContentHash::parse("da39a3ee5e6b4b0d3255bfef95601890afd8070/").is_none());
+    }
+
     /// A temp dir for one test, plus a shared `Db` on it, to bind in that order
     /// so the folder goes last. redb takes an exclusive file lock, so a test
     /// that opens a second store at the same dir must reuse this handle (Arc
@@ -1469,7 +1488,7 @@ mod tests {
 
         // Simulate a lost cover file (manual clear, crash mid-write, etc.) while
         // the state entry survives.
-        std::fs::remove_file(store.cover_file(&hash)).unwrap();
+        std::fs::remove_file(store.cover_file(ContentHash::parse(&hash).unwrap())).unwrap();
         assert!(store.read_cover_bytes(&hash).is_none());
 
         // A fresh store loads the state, but the build still re-attempts alb1
@@ -2100,7 +2119,11 @@ mod tests {
         // Same artwork -> same hash -> one shared file referenced by both albums.
         let hash = store.hash_for("alb1").expect("alb1 cached");
         assert_eq!(store.hash_for("alb2"), Some(hash.clone()), "shared hash");
-        assert!(store.cover_file(&hash).exists());
+        assert!(
+            store
+                .cover_file(ContentHash::parse(&hash).unwrap())
+                .exists()
+        );
 
         // Delete alb2 (gone from the album list). alb1 still holds the hash, so a
         // re-warm + build keeps the shared file.
@@ -2113,7 +2136,9 @@ mod tests {
         store.build(|_| Some(art.clone()), false);
         assert_eq!(store.hash_for("alb2"), None, "deleted album key dropped");
         assert!(
-            store.cover_file(&hash).exists(),
+            store
+                .cover_file(ContentHash::parse(&hash).unwrap())
+                .exists(),
             "shared cover file must survive while another album uses it"
         );
 
@@ -2122,7 +2147,9 @@ mod tests {
         store.warm_up(&[]);
         store.build(|_| Some(art.clone()), false);
         assert!(
-            !store.cover_file(&hash).exists(),
+            !store
+                .cover_file(ContentHash::parse(&hash).unwrap())
+                .exists(),
             "cover file pruned once no album references it"
         );
     }

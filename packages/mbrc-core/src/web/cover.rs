@@ -12,6 +12,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 use crate::cover::NOW_PLAYING_SIZE;
+use crate::cover::store::ContentHash;
 use crate::web::router::WebState;
 
 /// The hash names the bytes, so a hit can never go stale.
@@ -28,7 +29,7 @@ pub async fn get(
     if !state.admits_request(&headers) {
         return crate::web::router::unauthorized();
     }
-    if !is_content_hash(&hash) {
+    if ContentHash::parse(&hash).is_none() {
         return (StatusCode::BAD_REQUEST, "not a content hash").into_response();
     }
 
@@ -77,7 +78,7 @@ pub async fn now_playing(
     // The cached copy, for a track the host cannot render art from.
     let stored = params
         .get("v")
-        .filter(|hash| is_content_hash(hash))
+        .filter(|hash| ContentHash::parse(hash).is_some())
         .cloned();
     let rendered = tokio::task::spawn_blocking(move || {
         let from_file = core
@@ -111,26 +112,5 @@ pub async fn now_playing(
             tracing::debug!(error = %e, "now playing artwork render failed");
             (StatusCode::INTERNAL_SERVER_ERROR, "artwork render failed").into_response()
         }
-    }
-}
-
-use crate::cover::store::is_content_hash;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_lowercase_hex_sha1_is_a_content_hash() {
-        assert!(is_content_hash("da39a3ee5e6b4b0d3255bfef95601890afd80709"));
-        assert!(!is_content_hash("DA39A3EE5E6B4B0D3255BFEF95601890AFD80709"));
-        assert!(!is_content_hash("da39a3ee"));
-        assert!(!is_content_hash(""));
-    }
-
-    #[test]
-    fn traversal_attempts_are_not_content_hashes() {
-        assert!(!is_content_hash("../../../windows/system32/config/sam"));
-        assert!(!is_content_hash("da39a3ee5e6b4b0d3255bfef95601890afd8070/"));
     }
 }
