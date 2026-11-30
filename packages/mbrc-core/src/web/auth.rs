@@ -66,7 +66,7 @@ const TOKEN_BYTES: usize = 32;
 ///
 /// It is the SHA-1 of the token, so it names a pairing without granting it:
 /// a type of its own keeps one from being sent where a token is expected.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PairingId(String);
 
 impl PairingId {
@@ -78,8 +78,8 @@ impl PairingId {
         Self(crate::cover::sha1_hex_str(token))
     }
 
-    /// An id as the panel or a stored key hands it back. It names a pairing
-    /// only if one is filed under it, which every use checks.
+    /// An id as the panel or a stored key hands it back, unchecked: it names a
+    /// pairing only if [`Pairing::holds`] says one is filed under it.
     pub fn named(id: impl Into<String>) -> Self {
         Self(id.into())
     }
@@ -256,7 +256,7 @@ struct State {
     tokens: HashMap<PairingId, PairedClient>,
 }
 
-/// Prints nothing from the state: it holds the live code and every token.
+/// Prints nothing from the state: it holds the live pairing code.
 impl std::fmt::Debug for Pairing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Pairing").finish_non_exhaustive()

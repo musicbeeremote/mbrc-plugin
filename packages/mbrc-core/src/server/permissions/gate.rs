@@ -223,7 +223,9 @@ impl PartyMode {
     ///
     /// Everything passes while Party Mode is off. The role is looked up on every
     /// call, so a role the host changes applies to the next request. An op the
-    /// map does not know passes only for the host. A refusal is logged and recorded.
+    /// map does not know passes only for the host. A refusal is logged and recorded,
+    /// except for a request missing the field that classifies it, which is malformed
+    /// rather than refused.
     pub fn check(
         &self,
         principal: &Principal,
@@ -233,6 +235,15 @@ impl PartyMode {
     ) -> Result<(), Refusal> {
         if !self.is_enabled() {
             return Ok(());
+        }
+        if let Some(Action::Missing(field)) = action {
+            return Err(Refusal {
+                unix_ms: now_unix_ms(),
+                client: client.to_owned(),
+                op: op.to_owned(),
+                capability: None,
+                message: format!("missing required field: {field}"),
+            });
         }
         let role = self.roles.role_of(principal);
         let (permitted, capability) = match action {
@@ -283,7 +294,6 @@ fn capability_names(capabilities: &[Capability]) -> Vec<&'static str> {
 fn refusal_message(role: Role, op: &str, action: Option<Action>) -> String {
     match action {
         None => format!("`{op}` is not available in Party Mode"),
-        Some(Action::Missing(field)) => format!("`{op}` needs `{field}` to be judged"),
         Some(Action::Queue { capability, .. }) if role.capabilities().contains(&capability) => {
             let max = role.max_tracks_per_add().unwrap_or(0);
             format!("this client may add at most {max} track per request, to the end of the queue")
@@ -368,6 +378,21 @@ mod tests {
             "{}",
             refusal.message
         );
+    }
+
+    #[test]
+    fn a_request_missing_its_deciding_field_is_turned_away_unrecorded() {
+        let gate = on();
+        let refusal = gate
+            .check(
+                &Principal::Anonymous,
+                "media_queue",
+                Some(Action::Missing("mode")),
+                "c",
+            )
+            .unwrap_err();
+        assert_eq!(refusal.message, "missing required field: mode");
+        assert!(gate.recent_refusals().is_empty());
     }
 
     #[test]
