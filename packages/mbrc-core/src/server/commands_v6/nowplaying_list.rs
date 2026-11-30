@@ -285,13 +285,7 @@ fn remove(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>
 pub(super) fn orders_highest_first(data: &Value, field: &str) -> Result<Vec<i32>, V6Error> {
     let invalid = |message: String| V6Error::field(ErrorCode::InvalidField, field, message);
     let raw = match data.get(field) {
-        None => {
-            return Err(V6Error::field(
-                ErrorCode::MissingField,
-                field,
-                format!("missing required field: {field}"),
-            ));
-        }
+        None => return Err(super::missing_field(field)),
         Some(Value::Array(raw)) if !raw.is_empty() => raw,
         Some(_) => return Err(invalid(format!("{field} must be a non-empty array"))),
     };

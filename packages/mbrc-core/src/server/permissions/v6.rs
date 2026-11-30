@@ -90,12 +90,12 @@ pub fn action(op: &str, data: &Value) -> Option<Action> {
 
 /// What a queueing request needs, `tracks` of them at most when it names a count.
 ///
-/// One with no `mode` is [`Action::Incomplete`]: its handler refuses it as
-/// `missing_field` before queueing anything, which tells the client what it
-/// left out where `forbidden` would send it looking for a missing permission.
+/// One with no `mode` is [`Action::Missing`], answered `missing_field`, which
+/// tells the client what it left out where `forbidden` would send it looking
+/// for a missing permission.
 fn queueing(data: &Value, tracks: Option<usize>) -> Action {
     if data.get("mode").is_none() {
-        return Action::Incomplete;
+        return Action::Missing("mode");
     }
     Action::queue(placement(data), tracks)
 }
@@ -146,14 +146,14 @@ mod tests {
     }
 
     #[test]
-    fn a_queueing_op_without_a_mode_is_left_to_its_handler() {
+    fn a_queueing_op_without_a_mode_is_missing_it() {
         for (op, data) in [
             ("now_playing_queue", json!({ "srcs": ["a"] })),
             ("library_queue", json!({ "artist": "x" })),
             ("media_queue", json!({ "source": "audiobooks" })),
             ("podcast_episode_play", json!({ "id": "p", "index": 0 })),
         ] {
-            assert_eq!(action(op, &data), Some(Action::Incomplete), "{op}");
+            assert_eq!(action(op, &data), Some(Action::Missing("mode")), "{op}");
         }
         assert_eq!(
             action("now_playing_queue", &json!({ "srcs": ["a"], "mode": 5 })),

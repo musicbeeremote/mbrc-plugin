@@ -283,6 +283,7 @@ fn capability_names(capabilities: &[Capability]) -> Vec<&'static str> {
 fn refusal_message(role: Role, op: &str, action: Option<Action>) -> String {
     match action {
         None => format!("`{op}` is not available in Party Mode"),
+        Some(Action::Missing(field)) => format!("`{op}` needs `{field}` to be judged"),
         Some(Action::Queue { capability, .. }) if role.capabilities().contains(&capability) => {
             let max = role.max_tracks_per_add().unwrap_or(0);
             format!("this client may add at most {max} track per request, to the end of the queue")

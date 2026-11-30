@@ -85,6 +85,9 @@ pub(crate) fn answer(op: &str, data: &Value, caller: &Caller, host: &Host) -> Op
     }
     if let Some(gate) = host.party_mode.filter(|gate| gate.is_enabled()) {
         let action = permissions::v6::action(op, data);
+        if let Some(permissions::Action::Missing(field)) = action {
+            return Err(commands_v6::missing_field(field));
+        }
         gate.check(principal(), op, action, caller.label)
             .map_err(|refusal| V6Error::new(ErrorCode::Forbidden, refusal.message))?;
     }
@@ -158,6 +161,21 @@ mod tests {
         let data = json!({ "src": r"\\evil\share\a.mp3" });
         let refused = answer("no_such_op", &data, &anonymous(false, "t"), &bare());
         assert_eq!(refused.unwrap_err().field.as_deref(), Some("src"));
+    }
+
+    /// `media_queue` reads `source` before `mode`, so its own refusal would name `source`.
+    #[test]
+    fn under_party_mode_a_queue_without_a_mode_never_reaches_its_handler() {
+        let gate = PartyMode::default();
+        gate.set_enabled(true);
+        let host = Host {
+            party_mode: Some(&gate),
+            ..bare()
+        };
+        let refused = answer("media_queue", &json!({}), &anonymous(false, "t"), &host).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::MissingField);
+        assert_eq!(refused.field.as_deref(), Some("mode"));
+        assert!(gate.recent_refusals().is_empty());
     }
 
     /// Resolving a browser's token writes the pairing file, so a request no gate

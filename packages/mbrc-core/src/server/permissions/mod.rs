@@ -122,7 +122,8 @@ impl Role {
     /// Whether this role may perform `action`.
     pub fn permits(self, action: &Action) -> bool {
         match *action {
-            Action::Read | Action::Incomplete => true,
+            Action::Read => true,
+            Action::Missing(_) => false,
             Action::Change(capability) => self.capabilities().contains(&capability),
             Action::Queue { capability, tracks } => {
                 self.capabilities().contains(&capability)
@@ -139,9 +140,11 @@ impl Role {
 pub enum Action {
     /// Reads state; allowed in every role.
     Read,
-    /// Lacks a field its handler needs, so the handler refuses it before changing
-    /// anything; allowed in every role, so the client is told what is missing.
-    Incomplete,
+    /// Lacks the field that decides what it needs, so no role can be judged.
+    ///
+    /// The gate answers it as `missing_field` itself rather than letting a
+    /// handler run on it, and no role permits it.
+    Missing(&'static str),
     /// Changes state under one capability.
     Change(Capability),
     /// Adds tracks to the queue.
@@ -155,10 +158,10 @@ pub enum Action {
 }
 
 impl Action {
-    /// The capability this action needs; `None` for a read or an incomplete request.
+    /// The capability this action needs; `None` for a read or a request missing a field.
     pub fn capability(&self) -> Option<Capability> {
         match *self {
-            Action::Read | Action::Incomplete => None,
+            Action::Read | Action::Missing(_) => None,
             Action::Change(capability) | Action::Queue { capability, .. } => Some(capability),
         }
     }
@@ -220,6 +223,13 @@ mod tests {
     #[test]
     fn a_guest_appending_no_tracks_is_a_harmless_no_op() {
         assert!(Role::Guest.permits(&Action::queue(QueueType::Last, Some(0))));
+    }
+
+    #[test]
+    fn a_request_missing_its_deciding_field_passes_no_role() {
+        for role in [Role::Host, Role::Dj, Role::Guest, Role::Listener] {
+            assert!(!role.permits(&Action::Missing("mode")), "{role:?}");
+        }
     }
 
     #[test]

@@ -314,14 +314,19 @@ pub(crate) fn i32_saturating(v: i64) -> i32 {
 
 // ── shared field extractors (typed, with the right error code) ──────────────
 
+/// The `missing_field` refusal for a request that left out `field`.
+pub(crate) fn missing_field(field: &str) -> V6Error {
+    V6Error::field(
+        ErrorCode::MissingField,
+        field,
+        format!("missing required field: {field}"),
+    )
+}
+
 /// A required integer field (`missing_field` if absent, `invalid_field` if not an int).
 pub(crate) fn req_i64(data: &Value, field: &str) -> Result<i64, V6Error> {
     match data.get(field) {
-        None => Err(V6Error::field(
-            ErrorCode::MissingField,
-            field,
-            format!("missing required field: {field}"),
-        )),
+        None => Err(missing_field(field)),
         Some(v) => v.as_i64().ok_or_else(|| {
             V6Error::field(
                 ErrorCode::InvalidField,
@@ -335,11 +340,7 @@ pub(crate) fn req_i64(data: &Value, field: &str) -> Result<i64, V6Error> {
 /// A required boolean field.
 pub(crate) fn req_bool(data: &Value, field: &str) -> Result<bool, V6Error> {
     match data.get(field) {
-        None => Err(V6Error::field(
-            ErrorCode::MissingField,
-            field,
-            format!("missing required field: {field}"),
-        )),
+        None => Err(missing_field(field)),
         Some(v) => v.as_bool().ok_or_else(|| {
             V6Error::field(
                 ErrorCode::InvalidField,
@@ -353,11 +354,7 @@ pub(crate) fn req_bool(data: &Value, field: &str) -> Result<bool, V6Error> {
 /// A required string field.
 pub(crate) fn req_str<'a>(data: &'a Value, field: &str) -> Result<&'a str, V6Error> {
     match data.get(field) {
-        None => Err(V6Error::field(
-            ErrorCode::MissingField,
-            field,
-            format!("missing required field: {field}"),
-        )),
+        None => Err(missing_field(field)),
         Some(v) => v.as_str().ok_or_else(|| {
             V6Error::field(
                 ErrorCode::InvalidField,
@@ -372,11 +369,7 @@ pub(crate) fn req_str<'a>(data: &'a Value, field: &str) -> Result<&'a str, V6Err
 /// if not an array of strings).
 pub(crate) fn req_str_array(data: &Value, field: &str) -> Result<Vec<String>, V6Error> {
     match data.get(field) {
-        None => Err(V6Error::field(
-            ErrorCode::MissingField,
-            field,
-            format!("missing required field: {field}"),
-        )),
+        None => Err(missing_field(field)),
         Some(Value::Array(arr)) => arr
             .iter()
             .map(|v| {
