@@ -45,13 +45,13 @@ pub(crate) struct Caller<'a> {
     pub(crate) pairing_required: bool,
 }
 
-/// The server state an op reads and changes; the gates are absent in unit tests.
+/// The server state an op reads and changes; the caches and timer are absent in unit tests.
 pub(crate) struct Host<'a> {
     pub(crate) providers: &'a dyn Providers,
     pub(crate) now_playing: Option<&'a NowPlayingCache>,
     pub(crate) cover_store: Option<&'a CoverStore>,
     pub(crate) metadata_cache: Option<&'a MetadataCache>,
-    pub(crate) party_mode: Option<&'a PartyMode>,
+    pub(crate) party_mode: &'a PartyMode,
     pub(crate) power: Option<&'a Power>,
 }
 
@@ -63,7 +63,7 @@ impl<'a> Host<'a> {
             now_playing: Some(&core.now_playing),
             cover_store: Some(core.cover_store.as_ref()),
             metadata_cache: Some(core.metadata_cache.as_ref()),
-            party_mode: Some(core.party_mode.as_ref()),
+            party_mode: core.party_mode.as_ref(),
             power: Some(core.power.as_ref()),
         }
     }
@@ -83,7 +83,8 @@ pub(crate) fn answer(op: &str, data: &Value, caller: &Caller, host: &Host) -> Op
             "pair this client first, with the code MusicBee shows",
         ));
     }
-    if let Some(gate) = host.party_mode.filter(|gate| gate.is_enabled()) {
+    let gate = host.party_mode;
+    if gate.is_enabled() {
         let action = permissions::v6::action(op, data);
         if let Some(permissions::Action::Missing(field)) = action {
             return Err(commands_v6::missing_field(field));
@@ -92,11 +93,9 @@ pub(crate) fn answer(op: &str, data: &Value, caller: &Caller, host: &Host) -> Op
             .map_err(|refusal| V6Error::new(ErrorCode::Forbidden, refusal.message))?;
     }
     if let Some(power) = host.power.filter(|_| power::OPS.contains(&op)) {
-        let may_stop = || match host.party_mode {
-            Some(gate) => gate
-                .check(principal(), op, Some(PLAYBACK), caller.label)
-                .map_err(|refusal| refusal.message),
-            None => Ok(()),
+        let may_stop = || {
+            gate.check(principal(), op, Some(PLAYBACK), caller.label)
+                .map_err(|refusal| refusal.message)
         };
         if let Some(answer) = power.handle(principal(), op, data, &may_stop) {
             return answer;
@@ -124,13 +123,19 @@ mod tests {
     use crate::providers::NullProviders;
     use serde_json::json;
 
+    /// A gate nobody switches on, for tests about anything but Party Mode.
+    fn off() -> &'static PartyMode {
+        static OFF: std::sync::LazyLock<PartyMode> = std::sync::LazyLock::new(PartyMode::default);
+        &OFF
+    }
+
     fn bare() -> Host<'static> {
         Host {
             providers: &NullProviders,
             now_playing: None,
             cover_store: None,
             metadata_cache: None,
-            party_mode: None,
+            party_mode: off(),
             power: None,
         }
     }
@@ -169,7 +174,7 @@ mod tests {
         let gate = PartyMode::default();
         gate.set_enabled(true);
         let host = Host {
-            party_mode: Some(&gate),
+            party_mode: &gate,
             ..bare()
         };
         let refused = answer("media_queue", &json!({}), &anonymous(false, "t"), &host).unwrap_err();
@@ -194,7 +199,7 @@ mod tests {
             pairing_required: false,
         };
         let host = Host {
-            party_mode: Some(&gate),
+            party_mode: &gate,
             ..bare()
         };
 

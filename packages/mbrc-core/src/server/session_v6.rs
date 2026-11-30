@@ -47,14 +47,18 @@ pub struct V6Session {
     no_broadcast: bool,
     /// Inbound frame counter, for wire-log correlation.
     frames_in: u64,
-    /// The Party Mode gate every op passes; absent in unit tests.
-    party_mode: Option<Arc<PartyMode>>,
+    /// The Party Mode gate every op passes. A default session has its own,
+    /// switched off, so no session lacks one.
+    party_mode: Arc<PartyMode>,
     /// Who Party Mode judges this connection as; settled at the handshake
     /// unless the transport already knew.
     principal: Option<Principal>,
-    /// The pairing state the `pair` op redeems codes against, and the address
-    /// its wrong-code limits are kept for; absent in unit tests.
-    pairing: Option<(Arc<Pairing>, IpAddr)>,
+    /// The pairing state the `pair` op redeems codes against, and that a
+    /// paired connection is checked against on every frame.
+    pairing: Arc<Pairing>,
+    /// Where this client connects from, which wrong-code limits are kept for;
+    /// absent in unit tests, where `pair` is unavailable.
+    peer: Option<IpAddr>,
     /// The auto-shutdown timer and its permission list (#108).
     power: Option<Arc<crate::power::Power>>,
     /// The permissions this client was last told, in its handshake reply.
@@ -181,7 +185,7 @@ impl V6Session {
 
     /// Attaches the Party Mode gate. Builder-style.
     pub fn with_party_mode(mut self, gate: &Arc<PartyMode>) -> Self {
-        self.party_mode = Some(Arc::clone(gate));
+        self.party_mode = Arc::clone(gate);
         self
     }
 
@@ -195,7 +199,8 @@ impl V6Session {
 
     /// Lets the `pair` op redeem codes, as offered from `peer`. Builder-style.
     pub fn with_pairing(mut self, pairing: &Arc<Pairing>, peer: IpAddr) -> Self {
-        self.pairing = Some((Arc::clone(pairing), peer));
+        self.pairing = Arc::clone(pairing);
+        self.peer = Some(peer);
         self
     }
 
@@ -250,8 +255,8 @@ impl V6Session {
 
     /// Whether this connection's pairing was revoked while it was open.
     fn pairing_was_revoked(&self) -> bool {
-        match (&self.principal, &self.pairing) {
-            (Some(Principal::Paired(id)), Some((pairing, _))) => !pairing.holds(id),
+        match &self.principal {
+            Some(Principal::Paired(id)) => !self.pairing.holds(id),
             _ => false,
         }
     }
@@ -450,7 +455,7 @@ impl V6Session {
             now_playing,
             cover_store,
             metadata_cache,
-            party_mode: self.party_mode.as_deref(),
+            party_mode: &self.party_mode,
             power: self.power.as_deref(),
         };
         let answer = request_v6::answer(&req.op, &req.data, &caller, &host);
@@ -511,7 +516,7 @@ impl V6Session {
         let about = Introduction {
             name,
             client_type: &client_type,
-            address: self.pairing.as_ref().map(|(_, peer)| *peer),
+            address: self.peer,
         };
         let issued = match clients.map(|c| c.identify(&client_id, token, &about)) {
             Some(Identity::Refused) => {
@@ -529,8 +534,7 @@ impl V6Session {
             let paired = data
                 .get("token")
                 .and_then(Value::as_str)
-                .zip(self.pairing.as_ref())
-                .and_then(|(token, (pairing, peer))| pairing.paired_id(token, Some(*peer)));
+                .and_then(|token| self.pairing.paired_id(token, self.peer));
             self.principal = Some(paired.map_or(Principal::Anonymous, Principal::Paired));
         }
         self.client_name = name.map(str::to_owned);
@@ -563,8 +567,8 @@ impl V6Session {
         if let Some(secs) = self.ping_interval_secs {
             reply["ping_interval_secs"] = json!(secs);
         }
-        if let (Some(gate), Some(principal)) = (&self.party_mode, &self.principal) {
-            let permissions = gate.permissions(principal);
+        if let Some(principal) = &self.principal {
+            let permissions = self.party_mode.permissions(principal);
             reply["permissions"] = permissions.clone();
             self.told = Some(permissions);
         }
@@ -602,7 +606,7 @@ impl V6Session {
                 "a browser pairs through `POST /api/pair`",
             );
         }
-        let Some((pairing, peer)) = &self.pairing else {
+        let Some(peer) = self.peer else {
             return v6::response_error(id, ErrorCode::Unavailable, "pairing is not available here");
         };
         let label = self
@@ -611,18 +615,16 @@ impl V6Session {
             .filter(|name| !name.trim().is_empty())
             .or(self.client_type.as_deref())
             .unwrap_or("app");
-        let paired = match pairing.redeem(code, label, *peer) {
+        let paired = match self.pairing.redeem(code, label, peer) {
             Ok(paired) => paired,
             Err(refused) => return render(id, Err(refused.to_error())),
         };
         let principal = Principal::Paired(paired.id);
         let mut reply = json!({ "role": paired.role.as_str(), "token": paired.token });
-        if let Some(gate) = &self.party_mode {
-            gate.assign_role(&principal, paired.role);
-            let permissions = gate.permissions(&principal);
-            reply["permissions"] = permissions.clone();
-            self.told = Some(permissions);
-        }
+        self.party_mode.assign_role(&principal, paired.role);
+        let permissions = self.party_mode.permissions(&principal);
+        reply["permissions"] = permissions.clone();
+        self.told = Some(permissions);
         self.principal = Some(principal);
         self.newly_paired = true;
         v6::response_ok(id, reply)
@@ -995,10 +997,13 @@ mod tests {
     fn a_principal_the_transport_settled_survives_the_handshake() {
         let clients = identities("role-browser");
         let gate = party_gate();
-        let browser = Principal::Paired("paired".into());
+        let pairing = Arc::new(Pairing::default());
+        let paired = pairing.redeem(&pairing.new_code(), "browser", LAN).unwrap();
+        let browser = Principal::Paired(paired.id);
         gate.assign_role(&browser, permissions::Role::Dj);
         let mut s = V6Session::default()
             .with_party_mode(&gate)
+            .with_pairing(&pairing, LAN)
             .with_principal(browser);
         handshake_with(&mut s, &clients, None);
         assert!(next_track(&mut s).get("error").is_none());
@@ -1103,6 +1108,15 @@ mod tests {
             .with_principal(Principal::Anonymous);
         feed(&mut s, GOOD_HANDSHAKE);
         assert_eq!(pair_with(&mut s, &code)["error"]["code"], "not_allowed");
+    }
+
+    /// A session built without the server's pairing state still checks one.
+    #[test]
+    fn a_paired_id_no_pairing_holds_is_refused_as_unpaired() {
+        let clients = identities("orphan-id");
+        let mut s = V6Session::default().with_principal(Principal::Paired("forged".into()));
+        handshake_with(&mut s, &clients, None);
+        assert_eq!(next_track(&mut s)["error"]["code"], "pairing_required");
     }
 
     #[test]
