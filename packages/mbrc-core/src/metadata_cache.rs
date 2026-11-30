@@ -213,7 +213,7 @@ pub fn album_key(album_artist: &str, artist: &str, album: &str) -> String {
         album_artist
     };
     let mut key = filed_under.to_lowercase();
-    key.push(' ');
+    key.push('\0');
     key.push_str(&album.to_lowercase());
     key
 }
