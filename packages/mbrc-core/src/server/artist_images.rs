@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use super::commands_v6;
 use crate::state::Core;
 
 /// Starts the artist picture fetcher (#116) on a thread of its own.
@@ -124,7 +123,7 @@ pub(super) fn artist_image_event(
     hash: &str,
 ) -> serde_json::Value {
     let picture = images.picture(artist).filter(|p| p.image_hash == hash);
-    commands_v6::to_json(&ArtistImageEvent {
+    super::commands_v6::to_json(&ArtistImageEvent {
         artist,
         image_hash: picture.is_none().then_some(hash),
         picture,
