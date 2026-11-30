@@ -21,9 +21,6 @@ use tokio::sync::{mpsc, watch};
 use super::{Action, Capability, Principal, Role, Roles};
 use crate::store::security::SecurityDb;
 
-/// The event a client is sent when what it may do changes.
-pub const PERMISSIONS_CHANGED: &str = "permissions_changed";
-
 /// How many recent refusals to keep. Older entries are dropped.
 const MAX_REFUSALS: usize = 50;
 
@@ -162,7 +159,8 @@ impl PartyMode {
             loop {
                 let now = gate.permissions(&principal);
                 if now != told {
-                    let frame = mbrc_wire::v6::event(PERMISSIONS_CHANGED, now.clone());
+                    let frame =
+                        crate::server::commands_v6::Event::PermissionsChanged.frame(now.clone());
                     if tx.send(frame).is_err() {
                         break;
                     }
@@ -480,7 +478,7 @@ mod tests {
         );
         gate.set_enabled(true);
         let event = next_frame(&mut rx).await.expect("an event");
-        assert_eq!(event["event"], PERMISSIONS_CHANGED);
+        assert_eq!(event["event"], "permissions_changed");
         assert_eq!(event["data"]["role"], "guest");
     }
 

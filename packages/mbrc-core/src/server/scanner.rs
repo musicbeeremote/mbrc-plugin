@@ -340,10 +340,9 @@ fn announce_playing_edit(core: &Core, tagged: &[String]) {
         return;
     }
     core.now_playing.refresh_track_bundle();
-    core.v6_broadcaster.broadcast(&[mbrc_wire::v6::event(
-        "now_playing_tags_changed",
-        serde_json::json!({ "src": playing }),
-    )]);
+    core.v6_broadcaster
+        .broadcast(&[crate::server::commands_v6::Event::NowPlayingTagsChanged
+            .frame(serde_json::json!({ "src": playing }))]);
 }
 
 /// One backfill burst on a blocking worker, under the reconcile guard.

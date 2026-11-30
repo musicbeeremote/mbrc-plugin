@@ -1059,10 +1059,9 @@ pub fn dispatch_notification(core: &Arc<Core>, ntype: NotificationType, path: Op
 /// networking is torn down, so it goes out with whatever time the shutdown
 /// sequence leaves. V4 has no frame for this and is left alone.
 fn broadcast_server_shutdown(core: &Core) {
-    core.v6_broadcaster.broadcast(&[mbrc_wire::v6::event(
-        "server_shutdown",
-        serde_json::json!({}),
-    )]);
+    core.v6_broadcaster.broadcast(&[
+        crate::server::commands_v6::Event::ServerShutdown.frame(serde_json::json!({}))
+    ]);
 }
 
 /// Fans out the V6 `library_changed` marker; the client re-queries what it needs.
@@ -1076,7 +1075,7 @@ pub(crate) fn broadcast_library_changed(core: &Core) {
         None => serde_json::json!({}),
     };
     core.v6_broadcaster
-        .broadcast(&[mbrc_wire::v6::event("library_changed", data)]);
+        .broadcast(&[crate::server::commands_v6::Event::LibraryChanged.frame(data)]);
 }
 
 /// Tells the background work to wind down, without stopping anything yet.

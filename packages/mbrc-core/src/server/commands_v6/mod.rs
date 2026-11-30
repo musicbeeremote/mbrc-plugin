@@ -33,30 +33,94 @@ use crate::server::path_guard;
 /// alongside every domain's own list.
 const SESSION_OPS: &[&str] = &["handshake", "ping", "pair"];
 
-/// Event names the server may emit (best-effort). Advertised in capabilities so a
-/// client knows what to expect; it stays in sync with `notifications_v6::build`.
-pub const SUPPORTED_EVENTS: &[&str] = &[
-    "play_state_changed",
-    "volume_changed",
-    "mute_changed",
-    "shuffle_changed",
-    "repeat_changed",
-    "scrobbling_changed",
-    "stop_after_current_changed",
-    "now_playing_changed",
-    "now_playing_lyrics_changed",
-    "now_playing_cover_changed",
-    "now_playing_tags_changed",
-    "now_playing_list_changed",
-    "cover_cache_changed",
-    "library_changed",
-    "media_changed",
-    "library_artist_image_updated",
-    crate::server::ARTIST_IMAGES_CLEARED,
-    crate::power::CHANGED_EVENT,
-    "server_shutdown",
-    crate::server::permissions::gate::PERMISSIONS_CHANGED,
-];
+/// An event the server may emit (best-effort).
+///
+/// The one spelling of each name: the capabilities list and every frame are
+/// built from it, so an event cannot go out under a name that is not advertised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Event {
+    PlayStateChanged,
+    VolumeChanged,
+    MuteChanged,
+    ShuffleChanged,
+    RepeatChanged,
+    ScrobblingChanged,
+    StopAfterCurrentChanged,
+    NowPlayingChanged,
+    NowPlayingLyricsChanged,
+    NowPlayingCoverChanged,
+    NowPlayingTagsChanged,
+    NowPlayingListChanged,
+    CoverCacheChanged,
+    LibraryChanged,
+    MediaChanged,
+    LibraryArtistImageUpdated,
+    /// Every artist picture is gone: drop the `image_hash` values held and ask
+    /// `library_artist_images` again.
+    LibraryArtistImagesCleared,
+    /// The auto-shutdown timer was set, cancelled, entered its final countdown or fired.
+    AutoShutdownChanged,
+    /// Networking is about to stop. Best-effort, sent just before the sockets close.
+    ServerShutdown,
+    /// What this client may do changed.
+    PermissionsChanged,
+}
+
+impl Event {
+    pub const ALL: &[Event] = &[
+        Event::PlayStateChanged,
+        Event::VolumeChanged,
+        Event::MuteChanged,
+        Event::ShuffleChanged,
+        Event::RepeatChanged,
+        Event::ScrobblingChanged,
+        Event::StopAfterCurrentChanged,
+        Event::NowPlayingChanged,
+        Event::NowPlayingLyricsChanged,
+        Event::NowPlayingCoverChanged,
+        Event::NowPlayingTagsChanged,
+        Event::NowPlayingListChanged,
+        Event::CoverCacheChanged,
+        Event::LibraryChanged,
+        Event::MediaChanged,
+        Event::LibraryArtistImageUpdated,
+        Event::LibraryArtistImagesCleared,
+        Event::AutoShutdownChanged,
+        Event::ServerShutdown,
+        Event::PermissionsChanged,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Event::PlayStateChanged => "play_state_changed",
+            Event::VolumeChanged => "volume_changed",
+            Event::MuteChanged => "mute_changed",
+            Event::ShuffleChanged => "shuffle_changed",
+            Event::RepeatChanged => "repeat_changed",
+            Event::ScrobblingChanged => "scrobbling_changed",
+            Event::StopAfterCurrentChanged => "stop_after_current_changed",
+            Event::NowPlayingChanged => "now_playing_changed",
+            Event::NowPlayingLyricsChanged => "now_playing_lyrics_changed",
+            Event::NowPlayingCoverChanged => "now_playing_cover_changed",
+            Event::NowPlayingTagsChanged => "now_playing_tags_changed",
+            Event::NowPlayingListChanged => "now_playing_list_changed",
+            Event::CoverCacheChanged => "cover_cache_changed",
+            Event::LibraryChanged => "library_changed",
+            Event::MediaChanged => "media_changed",
+            Event::LibraryArtistImageUpdated => "library_artist_image_updated",
+            Event::LibraryArtistImagesCleared => "library_artist_images_cleared",
+            Event::AutoShutdownChanged => "auto_shutdown_changed",
+            Event::ServerShutdown => "server_shutdown",
+            Event::PermissionsChanged => "permissions_changed",
+        }
+    }
+
+    /// This event as a frame carrying `data`.
+    pub fn frame(self, data: Value) -> String {
+        mbrc_wire::v6::event(self.as_str(), data)
+    }
+}
 
 /// Optional behaviours this server offers beyond the op catalog, by name.
 ///
@@ -96,7 +160,7 @@ fn capabilities_with(session_ops: &[&'static str]) -> Value {
         .collect();
     to_json(&Capabilities {
         ops,
-        events: SUPPORTED_EVENTS,
+        events: Event::ALL,
         features: FEATURES,
     })
 }
@@ -104,7 +168,7 @@ fn capabilities_with(session_ops: &[&'static str]) -> Value {
 #[derive(Serialize)]
 struct Capabilities {
     ops: Vec<&'static str>,
-    events: &'static [&'static str],
+    events: &'static [Event],
     features: &'static [&'static str],
 }
 

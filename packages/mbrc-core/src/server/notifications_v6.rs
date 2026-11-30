@@ -16,8 +16,6 @@
 
 use serde_json::json;
 
-use mbrc_wire::v6;
-
 use super::commands_v6::player::play_state_str;
 use super::commands_v6::track;
 use crate::ffi::types::NotificationType;
@@ -30,37 +28,38 @@ use crate::nowplaying::NowPlaying;
 /// summary: the client re-queries for the full typed state.
 pub fn build(ntype: NotificationType, snap: &NowPlaying) -> Vec<String> {
     match ntype {
-        NotificationType::PlayStateChanged => vec![v6::event(
-            "play_state_changed",
-            json!({ "play_state": play_state_str(snap.player.play_state) }),
-        )],
+        NotificationType::PlayStateChanged => vec![
+            crate::server::commands_v6::Event::PlayStateChanged
+                .frame(json!({ "play_state": play_state_str(snap.player.play_state) })),
+        ],
         NotificationType::VolumeLevelChanged => {
-            vec![v6::event(
-                "volume_changed",
-                json!({ "volume": snap.player.volume }),
-            )]
+            vec![
+                crate::server::commands_v6::Event::VolumeChanged
+                    .frame(json!({ "volume": snap.player.volume })),
+            ]
         }
         NotificationType::VolumeMuteChanged => {
-            vec![v6::event(
-                "mute_changed",
-                json!({ "muted": snap.player.mute }),
+            vec![
+                crate::server::commands_v6::Event::MuteChanged
+                    .frame(json!({ "muted": snap.player.mute })),
+            ]
+        }
+        NotificationType::TrackChanged => {
+            vec![crate::server::commands_v6::Event::NowPlayingChanged.frame(
+                super::commands_v6::to_json(&TrackChanged::of(&snap.track_info)),
             )]
         }
-        NotificationType::TrackChanged => vec![v6::event(
-            "now_playing_changed",
-            super::commands_v6::to_json(&TrackChanged::of(&snap.track_info)),
-        )],
         // Lyrics load asynchronously; re-querying does the synced fetch + parse.
         NotificationType::NowPlayingLyricsReady => {
-            vec![v6::event("now_playing_lyrics_changed", json!({}))]
+            vec![crate::server::commands_v6::Event::NowPlayingLyricsChanged.frame(json!({}))]
         }
         NotificationType::NowPlayingListChanged => {
-            vec![v6::event("now_playing_list_changed", json!({}))]
+            vec![crate::server::commands_v6::Event::NowPlayingListChanged.frame(json!({}))]
         }
         // A stream's artwork arrives after the track changes, so this is the
         // only signal that `cover_hash` now has something to say.
         NotificationType::NowPlayingArtworkReady if snap.cover.status == 200 => {
-            vec![v6::event("now_playing_cover_changed", json!({}))]
+            vec![crate::server::commands_v6::Event::NowPlayingCoverChanged.frame(json!({}))]
         }
         // `library_changed` and `cover_cache_changed` are emitted imperatively,
         // from the dispatch and reconcile paths, which own the `Arc<Core>`.

@@ -405,19 +405,14 @@ fn spawn_auto_shutdown(core: &Arc<Core>) -> tokio::task::JoinHandle<()> {
                 continue;
             }
             let status = timer.status(std::time::Instant::now());
-            core.v6_broadcaster.broadcast(&[mbrc_wire::v6::event(
-                crate::power::CHANGED_EVENT,
-                status.to_json(),
-            )]);
+            core.v6_broadcaster.broadcast(&[
+                crate::server::commands_v6::Event::AutoShutdownChanged.frame(status.to_json()),
+            ]);
             core.providers
                 .emit_event(crate::ffi::types::HostEventType::AutoShutdownChanged, &[]);
         }
     })
 }
-
-/// The V6 event telling clients every artist picture is gone: drop the
-/// `image_hash` values held and ask `library_artist_images` again.
-pub const ARTIST_IMAGES_CLEARED: &str = "library_artist_images_cleared";
 
 /// Clears the artist pictures on a thread of its own, since it waits on a
 /// picture being stored and deletes a file per picture; then tells V6 clients
@@ -440,10 +435,9 @@ fn clear_artist_images_now(core: &Core) {
         return;
     };
     tracing::info!(dropped, "artist pictures cleared");
-    core.v6_broadcaster.broadcast(&[mbrc_wire::v6::event(
-        ARTIST_IMAGES_CLEARED,
-        serde_json::json!({}),
-    )]);
+    core.v6_broadcaster.broadcast(&[
+        crate::server::commands_v6::Event::LibraryArtistImagesCleared.frame(serde_json::json!({})),
+    ]);
     core.providers
         .emit_event(crate::ffi::types::HostEventType::CacheStatusChanged, &[]);
 }
@@ -451,10 +445,15 @@ fn clear_artist_images_now(core: &Core) {
 /// Tells V6 clients a queued artist picture has landed.
 #[cfg(windows)]
 fn broadcast_artist_image(core: &Core, artist: &str, hash: &str) {
-    core.v6_broadcaster.broadcast(&[mbrc_wire::v6::event(
-        "library_artist_image_updated",
-        artist_image_event(core.cover_store.artists(), artist, hash),
-    )]);
+    core.v6_broadcaster.broadcast(
+        &[
+            crate::server::commands_v6::Event::LibraryArtistImageUpdated.frame(artist_image_event(
+                core.cover_store.artists(),
+                artist,
+                hash,
+            )),
+        ],
+    );
 }
 
 /// `{artist, image_hash}`, with the picture's source and credit while it is
@@ -775,10 +774,9 @@ fn broadcast_cover_building(core: &Core, building: bool) {
         "librarycovercachebuildstatus",
         serde_json::json!(building),
     )]);
-    core.v6_broadcaster.broadcast(&[mbrc_wire::v6::event(
-        "cover_cache_changed",
-        serde_json::json!({ "building": building }),
-    )]);
+    core.v6_broadcaster
+        .broadcast(&[crate::server::commands_v6::Event::CoverCacheChanged
+            .frame(serde_json::json!({ "building": building }))]);
 }
 
 /// Records where a cover build has got to, for the next start to report if
@@ -1048,7 +1046,7 @@ mod cover_delta_tests {
 
         assert!(core.cover_store.read_cover_bytes(&hash).is_none());
         let frame = rx.try_recv().expect("a clear is announced");
-        assert!(frame.contains(ARTIST_IMAGES_CLEARED), "{frame}");
+        assert!(frame.contains("library_artist_images_cleared"), "{frame}");
     }
 
     /// The nudge-path cover delta broadcasts `librarycovercachebuildstatus` only

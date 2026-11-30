@@ -102,7 +102,10 @@ fn check(core: &Core, pending: Pending) -> BTreeSet<MediaSource> {
 fn broadcast_media_changed(core: &Core, sources: &BTreeSet<MediaSource>) {
     let frames: Vec<String> = sources
         .iter()
-        .map(|s| mbrc_wire::v6::event("media_changed", serde_json::json!({ "source": s.as_str() })))
+        .map(|s| {
+            crate::server::commands_v6::Event::MediaChanged
+                .frame(serde_json::json!({ "source": s.as_str() }))
+        })
         .collect();
     if !frames.is_empty() {
         core.v6_broadcaster.broadcast(&frames);

@@ -25,8 +25,6 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::sync::Notify;
 
-use mbrc_wire::v6;
-
 use super::commands_v6::player::{repeat_str, shuffle_str};
 use super::notifications::frame;
 use crate::nowplaying::NowPlayingCache;
@@ -124,32 +122,32 @@ fn poll(
     if seed_or_changed(&mut cached.shuffle, state.shuffle) {
         out.v4
             .push(frame("playershuffle", wire.shuffle(state.shuffle)));
-        out.v6.push(v6::event(
-            "shuffle_changed",
-            json!({ "shuffle": shuffle_str(state.shuffle) }),
-        ));
+        out.v6.push(
+            crate::server::commands_v6::Event::ShuffleChanged
+                .frame(json!({ "shuffle": shuffle_str(state.shuffle) })),
+        );
     }
     if seed_or_changed(&mut cached.repeat, state.repeat) {
         out.v4
             .push(frame("playerrepeat", wire.repeat(state.repeat)));
-        out.v6.push(v6::event(
-            "repeat_changed",
-            json!({ "repeat": repeat_str(state.repeat) }),
-        ));
+        out.v6.push(
+            crate::server::commands_v6::Event::RepeatChanged
+                .frame(json!({ "repeat": repeat_str(state.repeat) })),
+        );
     }
     if seed_or_changed(&mut cached.scrobble, state.scrobble) {
         out.v4.push(frame("scrobbler", json!(state.scrobble)));
-        out.v6.push(v6::event(
-            "scrobbling_changed",
-            json!({ "scrobbling": state.scrobble }),
-        ));
+        out.v6.push(
+            crate::server::commands_v6::Event::ScrobblingChanged
+                .frame(json!({ "scrobbling": state.scrobble })),
+        );
     }
     // V6 only: V4 has no spelling for this and is frozen.
     if seed_or_changed(&mut cached.stop_after_current, state.stop_after_current) {
-        out.v6.push(v6::event(
-            "stop_after_current_changed",
-            json!({ "stop_after_current": state.stop_after_current }),
-        ));
+        out.v6.push(
+            crate::server::commands_v6::Event::StopAfterCurrentChanged
+                .frame(json!({ "stop_after_current": state.stop_after_current })),
+        );
     }
     out
 }
@@ -344,7 +342,9 @@ mod tests {
 
         for name in events(&poll(&m, &mut cached, &store(), false).v6) {
             assert!(
-                super::super::commands_v6::SUPPORTED_EVENTS.contains(&name.as_str()),
+                super::super::commands_v6::Event::ALL
+                    .iter()
+                    .any(|e| e.as_str() == name),
                 "{name} is emitted but not advertised in capabilities"
             );
         }

@@ -32,10 +32,6 @@ use crate::store::security::{POWER_GRANTS, SecurityDb};
 
 pub const OPS: &[&str] = &["system_auto_shutdown", "system_set_auto_shutdown"];
 
-/// The event sent whenever the timer is set, cancelled, enters its final
-/// countdown or fires.
-pub const CHANGED_EVENT: &str = "auto_shutdown_changed";
-
 /// How long the PC is warned before MusicBee closes or the PC sleeps or shuts down.
 pub const FINAL_COUNTDOWN: Duration = Duration::from_secs(60);
 
