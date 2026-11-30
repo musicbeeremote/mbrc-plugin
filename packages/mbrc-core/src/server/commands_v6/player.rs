@@ -174,7 +174,7 @@ fn output(p: &dyn Providers) -> OpResult {
 fn set_output(data: &Value, p: &dyn Providers) -> OpResult {
     let device = req_str(data, "device")?;
     let devices =
-        crate::server::commands::player::switch_output_to(p, device).map_err(host_error)?;
+        crate::server::shared_handlers::switch_output_to(p, device).map_err(host_error)?;
     reply(&Output::of(&devices))
 }
 

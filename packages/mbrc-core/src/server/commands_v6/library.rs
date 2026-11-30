@@ -38,9 +38,11 @@ use crate::cover::store::CoverStore;
 use crate::metadata_cache::{
     AlbumYears, CachedTags, MetadataCache, SortField, TrackFilter, album_key, collate, relevance,
 };
-use crate::protocol::messages::{AlbumData, ArtistData, GenreData, Page, QueueType, Track};
+use crate::protocol::messages::{AlbumData, ArtistData, Page, QueueType, Track};
 use crate::providers::Providers;
-use crate::server::commands::library::{KEY_BROWSE_ALBUMS, KEY_BROWSE_GENRES, key_browse_artists};
+use crate::server::shared_handlers::{
+    KEY_BROWSE_ALBUMS, KEY_BROWSE_GENRES, artist_data, genre_data, key_browse_artists,
+};
 
 /// The op names this domain serves (advertised in the handshake capabilities).
 pub const OPS: &[&str] = &[
@@ -877,20 +879,6 @@ pub(super) fn slice<T>(all: Vec<T>, offset: i64, limit: i64) -> Vec<T> {
     all.into_iter().skip(start).take(take).collect()
 }
 
-/// Read a flat browse list: reuse the cached full `Page<T>` (the V4 reconcile
-/// prewarms these under the same keys), else fetch it from the provider and cache
-/// it. Returns the full `Vec<T>`; the caller slices to the page.
-/// Genres counted from the cached tags, in the shape the host's lookup returns.
-pub(crate) fn genre_data(counts: Vec<(String, u32)>) -> Vec<GenreData> {
-    counts
-        .into_iter()
-        .map(|(genre, count)| GenreData {
-            genre,
-            count: i32::try_from(count).unwrap_or(i32::MAX),
-        })
-        .collect()
-}
-
 /// Other artists' records `artist` is credited on, which MusicBee's album
 /// lookup cannot report: it files a track under its display string only.
 ///
@@ -916,17 +904,9 @@ fn appearances(cache: Option<&MetadataCache>, artist: &str, own: &[AlbumData]) -
         .collect()
 }
 
-/// A genre's artists counted from the cached tags, in the host's shape.
-pub(crate) fn artist_data(counts: Vec<(String, u32)>) -> Vec<ArtistData> {
-    counts
-        .into_iter()
-        .map(|(artist, count)| ArtistData {
-            artist,
-            count: i32::try_from(count).unwrap_or(i32::MAX),
-        })
-        .collect()
-}
-
+/// Read a flat browse list: reuse the cached full `Page<T>` (the V4 reconcile
+/// prewarms these under the same keys), else fetch it from the provider and cache
+/// it. Returns the full `Vec<T>`; the caller slices to the page.
 fn flat_list<T, F>(cache: Option<&MetadataCache>, key: &str, fetch: F) -> Result<Vec<T>, V6Error>
 where
     T: Serialize + DeserializeOwned + Default,

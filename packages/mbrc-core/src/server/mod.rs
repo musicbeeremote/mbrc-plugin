@@ -23,6 +23,7 @@ pub mod route;
 pub mod scanner;
 pub mod session;
 pub mod session_v6;
+pub(crate) mod shared_handlers;
 
 /// Registration metadata a handshaked connection exposes to the IO layer.
 ///

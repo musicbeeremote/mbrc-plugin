@@ -20,19 +20,7 @@ use crate::metadata_cache::{
 };
 use crate::protocol::messages::{AlbumCover, AlbumCoverItem, Page, Track};
 use crate::providers::Providers;
-
-/// Metadata-cache key for the flat genre list.
-///
-/// Shared by the handler, the eager prewarm and the V6 library domain, so the
-/// three cannot drift or store the same list twice. Tracks has no key here: it
-/// is the one list large enough to OOM the 32-bit core as a blob, so it lives in
-/// the ordinal index instead.
-pub(crate) const KEY_BROWSE_GENRES: &str = "browse_genres";
-/// Metadata-cache key for the flat album list. See [`KEY_BROWSE_GENRES`].
-pub(crate) const KEY_BROWSE_ALBUMS: &str = "browse_albums";
-pub(crate) fn key_browse_artists(album_artists: bool) -> String {
-    format!("browse_artists:aa={album_artists}")
-}
+use crate::server::shared_handlers::{KEY_BROWSE_ALBUMS, KEY_BROWSE_GENRES, key_browse_artists};
 
 // ── Flat browse (paginated, served from the eager metadata cache) ──
 //
@@ -42,7 +30,7 @@ pub(crate) fn key_browse_artists(album_artists: bool) -> String {
 pub fn browse_genres(data: &Value, ctx: &Ctx) -> HandlerResult {
     let (offset, limit) = page_request(data, LIST_PAGE);
     if let Some(counts) = ctx.metadata_cache.and_then(MetadataCache::genre_counts) {
-        let data = crate::server::commands_v6::library::genre_data(counts);
+        let data = crate::server::shared_handlers::genre_data(counts);
         let full = Page {
             total: i32::try_from(data.len()).unwrap_or(i32::MAX),
             offset: 0,
@@ -325,7 +313,7 @@ pub fn browse_lists_cached(cache: &MetadataCache) -> bool {
 pub fn genre_artists(data: &Value, ctx: &Ctx) -> HandlerResult {
     let genre = as_set_string(data).unwrap_or_default();
     if let Some(counts) = ctx.metadata_cache.and_then(|c| c.genre_artists(&genre)) {
-        let list = crate::server::commands_v6::library::artist_data(counts);
+        let list = crate::server::shared_handlers::artist_data(counts);
         return reply_dto("librarygenreartists", &list);
     }
     let list = nav_cached(ctx, &format!("{NAV_GENRE_ARTISTS}{genre}"), || {
