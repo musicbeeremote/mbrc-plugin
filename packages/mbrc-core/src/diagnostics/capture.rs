@@ -20,7 +20,8 @@
 //! and the log file is appended across restarts rather than truncated.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -352,15 +353,56 @@ fn expire(generation: u64) {
     }
 }
 
+/// A running watchdog and the signal that ends it early.
+struct Watchdog {
+    stop: Arc<(Mutex<bool>, Condvar)>,
+    handle: JoinHandle<()>,
+}
+
+impl Watchdog {
+    fn signal(&self) {
+        let (stopped, wake) = &*self.stop;
+        *stopped.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        wake.notify_all();
+    }
+}
+
+static WATCHDOGS: Mutex<Vec<Watchdog>> = Mutex::new(Vec::new());
+
+/// Ends every watchdog and waits for it, for a shutdown before the DLL unloads.
+///
+/// A capture outlives a shutdown on disk and resumes with a new watchdog at the
+/// next start, so nothing is lost; a thread left sleeping in the core would wake
+/// in unloaded code once the shim frees the library on uninstall.
+pub fn stop_watchdogs() {
+    let running = std::mem::take(&mut *WATCHDOGS.lock().unwrap_or_else(|e| e.into_inner()));
+    for watchdog in &running {
+        watchdog.signal();
+    }
+    for watchdog in running {
+        let _ = watchdog.handle.join();
+    }
+}
+
 /// Watches a capture and expire it once `remaining` has passed.
 ///
 /// A thread rather than a lazy check on the next query: with the panel closed
 /// nothing queries, and the whole point is to bound a capture the user forgot.
 fn spawn_watchdog(generation: u64, remaining: Duration) {
-    std::thread::spawn(move || {
+    let stop = Arc::new((Mutex::new(false), Condvar::new()));
+    let signal = Arc::clone(&stop);
+    let handle = std::thread::spawn(move || {
         let deadline = Instant::now() + remaining;
         loop {
-            std::thread::sleep(WATCHDOG_TICK);
+            let (stopped, wake) = &*signal;
+            let guard = stopped.lock().unwrap_or_else(|e| e.into_inner());
+            let (guard, _) = wake
+                .wait_timeout_while(guard, WATCHDOG_TICK, |stopped| !*stopped)
+                .unwrap_or_else(|e| e.into_inner());
+            if *guard {
+                return;
+            }
+            drop(guard);
             // Cheap early exit for the normal case: the capture was stopped, so
             // this thread has nothing left to guard.
             let still_running = {
@@ -376,6 +418,12 @@ fn spawn_watchdog(generation: u64, remaining: Duration) {
             }
         }
     });
+    let mut running = WATCHDOGS.lock().unwrap_or_else(|e| e.into_inner());
+    running.retain(|w| !w.handle.is_finished());
+    for older in running.iter() {
+        older.signal();
+    }
+    running.push(Watchdog { stop, handle });
 }
 
 /// Raises the log level for the capture, without ever lowering it: a user already
@@ -559,6 +607,18 @@ mod tests {
             "info,mbrc_core=debug,mbrc=debug"
         );
         assert_eq!(directive_for(LogLevel::Info), "mbrc_core=info,info");
+    }
+
+    /// A shutdown before an uninstall must not leave a thread asleep in the core.
+    #[test]
+    fn stopping_ends_a_sleeping_watchdog_at_once() {
+        let _guard = exclusive();
+        spawn_watchdog(u64::MAX, MAX_CAPTURE);
+        spawn_watchdog(u64::MAX - 1, MAX_CAPTURE);
+        let started = Instant::now();
+        stop_watchdogs();
+        assert!(started.elapsed() < WATCHDOG_TICK, "{:?}", started.elapsed());
+        assert!(WATCHDOGS.lock().unwrap().is_empty());
     }
 
     #[test]

@@ -1118,6 +1118,7 @@ pub fn shutdown() -> MbrcResult {
     if !still_running.is_empty() {
         tracing::warn!(?still_running, "background work still running at shutdown");
     }
+    crate::diagnostics::capture::stop_watchdogs();
     runtime.core.session.close();
     MbrcResult::Ok
 }
