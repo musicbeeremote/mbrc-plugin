@@ -108,20 +108,16 @@ impl NowPlayingCache {
     /// write so a reader never sees half of it.
     fn refresh_track_fields(&self, player: Option<PlayerState>) {
         let p = &*self.providers;
-        let track_info = p.track_info().ok();
-        let track_details = p.track_details().ok();
-        let rating = p.rating().ok();
-        let lfm = p.lfm_rating().ok();
-        let cover = p.cover().ok();
-        let lyrics = p.lyrics().ok();
-        let mut s = self.write();
-        set(&mut s.track_info, track_info);
-        set(&mut s.track_details, track_details);
-        set(&mut s.rating, rating);
-        set(&mut s.lfm, lfm);
-        set(&mut s.cover, cover);
-        set(&mut s.lyrics, lyrics);
-        set(&mut s.player, player);
+        let fetched = Fetched {
+            track_info: p.track_info().ok(),
+            track_details: p.track_details().ok(),
+            rating: p.rating().ok(),
+            lfm: p.lfm_rating().ok(),
+            cover: p.cover().ok(),
+            lyrics: p.lyrics().ok(),
+            player,
+        };
+        self.write().take(fetched);
     }
 
     /// Refreshes the cover slice (MusicBee `NowPlayingArtworkReady`).
@@ -203,6 +199,39 @@ impl NowPlayingCache {
     }
 }
 
+/// What one track-scoped refresh read from the host; `None` where a call failed.
+#[derive(Default)]
+struct Fetched {
+    track_info: Option<TrackInfo>,
+    track_details: Option<TrackDetails>,
+    rating: Option<String>,
+    lfm: Option<LastfmStatus>,
+    cover: Option<Cover>,
+    lyrics: Option<Lyrics>,
+    player: Option<PlayerState>,
+}
+
+impl NowPlaying {
+    /// Takes a refresh in, under the one write lock.
+    ///
+    /// A failed read keeps the old value while the track is the same. Once the
+    /// track has changed it clears instead, so the new track never shows the
+    /// last one's cover, lyrics, rating or details until its own arrive.
+    fn take(&mut self, fetched: Fetched) {
+        let moved_on = fetched
+            .track_info
+            .as_ref()
+            .is_some_and(|t| t.path != self.track_info.path);
+        set(&mut self.track_info, fetched.track_info);
+        settle(&mut self.track_details, fetched.track_details, moved_on);
+        settle(&mut self.rating, fetched.rating, moved_on);
+        settle(&mut self.lfm, fetched.lfm, moved_on);
+        settle(&mut self.cover, fetched.cover, moved_on);
+        settle(&mut self.lyrics, fetched.lyrics, moved_on);
+        set(&mut self.player, fetched.player);
+    }
+}
+
 /// Overwrites `slot` only when the refresh produced a value; a provider error
 /// (`None`) leaves the previous value in place.
 fn set<T>(slot: &mut T, value: Option<T>) {
@@ -211,11 +240,67 @@ fn set<T>(slot: &mut T, value: Option<T>) {
     }
 }
 
+/// [`set`] for a value that belongs to one track: cleared rather than kept when
+/// the read failed and the track has changed.
+fn settle<T: Default>(slot: &mut T, value: Option<T>, moved_on: bool) {
+    match value {
+        Some(v) => *slot = v,
+        None if moved_on => *slot = T::default(),
+        None => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::protocol::messages::{PlayState, ShuffleMode};
     use crate::providers::MockProviders;
+
+    fn on_track(path: &str) -> NowPlaying {
+        NowPlaying {
+            track_info: TrackInfo {
+                path: path.into(),
+                ..Default::default()
+            },
+            cover: Cover {
+                status: 200,
+                cover: format!("art of {path}"),
+            },
+            rating: "4".into(),
+            ..Default::default()
+        }
+    }
+
+    /// A transient error on the new track's cover must not pass off the last
+    /// track's cover as its own.
+    #[test]
+    fn a_failed_read_after_a_track_change_clears_rather_than_keeps() {
+        let mut s = on_track("a.mp3");
+        s.take(Fetched {
+            track_info: Some(on_track("b.mp3").track_info),
+            ..Default::default()
+        });
+        assert_eq!(s.track_info.path, "b.mp3");
+        assert_eq!(s.cover.cover, "");
+        assert_eq!(s.rating, "");
+    }
+
+    #[test]
+    fn a_failed_read_on_the_same_track_keeps_what_it_had() {
+        let mut s = on_track("a.mp3");
+        s.take(Fetched {
+            track_info: Some(on_track("a.mp3").track_info),
+            ..Default::default()
+        });
+        assert_eq!(s.cover.cover, "art of a.mp3");
+        assert_eq!(s.rating, "4");
+
+        s.take(Fetched::default());
+        assert_eq!(
+            s.cover.cover, "art of a.mp3",
+            "an unknown track keeps what it had"
+        );
+    }
 
     fn cache_with(m: MockProviders) -> NowPlayingCache {
         NowPlayingCache::new(Arc::new(m))
