@@ -346,11 +346,12 @@ fn by_release_year(
 /// One named album's tracks, ordered and sliced to the page.
 ///
 /// The artist chooses which record is meant when several share a title, by the
-/// same rule the queue uses, so a list and what it queues agree. The walk is
-/// already in hand, so an order here is a sort rather than an index read.
+/// same rule the queue uses, so a list and what it queues agree. The walk
+/// carries no year, rating or date, so a sort reads the tracks' own tags.
 #[allow(clippy::too_many_arguments)]
 fn album_page(
     p: &dyn Providers,
+    cache: Option<&MetadataCache>,
     album: &str,
     artist: Option<&str>,
     needle: &Option<String>,
@@ -370,6 +371,13 @@ fn album_page(
         .map(CachedTags::from)
         .collect();
     if let Some(field) = sort {
+        let paths: Vec<String> = tracks.iter().map(|t| t.src.clone()).collect();
+        let mut tagged = track::tags_by_path(p, cache, &paths)?;
+        for thin in &mut tracks {
+            if let Some(whole) = tagged.remove(&thin.src) {
+                *thin = whole;
+            }
+        }
         tracks.sort_by(|a, b| field.compare(a, b));
         if descending {
             tracks.reverse();
@@ -394,6 +402,7 @@ fn tracks(
     let (total, page_paths): (usize, Vec<String>) = match opt_str(data, "album")? {
         Some(album) => album_page(
             p,
+            cache,
             album,
             opt_str(data, "artist")?,
             &needle,
@@ -2161,6 +2170,58 @@ mod tests {
         .unwrap();
         assert_eq!(out, json!({ "count": 0 }));
         assert!(!m.recorded().iter().any(|c| c.starts_with("queue")));
+    }
+
+    /// The album walk carries no year, rating or date, so sorting it by one of
+    /// those reads the tracks' own tags.
+    #[test]
+    fn one_album_sorts_by_the_tags_the_walk_does_not_carry() {
+        let walked = |src: &str, trackno: i32| Track {
+            src: src.into(),
+            album: "Live".into(),
+            trackno,
+            ..Default::default()
+        };
+        let tagged = |src: &str, year: &str, rating: &str| TrackTags {
+            src: src.into(),
+            album: "Live".into(),
+            year: year.into(),
+            rating: rating.into(),
+            date_added: format!("{year}-01-01T00:00:00Z"),
+            ..Default::default()
+        };
+        let m = MockProviders {
+            album_tracks: vec![walked("a.mp3", 1), walked("b.mp3", 2), walked("c.mp3", 3)],
+            tracks_detailed: vec![
+                tagged("a.mp3", "2001", "2"),
+                tagged("b.mp3", "1999", "5"),
+                tagged("c.mp3", "2005", "1"),
+            ],
+            ..Default::default()
+        };
+        for (sort, expected) in [
+            ("year", ["c.mp3", "a.mp3", "b.mp3"]),
+            ("original_year", ["c.mp3", "a.mp3", "b.mp3"]),
+            ("rating", ["b.mp3", "a.mp3", "c.mp3"]),
+            ("date_added", ["c.mp3", "a.mp3", "b.mp3"]),
+        ] {
+            let out = dispatch(
+                "library_tracks",
+                &json!({ "album": "Live", "sort": sort, "direction": "desc" }),
+                &m,
+                None,
+                None,
+            )
+            .unwrap()
+            .unwrap();
+            let srcs: Vec<&str> = out["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["src"].as_str().unwrap())
+                .collect();
+            assert_eq!(srcs, expected, "sort {sort}");
+        }
     }
 
     /// A banned track is still listed with its album, but a queued scope leaves
