@@ -19,7 +19,7 @@ pub mod tags;
 pub mod track;
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
@@ -94,7 +94,18 @@ fn capabilities_with(session_ops: &[&'static str]) -> Value {
         .chain(crate::power::OPS)
         .copied()
         .collect();
-    json!({ "ops": ops, "events": SUPPORTED_EVENTS, "features": FEATURES })
+    to_json(&Capabilities {
+        ops,
+        events: SUPPORTED_EVENTS,
+        features: FEATURES,
+    })
+}
+
+#[derive(Serialize)]
+struct Capabilities {
+    ops: Vec<&'static str>,
+    events: &'static [&'static str],
+    features: &'static [&'static str],
 }
 
 /// A typed V6 op failure: an error code plus a human message. Rendered by the
@@ -149,6 +160,10 @@ impl V6Error {
 
 /// The result of a V6 op handler: the response `data`, or a typed error.
 pub type OpResult = Result<Value, V6Error>;
+
+/// The `{}` an op answers when it has nothing to say beyond success.
+#[derive(Serialize)]
+pub(crate) struct Empty {}
 
 /// A typed reply as the `data` of an [`OpResult`].
 pub(crate) fn reply<T: Serialize>(value: &T) -> OpResult {
@@ -441,8 +456,9 @@ pub(crate) fn opt_bool(data: &Value, field: &str) -> Result<Option<bool>, V6Erro
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use serde_json::json;
+
+    use super::*;
 
     #[test]
     fn a_huge_page_is_capped() {

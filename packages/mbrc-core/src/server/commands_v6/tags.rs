@@ -16,11 +16,12 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, host_error, req_str};
+use super::{OpResult, V6Error, host_error, reply, req_str};
 use crate::credits::{self, Credit, Role};
 use crate::metadata_cache::{MetadataCache, TagRows};
 use crate::multi_value;
@@ -63,14 +64,55 @@ fn fields(p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
         .field_names(listed().map(|f| f.label).collect())
         .map_err(host_error)?;
     let rows = rows(p, cache)?;
-    let fields: Vec<Value> = listed()
-        .zip(names)
-        .map(|(f, name)| {
-            let name = f.name.unwrap_or(name.trim());
-            json!({ "key": f.key, "name": name, "multi_value": is_multi(f, &rows) })
+    let fields: Vec<FieldRow<'_>> = listed()
+        .zip(&names)
+        .map(|(f, name)| FieldRow {
+            key: f.key,
+            name: f.name.unwrap_or(name.trim()),
+            multi_value: is_multi(f, &rows),
         })
         .collect();
-    Ok(json!({ "fields": fields }))
+    reply(&Fields { fields })
+}
+
+#[derive(Serialize)]
+struct Fields<'a> {
+    fields: Vec<FieldRow<'a>>,
+}
+
+/// `name` is what the user calls the field in MusicBee; `key` is what a request names.
+#[derive(Serialize)]
+struct FieldRow<'a> {
+    key: &'static str,
+    name: &'a str,
+    multi_value: bool,
+}
+
+#[derive(Serialize)]
+struct Values {
+    key: &'static str,
+    values: Vec<ValueCount>,
+}
+
+#[derive(Serialize)]
+struct ValueCount {
+    value: String,
+    count: u32,
+}
+
+/// The playing track's values by key; `src` is `null` and `tags` empty when nothing plays.
+#[derive(Serialize)]
+struct PlayingTags<'a> {
+    src: Option<&'a str>,
+    tags: Map<String, Value>,
+}
+
+/// A write's reply: the value read back after the commit.
+#[derive(Serialize)]
+struct Written<'a> {
+    src: &'a str,
+    key: &'static str,
+    value: Value,
 }
 
 fn values(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
@@ -81,11 +123,14 @@ fn values(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpR
         Form::Plain => column(&rows, field).map(str::to_owned).collect(),
         Form::Names | Form::Credits => names_column(&rows, field),
     };
-    let values: Vec<Value> = multi_value::distinct(column.iter().map(String::as_str), split)
+    let values = multi_value::distinct(column.iter().map(String::as_str), split)
         .into_iter()
-        .map(|(value, count)| json!({ "value": value, "count": count }))
+        .map(|(value, count)| ValueCount { value, count })
         .collect();
-    Ok(json!({ "key": field.key, "values": values }))
+    reply(&Values {
+        key: field.key,
+        values,
+    })
 }
 
 fn now_playing_tags(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
@@ -111,7 +156,10 @@ fn now_playing_tags(data: &Value, p: &dyn Providers, cache: Option<&MetadataCach
     ids.push(DISPLAY_ARTIST);
     let read = p.now_playing_tags(ids).map_err(host_error)?;
     if read.path.is_empty() {
-        return Ok(json!({ "src": null, "tags": {} }));
+        return reply(&PlayingTags {
+            src: None,
+            tags: Map::new(),
+        });
     }
     let display = read.values.get(wanted.len()).map_or("", String::as_str);
     let rows = if wanted.iter().any(|f| f.multi == Multi::Inferred) {
@@ -126,7 +174,10 @@ fn now_playing_tags(data: &Value, p: &dyn Providers, cache: Option<&MetadataCach
             shaped_field(field, raw, display, is_multi(field, &rows)),
         );
     }
-    Ok(json!({ "src": read.path, "tags": tags }))
+    reply(&PlayingTags {
+        src: Some(&read.path),
+        tags,
+    })
 }
 
 fn set_tag(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
@@ -164,7 +215,11 @@ fn set_tag(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> Op
         ));
     }
     let value = shaped_field(field, &result.value, "", as_list);
-    Ok(json!({ "src": path, "key": field.key, "value": value }))
+    reply(&Written {
+        src: path,
+        key: field.key,
+        value,
+    })
 }
 
 /// The credits stored for a new list of names: the names replace the artists

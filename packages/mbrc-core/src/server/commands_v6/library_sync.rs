@@ -79,7 +79,7 @@ struct Changes {
 #[derive(Serialize)]
 #[serde(tag = "change", rename_all = "lowercase")]
 enum Item<'a> {
-    Upsert { track: track::Track<'a> },
+    Upsert { track: Box<track::Track<'a>> },
     Delete { src: &'a str },
 }
 
@@ -111,7 +111,7 @@ fn items(
             }
             let t = by_path.get(c.src.as_str())?;
             Some(to_json(&Item::Upsert {
-                track: track::Track::cached(t, covers.cached(t).as_deref()),
+                track: Box::new(track::Track::cached(t, covers.cached(t).as_deref())),
             }))
         })
         .collect())

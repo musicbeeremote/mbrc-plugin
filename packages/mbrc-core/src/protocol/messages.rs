@@ -97,7 +97,7 @@ pub struct PlayerState {
 
 /// Audio output devices (FFI query `OutputDevices`). Sent to the wire as-is on
 /// the `playeroutput` context.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct OutputDevices {
     #[serde(default)]
     pub active: String,

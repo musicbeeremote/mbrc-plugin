@@ -16,12 +16,12 @@
 //! for the served window alone, so a feed of hundreds costs a page.
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
 use super::{
-    OpResult, Page, V6Error, host_error, i32_saturating, page_args, reply, req_i64, req_str,
+    Empty, OpResult, Page, V6Error, host_error, i32_saturating, page_args, reply, req_i64, req_str,
 };
 use crate::cover::store::CoverStore;
 use crate::protocol::messages::{PodcastEpisode, PodcastSubscription, QueueType};
@@ -122,7 +122,7 @@ fn episode_play(data: &Value, p: &dyn Providers) -> OpResult {
     };
     p.queue(queue_type, vec![found.url], &play)
         .map_err(host_error)?;
-    Ok(json!({}))
+    reply(&Empty {})
 }
 
 /// The episode a request names, or `not_found` for an id or index that is not there.
@@ -231,6 +231,8 @@ fn not_found(message: String) -> V6Error {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::protocol::messages::Page;
     use crate::providers::MockProviders;

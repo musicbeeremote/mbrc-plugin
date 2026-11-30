@@ -4,11 +4,12 @@
 //! `1.4.1.0` legacy value - that pin exists only so shipped V4 clients keep their
 //! behavior) plus the protocol version.
 
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use mbrc_wire::v6;
 
-use super::{OpResult, host_error};
+use super::{OpResult, host_error, reply};
 use crate::providers::Providers;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
@@ -23,14 +24,22 @@ pub fn dispatch(op: &str, _data: &Value, p: &dyn Providers) -> Option<OpResult> 
 }
 
 fn info(p: &dyn Providers) -> OpResult {
-    Ok(json!({
-        "plugin_version": p.plugin_version().map_err(host_error)?,
-        "protocol_version": v6::PROTOCOL_VERSION,
-    }))
+    reply(&Info {
+        plugin_version: p.plugin_version().map_err(host_error)?,
+        protocol_version: v6::PROTOCOL_VERSION,
+    })
+}
+
+#[derive(Serialize)]
+struct Info {
+    plugin_version: String,
+    protocol_version: u64,
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::providers::MockProviders;
 

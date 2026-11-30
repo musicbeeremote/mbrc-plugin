@@ -19,12 +19,12 @@
 use std::collections::{BTreeSet, HashMap};
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::nowplaying_list::orders_highest_first;
 use super::{
-    OpResult, Page, V6Error, host_error, opt_bool, opt_str, page_args, reply, req_i64, req_str,
-    req_str_array, to_json, track,
+    Empty, OpResult, Page, V6Error, host_error, opt_bool, opt_str, page_args, reply, req_i64,
+    req_str, req_str_array, to_json, track,
 };
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::{CachedTags, MetadataCache, ordered_fingerprint};
@@ -330,7 +330,7 @@ fn untagged_track(path: &str) -> CachedTags {
 fn play(data: &Value, p: &dyn Providers) -> OpResult {
     p.play_playlist(req_str(data, "playlist_id")?)
         .map_err(host_error)?;
-    Ok(json!({}))
+    reply(&Empty {})
 }
 
 /// A playlist read for an edit.
@@ -488,7 +488,7 @@ fn delete(data: &Value, p: &dyn Providers) -> OpResult {
     let url = req_str(data, "playlist_id")?;
     known_files(p, url)?;
     p.delete_playlist(url).map_err(host_error)?;
-    Ok(json!({}))
+    reply(&Empty {})
 }
 
 fn add_tracks(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
@@ -584,6 +584,8 @@ fn set_tracks(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) ->
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::protocol::messages::{Page, PlaylistEntry, PlaylistFiles, Track, TrackTags};
     use crate::providers::MockProviders;

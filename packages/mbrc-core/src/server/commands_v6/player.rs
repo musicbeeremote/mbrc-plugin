@@ -5,13 +5,14 @@
 //! differs - typed values, `snake_case` string enums, no toggle, and reads via
 //! `player_status` rather than an overloaded null-query (#118).
 
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::nowplaying::NowPlayingCache;
-use crate::protocol::messages::{OutputDevices, PlayState, PlayerState, RepeatMode, ShuffleMode};
+use crate::protocol::messages::{PlayState, PlayerState, RepeatMode, ShuffleMode};
 use crate::providers::Providers;
 
-use super::{OpResult, V6Error, host_error, req_bool, req_i64, req_str};
+use super::{Empty, OpResult, V6Error, host_error, reply, req_bool, req_i64, req_str};
 use mbrc_wire::v6::ErrorCode;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
@@ -64,7 +65,8 @@ pub fn dispatch(
 /// A fire-and-forget transport action: empty data on success (the
 /// `play_state_changed` event delivers the resulting state).
 fn transport(r: crate::providers::HostResult<()>) -> OpResult {
-    r.map(|_| json!({})).map_err(host_error)
+    r.map_err(host_error)?;
+    reply(&Empty {})
 }
 
 fn set_volume(data: &Value, p: &dyn Providers) -> OpResult {
@@ -76,12 +78,16 @@ fn set_volume(data: &Value, p: &dyn Providers) -> OpResult {
         ));
     }
     p.set_volume(volume as i32).map_err(host_error)?;
-    Ok(json!({ "volume": p.player_state().map_err(host_error)?.volume }))
+    reply(&Volume {
+        volume: p.player_state().map_err(host_error)?.volume,
+    })
 }
 
 fn set_mute(data: &Value, p: &dyn Providers) -> OpResult {
     p.set_mute(req_bool(data, "muted")?).map_err(host_error)?;
-    Ok(json!({ "muted": p.player_state().map_err(host_error)?.mute }))
+    reply(&Muted {
+        muted: p.player_state().map_err(host_error)?.mute,
+    })
 }
 
 /// Set an explicit shuffle mode (no toggle). AutoDJ-aware, mirroring the legacy
@@ -112,7 +118,7 @@ fn set_shuffle(data: &Value, p: &dyn Providers) -> OpResult {
             ));
         }
     }
-    Ok(json!({ "shuffle": mode }))
+    reply(&Shuffle { shuffle: mode })
 }
 
 fn set_repeat(data: &Value, p: &dyn Providers) -> OpResult {
@@ -128,7 +134,9 @@ fn set_repeat(data: &Value, p: &dyn Providers) -> OpResult {
         }
     };
     p.set_repeat(repeat).map_err(host_error)?;
-    Ok(json!({ "repeat": repeat_str(repeat) }))
+    reply(&Repeat {
+        repeat: repeat_str(repeat),
+    })
 }
 
 /// Turns scrobbling on or off.
@@ -145,7 +153,9 @@ fn set_scrobbling(data: &Value, p: &dyn Providers) -> OpResult {
         ));
     }
     p.set_scrobble(enabled).map_err(host_error)?;
-    Ok(json!({ "scrobbling": p.player_state().map_err(host_error)?.scrobble }))
+    reply(&Scrobbling {
+        scrobbling: p.player_state().map_err(host_error)?.scrobble,
+    })
 }
 
 /// Stops playback at the end of the current track, or cancels that.
@@ -156,7 +166,9 @@ fn set_scrobbling(data: &Value, p: &dyn Providers) -> OpResult {
 fn set_stop_after_current(data: &Value, p: &dyn Providers) -> OpResult {
     let enabled = req_bool(data, "stop_after_current")?;
     p.set_stop_after_current(enabled).map_err(host_error)?;
-    Ok(json!({ "stop_after_current": p.player_state().map_err(host_error)?.stop_after_current }))
+    reply(&StopAfterCurrent {
+        stop_after_current: p.player_state().map_err(host_error)?.stop_after_current,
+    })
 }
 
 /// Full player state (a pure read - served from the now-playing cache when wired).
@@ -165,36 +177,76 @@ fn status(p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult 
         Some(c) => c.player(),
         None => p.player_state().map_err(host_error)?,
     };
-    Ok(player_status_json(&state))
+    reply(&Status::of(&state))
 }
 
 fn output(p: &dyn Providers) -> OpResult {
-    Ok(output_json(&p.output_devices().map_err(host_error)?))
+    reply(&p.output_devices().map_err(host_error)?)
 }
 
 fn set_output(data: &Value, p: &dyn Providers) -> OpResult {
     let device = req_str(data, "device")?;
     let devices =
         crate::server::commands::player::switch_output_to(p, device).map_err(host_error)?;
-    Ok(output_json(&devices))
+    reply(&devices)
 }
 
 // ── canonical player state -> V6 JSON (real types, snake_case enums) ─────────
 
-pub(crate) fn player_status_json(s: &PlayerState) -> Value {
-    json!({
-        "play_state": play_state_str(s.play_state),
-        "volume": s.volume,
-        "muted": s.mute,
-        "shuffle": shuffle_str(s.shuffle),
-        "repeat": repeat_str(s.repeat),
-        "scrobbling": s.scrobble,
-        "stop_after_current": s.stop_after_current,
-    })
+/// Each key is the one its setter takes and its `*_changed` event carries.
+#[derive(Serialize)]
+struct Status {
+    play_state: &'static str,
+    volume: i32,
+    muted: bool,
+    shuffle: &'static str,
+    repeat: &'static str,
+    scrobbling: bool,
+    stop_after_current: bool,
 }
 
-fn output_json(d: &OutputDevices) -> Value {
-    json!({ "active": d.active, "devices": d.devices })
+impl Status {
+    fn of(s: &PlayerState) -> Self {
+        Self {
+            play_state: play_state_str(s.play_state),
+            volume: s.volume,
+            muted: s.mute,
+            shuffle: shuffle_str(s.shuffle),
+            repeat: repeat_str(s.repeat),
+            scrobbling: s.scrobble,
+            stop_after_current: s.stop_after_current,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Volume {
+    volume: i32,
+}
+
+#[derive(Serialize)]
+struct Muted {
+    muted: bool,
+}
+
+#[derive(Serialize)]
+struct Shuffle<'a> {
+    shuffle: &'a str,
+}
+
+#[derive(Serialize)]
+struct Repeat {
+    repeat: &'static str,
+}
+
+#[derive(Serialize)]
+struct Scrobbling {
+    scrobbling: bool,
+}
+
+#[derive(Serialize)]
+struct StopAfterCurrent {
+    stop_after_current: bool,
 }
 
 pub(crate) fn play_state_str(s: PlayState) -> &'static str {
@@ -225,7 +277,10 @@ pub(crate) fn repeat_str(r: RepeatMode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+    use crate::protocol::messages::OutputDevices;
     use crate::providers::MockProviders;
 
     fn mock() -> MockProviders {

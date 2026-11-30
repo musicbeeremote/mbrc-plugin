@@ -24,11 +24,11 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, host_error, opt_bool, opt_str, page_args, reply, track};
+use super::{Empty, OpResult, V6Error, host_error, opt_bool, opt_str, page_args, reply, track};
 use crate::cover::artists::ArtistImages;
 use crate::cover::artists::Picture;
 use crate::cover::store::CoverStore;
@@ -785,7 +785,7 @@ fn admits(filter: &TrackFilter<'_>, track: &Track) -> bool {
 fn play_all(data: &Value, p: &dyn Providers) -> OpResult {
     let shuffle = opt_bool(data, "shuffled")?.unwrap_or(false);
     p.play_all(shuffle).map_err(host_error)?;
-    Ok(json!({}))
+    reply(&Empty {})
 }
 
 /// Applies the one order a name list has, when asked for.
@@ -952,6 +952,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::protocol::messages::{GenreData, RadioStation, Track, TrackTags};
     use crate::providers::MockProviders;

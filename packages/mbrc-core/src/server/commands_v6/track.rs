@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, host_error, req_str, to_json};
+use super::{OpResult, V6Error, host_error, reply, req_str, to_json};
 use crate::cover::artists::ArtistImages;
 use crate::cover::cover_identifier;
 use crate::cover::store::{Artwork, CoverStore, PLAYING_KEY_PREFIX, track_cover_key};
@@ -78,12 +78,20 @@ fn cover_get(data: &Value, cover_store: Option<&CoverStore>) -> OpResult {
     // etag short-circuit (same rule as the V4 `serve_cover`): the client already
     // has this exact content.
     if !client_hash.is_empty() && client_hash == hash {
-        return Ok(json!({ "hash": hash, "not_modified": true }));
+        return reply(&Cover {
+            hash,
+            image: None,
+            not_modified: Some(true),
+        });
     }
     let store =
         cover_store.ok_or_else(|| V6Error::new(ErrorCode::NotFound, "cover store unavailable"))?;
     match store.read_cover_base64(hash) {
-        Some(image) => Ok(json!({ "hash": hash, "image": image })),
+        Some(image) => reply(&Cover {
+            hash,
+            image: Some(image),
+            not_modified: None,
+        }),
         None => Err(V6Error::new(
             ErrorCode::NotFound,
             format!("no cover for hash: {hash}"),
@@ -297,6 +305,16 @@ fn composer_names(raw: &str) -> Vec<&str> {
         .map(|v| v.trim_start_matches(char::is_control).trim())
         .filter(|v| !v.is_empty())
         .collect()
+}
+
+/// A `cover_get` reply: the image, or `not_modified` when the client holds it.
+#[derive(Serialize)]
+struct Cover<'a> {
+    hash: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    not_modified: Option<bool>,
 }
 
 /// The canonical V6 `track`: base fields always present, the five typed fields

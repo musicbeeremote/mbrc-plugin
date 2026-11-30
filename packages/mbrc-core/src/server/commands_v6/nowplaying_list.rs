@@ -21,11 +21,11 @@
 use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{
-    OpResult, Page, V6Error, host_error, i32_saturating, opt_bool, opt_str, page_args, reply,
-    req_i64, req_str, req_str_array, track,
+    Empty, OpResult, Page, V6Error, host_error, i32_saturating, opt_bool, opt_str, page_args,
+    reply, req_i64, req_str, req_str_array, track,
 };
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::MetadataCache;
@@ -224,7 +224,7 @@ fn guarded(
     check_version(data, now_playing)?;
     mutate().map_err(host_error)?;
     bump_version(now_playing);
-    Ok(json!({}))
+    reply(&Empty {})
 }
 
 /// Refuses `stale_list` when the request carries a `version` the queue has moved past.
@@ -281,7 +281,7 @@ fn remove(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>
     let removed = orders.iter().try_for_each(|&o| p.remove_list_item(o));
     bump_version(now_playing);
     removed.map_err(host_error)?;
-    Ok(json!({}))
+    reply(&Empty {})
 }
 
 /// The slots named by `field`, validated and sorted descending.
@@ -349,7 +349,7 @@ fn move_items(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCa
         .try_for_each(|(from, to)| p.move_list_item(from, to));
     bump_version(now_playing);
     moved.map_err(host_error)?;
-    Ok(json!({}))
+    reply(&Empty {})
 }
 
 /// The one-slot moves, each `(from, to)` with `to` the slot it lands in, that
@@ -394,7 +394,7 @@ fn clear(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>)
 
 fn play_match(data: &Value, p: &dyn Providers) -> OpResult {
     p.search_list(req_str(data, "query")?).map_err(host_error)?;
-    Ok(json!({}))
+    reply(&Empty {})
 }
 
 fn queue(data: &Value, p: &dyn Providers) -> OpResult {
@@ -403,7 +403,7 @@ fn queue(data: &Value, p: &dyn Providers) -> OpResult {
     let play = opt_str(data, "play")?.unwrap_or("");
     p.queue(parse_queue_type(mode)?, srcs, play)
         .map_err(host_error)?;
-    Ok(json!({}))
+    reply(&Empty {})
 }
 
 /// The V6 `mode` string as a queue placement.
@@ -429,6 +429,8 @@ pub(crate) fn parse_queue_type(mode: &str) -> Result<QueueType, V6Error> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::protocol::messages::NowPlayingListTrack;
     use crate::protocol::messages::Page;

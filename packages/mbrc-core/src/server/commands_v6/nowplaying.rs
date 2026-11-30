@@ -7,11 +7,15 @@
 //! The now-playing LIST (`now_playing_list` plus play / remove / move / search /
 //! queue) lives in [`nowplaying_list`](super::nowplaying_list).
 
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, host_error, i32_saturating, opt_bool, req_i64, req_str, track};
+use super::{
+    OpResult, V6Error, host_error, i32_saturating, opt_bool, reply, req_i64, req_str, to_json,
+    track,
+};
 use crate::cover::store::CoverStore;
 use crate::nowplaying::NowPlayingCache;
 use crate::protocol::messages::{
@@ -70,54 +74,70 @@ fn state(
             p.lfm_rating().map_err(host_error)?,
         ),
     };
-    let mut track = if playing.path.is_empty() {
-        Value::Null
+    let tags = if playing.path.is_empty() {
+        None
     } else {
-        match p
-            .tracks_detailed_for_paths(vec![playing.path.clone()])
+        p.tracks_detailed_for_paths(vec![playing.path.clone()])
             .map_err(host_error)?
             .into_iter()
             .next()
-        {
-            Some(mut tags) => {
+            .map(|mut tags| {
                 take_playing_tags(&mut tags, &playing);
-                let artwork = now_playing.map(|c| c.cover().cover).unwrap_or_default();
-                let hash =
-                    track::playing_cover_hash(&track::Covers::new(store, p), &tags, &artwork);
-                let images = store.map(CoverStore::artists);
-                track::track_json(&tags, hash.as_deref(), track::Credits::All(images))
-            }
-            None => Value::Null,
-        }
+                tags
+            })
     };
+    let artwork = now_playing.map(|c| c.cover().cover).unwrap_or_default();
+    let hash = tags
+        .as_ref()
+        .and_then(|t| track::playing_cover_hash(&track::Covers::new(store, p), t, &artwork));
     let pos = p.playback_position().map_err(host_error)?;
-    if pos.total > 0
-        && let Some(obj) = track.as_object_mut()
-    {
-        obj.insert("duration_ms".to_owned(), json!(pos.total));
-    }
+    let position = Position::of(&pos);
+    let track = tags.as_ref().map(|tags| {
+        let images = store.map(CoverStore::artists);
+        let mut track = track::Track::live(tags, hash.as_deref(), track::Credits::All(images));
+        if let Some(total) = position.duration_ms {
+            track.duration_ms = Some(total);
+        }
+        track
+    });
     let list_order = if opt_bool(data, "include_list_order")?.unwrap_or(false) {
         current_list_order(p)?
     } else {
         None
     };
-    let position = position_json(&pos);
-    Ok(json!({
-        "track": track,
-        "list_order": list_order,
-        "position_ms": position["position_ms"],
-        "duration_ms": position["duration_ms"],
-        "lfm_status": lfm_str(lfm),
-    }))
+    reply(&State {
+        track,
+        list_order,
+        position,
+        lfm_status: lfm_str(lfm),
+    })
 }
 
-/// `{position_ms, duration_ms}`: the position is never negative, and the
-/// duration is `null` when there is no known length (nothing plays, or a stream).
-fn position_json(pos: &PlaybackPositionResponse) -> Value {
-    json!({
-        "position_ms": pos.current.max(0),
-        "duration_ms": (pos.total > 0).then_some(pos.total),
-    })
+/// The track's own duration is the player's exact one, matching `duration_ms` beside it.
+#[derive(Serialize)]
+struct State<'a> {
+    track: Option<track::Track<'a>>,
+    list_order: Option<i64>,
+    #[serde(flatten)]
+    position: Position,
+    lfm_status: &'static str,
+}
+
+/// The position is never negative, and the duration is `null` when there is no
+/// known length (nothing plays, or a stream).
+#[derive(Serialize)]
+struct Position {
+    position_ms: i64,
+    duration_ms: Option<i64>,
+}
+
+impl Position {
+    fn of(pos: &PlaybackPositionResponse) -> Self {
+        Self {
+            position_ms: i64::from(pos.current.max(0)),
+            duration_ms: (pos.total > 0).then_some(i64::from(pos.total)),
+        }
+    }
 }
 
 /// Lays what the player reports for the playing track over its library entry.
@@ -140,8 +160,6 @@ fn take_playing_tags(tags: &mut TrackTags, playing: &TrackInfo) {
     }
 }
 
-/// Extended metadata not carried on the canonical track. Numeric fields parse to
-/// int (`null` when unparseable); the rest pass through as MusicBee's strings.
 /// The playing track's absolute index in the now-playing list, or `None` when
 /// nothing is playing.
 ///
@@ -161,33 +179,56 @@ fn details(p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult
         Some(c) => c.track_details(),
         None => p.track_details().map_err(host_error)?,
     };
-    Ok(details_json(&d))
+    reply(&Details::of(&d))
 }
 
 /// The details pane's fields: a count or size is a number, a date is ISO-8601
 /// UTC, and each is `null` when unknown; text is `""` when unknown.
-fn details_json(d: &TrackDetails) -> Value {
-    let int = |s: &str| s.trim().parse::<i64>().ok();
-    let iso = |s: &str| (!s.is_empty()).then(|| s.to_owned());
-    json!({
-        "track_count": int(&d.track_count),
-        "disc_count": int(&d.disc_count),
-        "play_count": int(&d.play_count),
-        "skip_count": int(&d.skip_count),
-        "channels": channel_count(&d.channels),
-        "sample_rate": sample_rate_hz(&d.sample_rate),
-        "bitrate": bitrate_kbps(&d.bitrate),
-        "publisher": d.publisher.as_str(),
-        "comment": d.comment.as_str(),
-        "grouping": d.grouping.as_str(),
-        "rating_album": super::track::parse_rating(&d.rating_album),
-        "encoder": d.encoder.as_str(),
-        "kind": d.kind.as_str(),
-        "format": d.format.as_str(),
-        "size": (d.size_bytes > 0).then_some(d.size_bytes),
-        "date_modified": iso(&d.date_modified_utc),
-        "last_played": iso(&d.last_played_utc),
-    })
+#[derive(Serialize)]
+struct Details<'a> {
+    track_count: Option<i64>,
+    disc_count: Option<i64>,
+    play_count: Option<i64>,
+    skip_count: Option<i64>,
+    channels: Option<i64>,
+    sample_rate: Option<i64>,
+    bitrate: Option<i64>,
+    publisher: &'a str,
+    comment: &'a str,
+    grouping: &'a str,
+    rating_album: Option<f64>,
+    encoder: &'a str,
+    kind: &'a str,
+    format: &'a str,
+    size: Option<i64>,
+    date_modified: Option<&'a str>,
+    last_played: Option<&'a str>,
+}
+
+impl<'a> Details<'a> {
+    fn of(d: &'a TrackDetails) -> Self {
+        let int = |s: &str| s.trim().parse::<i64>().ok();
+        let iso = |s: &'a str| (!s.is_empty()).then_some(s);
+        Self {
+            track_count: int(&d.track_count),
+            disc_count: int(&d.disc_count),
+            play_count: int(&d.play_count),
+            skip_count: int(&d.skip_count),
+            channels: channel_count(&d.channels),
+            sample_rate: sample_rate_hz(&d.sample_rate),
+            bitrate: bitrate_kbps(&d.bitrate),
+            publisher: &d.publisher,
+            comment: &d.comment,
+            grouping: &d.grouping,
+            rating_album: track::parse_rating(&d.rating_album),
+            encoder: &d.encoder,
+            kind: &d.kind,
+            format: &d.format,
+            size: (d.size_bytes > 0).then_some(d.size_bytes),
+            date_modified: iso(&d.date_modified_utc),
+            last_played: iso(&d.last_played_utc),
+        }
+    }
 }
 
 /// The leading number of a value MusicBee writes with a unit, a comma or a dot
@@ -239,7 +280,7 @@ fn channel_count(raw: &str) -> Option<i64> {
 }
 
 fn position(p: &dyn Providers) -> OpResult {
-    Ok(position_json(&p.playback_position().map_err(host_error)?))
+    reply(&Position::of(&p.playback_position().map_err(host_error)?))
 }
 
 fn lyrics(p: &dyn Providers) -> OpResult {
@@ -256,7 +297,7 @@ fn seek(data: &Value, p: &dyn Providers) -> OpResult {
         ));
     }
     p.set_position(i32_saturating(ms)).map_err(host_error)?;
-    Ok(position_json(&p.playback_position().map_err(host_error)?))
+    reply(&Position::of(&p.playback_position().map_err(host_error)?))
 }
 
 /// Set the current track's rating (0-5, or `null` to clear). Returns the read-back
@@ -282,7 +323,9 @@ fn set_rating(data: &Value, p: &dyn Providers) -> OpResult {
     };
     p.set_rating(&value).map_err(host_error)?;
     let back = p.rating().map_err(host_error)?;
-    Ok(json!({ "rating": track::parse_rating(&back) }))
+    reply(&Rating {
+        rating: track::parse_rating(&back),
+    })
 }
 
 fn set_lfm(data: &Value, p: &dyn Providers) -> OpResult {
@@ -298,7 +341,20 @@ fn set_lfm(data: &Value, p: &dyn Providers) -> OpResult {
         }
     };
     p.set_lfm_rating(status).map_err(host_error)?;
-    Ok(json!({ "lfm_status": lfm_str(p.lfm_rating().map_err(host_error)?) }))
+    reply(&LfmStatus {
+        lfm_status: lfm_str(p.lfm_rating().map_err(host_error)?),
+    })
+}
+
+/// The rating read back after a write, `null` when cleared.
+#[derive(Serialize)]
+struct Rating {
+    rating: Option<f64>,
+}
+
+#[derive(Serialize)]
+struct LfmStatus {
+    lfm_status: &'static str,
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -321,12 +377,37 @@ fn format_rating(r: f64) -> String {
     }
 }
 
+/// Lyrics as a V6 reply: synced lines carry `at_ms`, plain lines do not.
+#[derive(Serialize)]
+pub(crate) struct Lyrics<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lines: Vec<LyricLine<'a>>,
+}
+
+#[derive(Serialize)]
+struct LyricLine<'a> {
+    text: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    at_ms: Option<i64>,
+}
+
+const NO_LYRICS: Lyrics<'static> = Lyrics {
+    kind: "none",
+    lines: Vec::new(),
+};
+
 /// Parse lyrics (possibly LRC-timestamped) into structured V6 lines:
 /// `{ type: "synced"|"plain"|"none", lines: [{ text, at_ms? }] }`.
 pub(crate) fn parse_lyrics(raw: &str) -> Value {
+    to_json(&structured_lyrics(raw))
+}
+
+fn structured_lyrics(raw: &str) -> Lyrics<'_> {
     let text = raw.trim();
     if text.is_empty() {
-        return json!({ "type": "none" });
+        return NO_LYRICS;
     }
     let mut lines = Vec::new();
     let mut any_synced = false;
@@ -339,19 +420,18 @@ pub(crate) fn parse_lyrics(raw: &str) -> Value {
         if at_ms.is_none() && (content.is_empty() || is_metadata_tag(content)) {
             continue;
         }
-        let mut obj = json!({ "text": content });
-        if let Some(ms) = at_ms {
-            obj["at_ms"] = json!(ms);
-        }
-        lines.push(obj);
+        lines.push(LyricLine {
+            text: content,
+            at_ms,
+        });
     }
     if lines.is_empty() {
-        return json!({ "type": "none" });
+        return NO_LYRICS;
     }
-    json!({
-        "type": if any_synced { "synced" } else { "plain" },
-        "lines": lines,
-    })
+    Lyrics {
+        kind: if any_synced { "synced" } else { "plain" },
+        lines,
+    }
 }
 
 /// Strip leading LRC time tags from a line, returning the first tag's ms (if any)
@@ -434,6 +514,8 @@ fn is_metadata_tag(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::protocol::messages::Lyrics;
     use crate::providers::MockProviders;
