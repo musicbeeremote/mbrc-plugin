@@ -114,15 +114,7 @@ pub async fn now_playing(
     }
 }
 
-/// Whether the path segment is a lowercase-hex SHA1, the only shape the cover
-/// store ever hands out. Rejecting anything else keeps a crafted hash from
-/// reaching the store as a path at all.
-fn is_content_hash(hash: &str) -> bool {
-    hash.len() == 40
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-}
+use crate::cover::store::is_content_hash;
 
 #[cfg(test)]
 mod tests {

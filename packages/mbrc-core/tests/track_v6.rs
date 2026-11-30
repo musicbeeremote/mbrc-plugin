@@ -27,14 +27,21 @@ fn track_domain_wire_paths() {
     // cover_get with client_hash == hash short-circuits to not_modified (no store
     // read needed).
     let nm = ask(
-        r#"{"id":1,"kind":"request","op":"cover_get","data":{"hash":"abc","client_hash":"abc"}}"#,
+        r#"{"id":1,"kind":"request","op":"cover_get","data":{"hash":"da39a3ee5e6b4b0d3255bfef95601890afd80709","client_hash":"da39a3ee5e6b4b0d3255bfef95601890afd80709"}}"#,
     );
     assert_eq!(nm["id"], 1);
     assert_eq!(nm["data"]["not_modified"], true);
 
     // cover_get for an unknown hash -> not_found.
-    let miss = ask(r#"{"id":2,"kind":"request","op":"cover_get","data":{"hash":"missing"}}"#);
+    let miss = ask(
+        r#"{"id":2,"kind":"request","op":"cover_get","data":{"hash":"0000000000000000000000000000000000000000"}}"#,
+    );
     assert_eq!(miss["error"]["code"], "not_found");
+
+    let escape = ask(
+        r#"{"id":5,"kind":"request","op":"cover_get","data":{"hash":"../../core_settings.json"}}"#,
+    );
+    assert_eq!(escape["error"]["code"], "invalid_field");
 
     // track_get for an unknown src (NullProviders returns no tags) -> not_found.
     let tg = ask(r#"{"id":3,"kind":"request","op":"track_get","data":{"src":"C:/nope.mp3"}}"#);

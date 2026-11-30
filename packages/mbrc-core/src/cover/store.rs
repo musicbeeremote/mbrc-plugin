@@ -317,6 +317,9 @@ impl CoverStore {
 
     /// Reads a cached cover's JPEG bytes by content hash.
     pub fn read_cover_bytes(&self, content_hash: &str) -> Option<Vec<u8>> {
+        if !is_content_hash(content_hash) {
+            return None;
+        }
         std::fs::read(self.cover_file(content_hash)).ok()
     }
 
@@ -1098,6 +1101,17 @@ impl CoverStore {
 }
 
 /// Where the content-addressed cover files live under a storage directory.
+/// Whether `hash` is a name the store gives a cover: 40 lowercase hex digits.
+///
+/// A client names a cover by hash, and a name the store joins onto its folder
+/// must never be a path that leads out of it.
+pub fn is_content_hash(hash: &str) -> bool {
+    hash.len() == 40
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
 pub(super) fn covers_dir_under(storage_path: &Path) -> PathBuf {
     storage_path.join("cache").join("covers")
 }

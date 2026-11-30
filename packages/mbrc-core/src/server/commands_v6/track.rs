@@ -67,6 +67,13 @@ fn track_get(data: &Value, p: &dyn Providers, cover_store: Option<&CoverStore>) 
 /// `not_found` error.
 fn cover_get(data: &Value, cover_store: Option<&CoverStore>) -> OpResult {
     let hash = req_str(data, "hash")?;
+    if !crate::cover::store::is_content_hash(hash) {
+        return Err(V6Error::field(
+            ErrorCode::InvalidField,
+            "hash",
+            "hash must be a cover_hash this server handed out",
+        ));
+    }
     let client_hash = data
         .get("client_hash")
         .and_then(Value::as_str)
@@ -1004,6 +1011,25 @@ mod tests {
     }
 
     #[test]
+    fn cover_get_reads_only_the_cover_store() {
+        let dir = crate::test_dir::TestDir::new("v6-cover-get-escape");
+        let path = dir.to_string_lossy().into_owned();
+        let store = CoverStore::new(Db::open(&path), path.clone());
+        store
+            .cache_cover(&cover_identifier("A", "B"), &test_jpeg_bytes(20, 20))
+            .unwrap();
+        std::fs::write(dir.join("secret.txt"), b"not a cover").unwrap();
+        let m = MockProviders::default();
+        let outside = dir.join("secret.txt").to_string_lossy().into_owned();
+        for hash in [outside.as_str(), "../../secret.txt", "..", "ABCDEF"] {
+            let err = dispatch("cover_get", &json!({ "hash": hash }), &m, Some(&store))
+                .unwrap()
+                .unwrap_err();
+            assert_eq!(err.code, ErrorCode::InvalidField, "{hash}");
+        }
+    }
+
+    #[test]
     fn cover_get_hit_not_modified_and_miss() {
         let dir = crate::test_dir::TestDir::new("v6-cover-get");
         let path = dir.to_string_lossy().into_owned();
@@ -1035,7 +1061,7 @@ mod tests {
         // Unknown hash -> not_found.
         let err = dispatch(
             "cover_get",
-            &json!({ "hash": "deadbeef" }),
+            &json!({ "hash": "da39a3ee5e6b4b0d3255bfef95601890afd80709" }),
             &m,
             Some(&store),
         )

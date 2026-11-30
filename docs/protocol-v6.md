@@ -796,7 +796,7 @@ timer ends with MusicBee and is not kept across a restart.
 | Op | Request `data` | Response |
 |----|----------------|----------|
 | `track_get` | `{"src":"<path>"}` | the [canonical track](#canonical-track) |
-| `cover_get` | `{"hash":"<sha1>","client_hash?":"<sha1>"}` | `{"hash":..,"image":"<base64>"}`, or `{"hash":..,"not_modified":true}` when `client_hash` matches, or `not_found` |
+| `cover_get` | `{"hash":"<sha1>","client_hash?":"<sha1>"}` | `{"hash":..,"image":"<base64>"}`, or `{"hash":..,"not_modified":true}` when `client_hash` matches, or `not_found`; a `hash` that is not 40 lowercase hex digits is `invalid_field` |
 
 ### Now Playing
 
