@@ -432,7 +432,7 @@ impl<'a> Track<'a> {
             year: (tags.year > 0).then_some(i64::from(tags.year)),
             original_year: (tags.original_year > 0).then_some(i64::from(tags.original_year)),
             duration_ms: (tags.duration_ms > 0).then_some(tags.duration_ms),
-            rating: (tags.rating > 0.0).then_some(f64::from(tags.rating)),
+            rating: (tags.rating > 0.0).then_some(tags.rating),
             date_added: non_empty(&tags.date_added),
             cover_hash,
         }
@@ -498,37 +498,7 @@ fn non_empty(s: &str) -> Option<&str> {
     (!s.is_empty()).then_some(s)
 }
 
-/// `"m:ss"` / `"h:mm:ss"` / `"ss"` -> milliseconds (#112: only a formatted string
-/// is available per path).
-pub(crate) fn parse_duration_ms(raw: &str) -> Option<i64> {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return None;
-    }
-    let mut total_secs: i64 = 0;
-    for part in raw.split(':') {
-        let n: i64 = part.trim().parse().ok()?;
-        if n < 0 {
-            return None;
-        }
-        total_secs = total_secs.checked_mul(60)?.checked_add(n)?;
-    }
-    total_secs.checked_mul(1000)
-}
-
-/// `"3.5"` / `"3,5"` / `"0"` / `""` -> a 0-5 float, or `None` when unrated
-/// (0 or empty). Handles the European comma decimal.
-pub(crate) fn parse_rating(raw: &str) -> Option<f64> {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return None;
-    }
-    let value: f64 = raw.replace(',', ".").parse().ok()?;
-    if value <= 0.0 {
-        return None; // 0 = unrated
-    }
-    Some(value.clamp(0.0, 5.0))
-}
+pub(crate) use crate::metadata_cache::{parse_duration_ms, parse_rating};
 
 #[cfg(test)]
 mod tests {
@@ -613,6 +583,29 @@ mod tests {
 
     /// An unknown tag is `null` on both sides rather than a zero that reads as
     /// a real value.
+    #[test]
+    fn cached_and_live_tracks_agree_on_malformed_tags() {
+        for (rating, duration) in [
+            ("6", "3:45"),
+            ("3.7", "3:45"),
+            ("-2", "1:-30"),
+            ("4", "99999999999999999:00"),
+            ("4,5", "-0:10"),
+        ] {
+            let live = TrackTags {
+                src: "C:/m/odd.mp3".into(),
+                rating: rating.into(),
+                duration: duration.into(),
+                ..Default::default()
+            };
+            assert_eq!(
+                track_json(&live, None, Credits::Lead),
+                cached_track_json(&CachedTags::from(&live), None),
+                "rating {rating}, duration {duration}"
+            );
+        }
+    }
+
     #[test]
     fn cached_and_live_tracks_agree_when_tags_say_nothing() {
         let live = TrackTags {

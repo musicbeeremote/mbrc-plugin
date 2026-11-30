@@ -53,7 +53,8 @@ pub struct CachedTags {
     pub year: i32,
     /// The first release's year, zero when untagged, as [`Self::year`].
     pub original_year: i32,
-    pub rating: f32,
+    /// 0-5, zero when unrated.
+    pub rating: f64,
     /// ISO-8601 UTC, converted host-side; empty when unknown.
     pub date_added: String,
     /// Zero when the tag carried no duration.
@@ -63,12 +64,12 @@ pub struct CachedTags {
     pub duration_ms: i64,
 }
 
-/// Bumped when [`CachedTags`] gains a field.
+/// Bumped when [`CachedTags`] gains a field or a field changes type.
 ///
 /// A record that has grown makes every stored row stale in a way no library
 /// fingerprint would notice: the library did not change, the shape it is read
 /// into did.
-const TAGS_SCHEMA_VERSION: u32 = 5;
+const TAGS_SCHEMA_VERSION: u32 = 6;
 
 impl From<&TrackTags> for CachedTags {
     fn from(tags: &TrackTags) -> Self {
@@ -85,9 +86,9 @@ impl From<&TrackTags> for CachedTags {
             multi_composer: tags.multi_composer.clone(),
             year: year_or_zero(&tags.year),
             original_year: year_or_zero(&tags.original_year),
-            rating: parse_rating(&tags.rating),
+            rating: parse_rating(&tags.rating).unwrap_or(0.0),
             date_added: tags.date_added.clone(),
-            duration_ms: parse_duration_ms(&tags.duration),
+            duration_ms: parse_duration_ms(&tags.duration).unwrap_or(0),
         }
     }
 }
@@ -247,21 +248,32 @@ pub(crate) fn year_or_zero(raw: &str) -> i32 {
     parse_year(raw).map_or(0, |y| y as i32)
 }
 
-/// A rating tag, which may use either decimal separator.
-/// `m:ss` or `h:mm:ss` to milliseconds. Zero when the tag says nothing.
-fn parse_duration_ms(raw: &str) -> i64 {
-    let mut total: i64 = 0;
-    for part in raw.split(':') {
-        let Ok(n) = part.trim().parse::<i64>() else {
-            return 0;
-        };
-        total = total * 60 + n;
+/// `"m:ss"`, `"h:mm:ss"` or `"ss"` to milliseconds; `None` for an empty,
+/// negative or overflowing value.
+///
+/// The one parser for a duration tag, so a cached track and a live read of it agree.
+pub(crate) fn parse_duration_ms(raw: &str) -> Option<i64> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
     }
-    total * 1000
+    let mut total_secs: i64 = 0;
+    for part in raw.split(':') {
+        let n: i64 = part.trim().parse().ok()?;
+        if n < 0 {
+            return None;
+        }
+        total_secs = total_secs.checked_mul(60)?.checked_add(n)?;
+    }
+    total_secs.checked_mul(1000)
 }
 
-fn parse_rating(raw: &str) -> f32 {
-    raw.trim().replace(',', ".").parse::<f32>().unwrap_or(0.0)
+/// A rating tag, under either decimal separator, as 0-5; `None` when unrated.
+///
+/// The one parser for a rating, so a cached track and a live read of it agree.
+pub(crate) fn parse_rating(raw: &str) -> Option<f64> {
+    let value: f64 = raw.trim().replace(',', ".").parse().ok()?;
+    (value > 0.0).then(|| value.min(5.0))
 }
 
 /// An order a track list can be read in.
@@ -2174,10 +2186,12 @@ mod tests {
     /// with either separator.
     #[test]
     fn a_rating_parses_under_either_decimal_separator() {
-        assert_eq!(parse_rating("3.5"), 3.5);
-        assert_eq!(parse_rating("3,5"), 3.5);
-        assert_eq!(parse_rating(""), 0.0);
-        assert_eq!(parse_rating("none"), 0.0);
+        assert_eq!(parse_rating("3.5"), Some(3.5));
+        assert_eq!(parse_rating("3,5"), Some(3.5));
+        assert_eq!(parse_rating(""), None);
+        assert_eq!(parse_rating("none"), None);
+        assert_eq!(parse_rating("0"), None);
+        assert_eq!(parse_rating("7"), Some(5.0));
     }
 
     /// Alphabetical order inside a match set buries what was asked for: three
