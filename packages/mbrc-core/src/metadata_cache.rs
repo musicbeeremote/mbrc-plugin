@@ -49,19 +49,19 @@ pub struct CachedTags {
     pub multi_artist: String,
     /// The individual composers, NUL separated.
     pub multi_composer: String,
-    /// Zero when the tag carried no year, which sorts before every real one.
-    pub year: i32,
-    /// The first release's year, zero when untagged, as [`Self::year`].
-    pub original_year: i32,
-    /// 0-5, zero when unrated.
-    pub rating: f64,
+    /// `None` when the tag carried no year, which sorts before every real one.
+    pub year: Option<i32>,
+    /// The first release's year, `None` when untagged, as [`Self::year`].
+    pub original_year: Option<i32>,
+    /// Above 0 and at most 5; `None` when unrated.
+    pub rating: Option<f64>,
     /// ISO-8601 UTC, converted host-side; empty when unknown.
     pub date_added: String,
-    /// Zero when the tag carried no duration.
+    /// Above zero; `None` when the tag carried no duration.
     ///
     /// Stored parsed rather than as the host's `m:ss` string, so a row can
     /// answer the canonical track without a format round trip.
-    pub duration_ms: i64,
+    pub duration_ms: Option<i64>,
 }
 
 /// Bumped when [`CachedTags`] gains a field or a field changes type.
@@ -69,7 +69,7 @@ pub struct CachedTags {
 /// A record that has grown makes every stored row stale in a way no library
 /// fingerprint would notice: the library did not change, the shape it is read
 /// into did.
-const TAGS_SCHEMA_VERSION: u32 = 6;
+const TAGS_SCHEMA_VERSION: u32 = 7;
 
 impl From<&TrackTags> for CachedTags {
     fn from(tags: &TrackTags) -> Self {
@@ -84,11 +84,11 @@ impl From<&TrackTags> for CachedTags {
             genre: tags.genre.clone(),
             multi_artist: tags.multi_artist.clone(),
             multi_composer: tags.multi_composer.clone(),
-            year: year_or_zero(&tags.year),
-            original_year: year_or_zero(&tags.original_year),
-            rating: parse_rating(&tags.rating).unwrap_or(0.0),
+            year: parse_year(&tags.year).map(|y| y as i32),
+            original_year: parse_year(&tags.original_year).map(|y| y as i32),
+            rating: parse_rating(&tags.rating),
             date_added: tags.date_added.clone(),
-            duration_ms: parse_duration_ms(&tags.duration).unwrap_or(0),
+            duration_ms: parse_duration_ms(&tags.duration).filter(|&ms| ms > 0),
         }
     }
 }
@@ -98,12 +98,8 @@ impl CachedTags {
     ///
     /// Most files carry a Year and no Original Year, so sorting on the original
     /// year alone would leave most of a library undated.
-    pub fn release_year(&self) -> i32 {
-        if self.original_year > 0 {
-            self.original_year
-        } else {
-            self.year
-        }
+    pub fn release_year(&self) -> Option<i32> {
+        self.original_year.or(self.year)
     }
 
     /// The artists and guests the track credits, or its display artist when
@@ -375,7 +371,7 @@ impl SortField {
     }
 
     fn undated(self, tags: &CachedTags) -> bool {
-        self.has_undated_tail() && tags.release_year() == 0
+        self.has_undated_tail() && tags.release_year().is_none()
     }
 
     /// [`Self::compare`] in the asked direction, with undated rows last either way.
@@ -1559,14 +1555,14 @@ impl MetadataCache {
     pub fn rebuild_album_years(&self) -> usize {
         let mut years: HashMap<String, AlbumYears> = HashMap::new();
         for tags in self.all_cached_tags() {
-            if tags.year <= 0 && tags.original_year <= 0 {
+            if tags.release_year().is_none() {
                 continue;
             }
             let key = album_key(&tags.album_artist, &tags.artist, &tags.album);
             years
                 .entry(key)
                 .or_default()
-                .absorb(tags.year, tags.original_year);
+                .absorb(tags.year.unwrap_or(0), tags.original_year.unwrap_or(0));
         }
         let dated = years.len();
         self.put(KEY_ALBUM_YEARS, &years);
@@ -2287,7 +2283,7 @@ mod tests {
             artist: "Artist".into(),
             album_artist: "Artist".into(),
             album: "Album".into(),
-            year,
+            year: (year > 0).then_some(year),
             ..CachedTags::default()
         }
     }
@@ -2383,7 +2379,7 @@ mod tests {
     #[test]
     fn an_album_keeps_its_original_year_beside_its_year() {
         let remaster = |src: &str, original_year: i32| CachedTags {
-            original_year,
+            original_year: (original_year > 0).then_some(original_year),
             ..track(src, src, 2017)
         };
         let cache = sorted_cache(
@@ -2413,7 +2409,7 @@ mod tests {
         let cache = sorted_cache(
             "original-only",
             &[CachedTags {
-                original_year: 1971,
+                original_year: Some(1971),
                 ..track("/a.mp3", "A", 0)
             }],
         );
@@ -2444,7 +2440,7 @@ mod tests {
 
     fn dated(src: &str, year: i32, original_year: i32) -> CachedTags {
         CachedTags {
-            original_year,
+            original_year: (original_year > 0).then_some(original_year),
             ..track(src, src, year)
         }
     }

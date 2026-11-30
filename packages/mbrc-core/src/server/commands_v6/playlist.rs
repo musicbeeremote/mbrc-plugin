@@ -227,7 +227,8 @@ fn tracks(
             .collect()
     };
 
-    let total_duration_ms = totals.then(|| rows.iter().map(|(_, t)| t.duration_ms.max(0)).sum());
+    let total_duration_ms =
+        totals.then(|| rows.iter().map(|(_, t)| t.duration_ms.unwrap_or(0)).sum());
     reply(&PlaylistPage {
         page: Page {
             total,
@@ -762,7 +763,7 @@ mod tests {
         cache.put_track_tags(&[CachedTags {
             src: "/a.mp3".into(),
             title: "Cached Title".into(),
-            duration_ms: 225_000,
+            duration_ms: Some(225_000),
             ..CachedTags::default()
         }]);
 
@@ -1011,12 +1012,12 @@ mod tests {
         cache.put_track_tags(&[
             CachedTags {
                 src: "/a.mp3".into(),
-                duration_ms: 200_000,
+                duration_ms: Some(200_000),
                 ..CachedTags::default()
             },
             CachedTags {
                 src: "/b.mp3".into(),
-                duration_ms: 100_000,
+                duration_ms: Some(100_000),
                 ..CachedTags::default()
             },
         ]);
@@ -1038,13 +1039,13 @@ mod tests {
             CachedTags {
                 src: "/a.mp3".into(),
                 title: "Keep".into(),
-                duration_ms: 200_000,
+                duration_ms: Some(200_000),
                 ..CachedTags::default()
             },
             CachedTags {
                 src: "/b.mp3".into(),
                 title: "Drop".into(),
-                duration_ms: 100_000,
+                duration_ms: Some(100_000),
                 ..CachedTags::default()
             },
         ]);

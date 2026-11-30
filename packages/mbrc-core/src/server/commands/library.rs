@@ -763,7 +763,7 @@ mod tests {
         // The cache keeps the whole record, not the fields this wire shows.
         assert_eq!(
             cache.track_tags("/m/1.mp3").map(|t| t.year),
-            Some(1984),
+            Some(Some(1984)),
             "the cache keeps what this wire drops"
         );
 

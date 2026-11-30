@@ -1634,8 +1634,8 @@ mod tests {
             artist: "Band".into(),
             album_artist: "Band".into(),
             album: album.into(),
-            year,
-            original_year,
+            year: (year > 0).then_some(year),
+            original_year: (original_year > 0).then_some(original_year),
             ..CachedTags::default()
         };
         let rows = [
@@ -1695,8 +1695,8 @@ mod tests {
             artist: "Band".into(),
             album_artist: "Band".into(),
             album: "Remaster".into(),
-            year: 2017,
-            original_year: 1972,
+            year: Some(2017),
+            original_year: Some(1972),
             ..CachedTags::default()
         }];
         cache.replace_track_index(&["/a/1.mp3".into()]);

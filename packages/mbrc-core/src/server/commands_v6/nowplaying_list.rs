@@ -191,7 +191,7 @@ fn run_time_ms(
     };
     Ok(track::tags_for_paths(p, cache, &paths)?
         .iter()
-        .map(|t| t.duration_ms.max(0))
+        .map(|t| t.duration_ms.unwrap_or(0))
         .sum())
 }
 
