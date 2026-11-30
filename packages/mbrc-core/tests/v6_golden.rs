@@ -64,17 +64,22 @@ fn suites() -> Vec<(&'static str, Vec<Case>)> {
         ("player", player_cases()),
         (
             "track",
-            vec![case(
-                "track_get",
-                "track_get",
-                json!({ "src": "C:\\Music\\s.mp3" }),
-            )],
+            vec![
+                case(
+                    "track_get",
+                    "track_get",
+                    json!({ "src": "C:\\Music\\s.mp3" }),
+                ),
+                case("cover_get_unknown", "cover_get", json!({ "hash": "0123" })),
+            ],
         ),
         ("nowplaying", nowplaying_cases()),
         ("nowplaying_list", nowplaying_list_cases(&page)),
         ("library", library_cases(&page)),
         ("playlist", playlist_cases(&page)),
         ("tags", tag_cases()),
+        ("podcast", podcast_cases(&page)),
+        ("media", media_cases(&page)),
         ("errors", error_cases()),
     ]
 }
@@ -87,6 +92,16 @@ fn playlist_cases(page: &Value) -> Vec<Case> {
     let version = "50ebc7b4be6f7850";
     vec![
         case("playlist_list", "playlist_list", page.clone()),
+        case(
+            "playlist_tracks",
+            "playlist_tracks",
+            json!({ "playlist_id": url, "offset": 0, "limit": 100, "totals": true }),
+        ),
+        case(
+            "playlist_play",
+            "playlist_play",
+            json!({ "playlist_id": url }),
+        ),
         case(
             "playlist_create",
             "playlist_create",
@@ -146,6 +161,27 @@ fn player_cases() -> Vec<Case> {
             "player_set_repeat",
             json!({ "repeat": "all" }),
         ),
+        case(
+            "player_set_scrobbling_off",
+            "player_set_scrobbling",
+            json!({ "scrobbling": false }),
+        ),
+        case(
+            "player_set_stop_after_current",
+            "player_set_stop_after_current",
+            json!({ "stop_after_current": true }),
+        ),
+        case(
+            "player_set_output",
+            "player_set_output",
+            json!({ "device": "Speakers" }),
+        ),
+        case("player_play", "player_play", json!({})),
+        case("player_pause", "player_pause", json!({})),
+        case("player_play_pause", "player_play_pause", json!({})),
+        case("player_stop", "player_stop", json!({})),
+        case("player_next", "player_next", json!({})),
+        case("player_previous", "player_previous", json!({})),
     ]
 }
 
@@ -166,6 +202,11 @@ fn nowplaying_cases() -> Vec<Case> {
             "now_playing_set_lfm",
             "now_playing_set_lfm",
             json!({ "lfm_status": "love" }),
+        ),
+        case(
+            "now_playing_set_rating",
+            "now_playing_set_rating",
+            json!({ "rating": 4.5 }),
         ),
     ]
 }
@@ -215,6 +256,36 @@ fn nowplaying_list_cases(page: &Value) -> Vec<Case> {
             "now_playing_list",
             json!({ "offset": 0, "limit": 100, "up_next": true }),
         ),
+        case(
+            "now_playing_list_play",
+            "now_playing_list_play",
+            json!({ "order": 0, "version": "0" }),
+        ),
+        case(
+            "now_playing_list_remove",
+            "now_playing_list_remove",
+            json!({ "orders": [0], "version": "0" }),
+        ),
+        case(
+            "now_playing_list_move",
+            "now_playing_list_move",
+            json!({ "orders": [0], "to": 0, "version": "0" }),
+        ),
+        case(
+            "now_playing_list_clear",
+            "now_playing_list_clear",
+            json!({ "version": "0" }),
+        ),
+        case(
+            "now_playing_list_play_match",
+            "now_playing_list_play_match",
+            json!({ "query": "song" }),
+        ),
+        case(
+            "now_playing_queue",
+            "now_playing_queue",
+            json!({ "srcs": ["C:/Music/a.mp3"], "mode": "last" }),
+        ),
     ]
 }
 
@@ -229,6 +300,66 @@ fn library_cases(page: &Value) -> Vec<Case> {
             "library_radio",
             "library_radio",
             json!({ "offset": 0, "limit": 50 }),
+        ),
+        case(
+            "library_artist_images",
+            "library_artist_images",
+            json!({ "artists": ["Artist"] }),
+        ),
+        case("library_play_all", "library_play_all", json!({})),
+        case(
+            "library_queue",
+            "library_queue",
+            json!({ "genre": "Rock", "mode": "last" }),
+        ),
+        case("library_changes_unindexed", "library_changes", json!({})),
+    ]
+}
+
+/// Subscriptions and episodes, read and played.
+fn podcast_cases(page: &Value) -> Vec<Case> {
+    let id = json!("https://feed.example/rss");
+    vec![
+        case(
+            "podcast_subscriptions",
+            "podcast_subscriptions",
+            page.clone(),
+        ),
+        case(
+            "podcast_subscription",
+            "podcast_subscription",
+            json!({ "id": id }),
+        ),
+        case(
+            "podcast_episodes",
+            "podcast_episodes",
+            json!({ "id": id, "offset": 0, "limit": 100 }),
+        ),
+        case(
+            "podcast_episode",
+            "podcast_episode",
+            json!({ "id": id, "index": 0 }),
+        ),
+        case(
+            "podcast_episode_play",
+            "podcast_episode_play",
+            json!({ "id": id, "index": 0, "mode": "now" }),
+        ),
+    ]
+}
+
+/// The other library categories; the fixture's only file is a video.
+fn media_cases(page: &Value) -> Vec<Case> {
+    let mut videos = page.clone();
+    videos["source"] = json!("videos");
+    vec![
+        case("media_sources", "media_sources", json!({})),
+        case("media_albums", "media_albums", videos.clone()),
+        case("media_tracks", "media_tracks", videos),
+        case(
+            "media_queue",
+            "media_queue",
+            json!({ "source": "videos", "mode": "last" }),
         ),
     ]
 }
@@ -334,4 +465,30 @@ fn v6_wire_matches_golden() {
         "V6 wire goldens drifted (re-bless with MBRC_BLESS=1 if intended):\n\n{}",
         mismatches.join("\n")
     );
+}
+
+/// Ops the session or the power module answers, outside the catalog dispatch.
+const OPS_WITHOUT_A_GOLDEN: &[&str] = &[
+    "handshake",
+    "ping",
+    "pair",
+    "system_auto_shutdown",
+    "system_set_auto_shutdown",
+];
+
+#[test]
+fn every_advertised_op_has_a_golden_case() {
+    let caps = commands_v6::capabilities();
+    let covered: std::collections::HashSet<&str> = suites()
+        .into_iter()
+        .flat_map(|(_, cases)| cases.into_iter().map(|c| c.op))
+        .collect();
+    let missing: Vec<&str> = caps["ops"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|op| !covered.contains(op) && !OPS_WITHOUT_A_GOLDEN.contains(op))
+        .collect();
+    assert!(missing.is_empty(), "ops with no golden case: {missing:?}");
 }

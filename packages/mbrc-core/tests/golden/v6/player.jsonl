@@ -4,3 +4,12 @@
 {"name":"player_set_mute","request":"{\"id\":4,\"kind\":\"request\",\"op\":\"player_set_mute\",\"data\":{\"muted\":true}}","response":"{\"id\":4,\"kind\":\"response\",\"data\":{\"muted\":false}}"}
 {"name":"player_set_shuffle","request":"{\"id\":5,\"kind\":\"request\",\"op\":\"player_set_shuffle\",\"data\":{\"shuffle\":\"shuffle\"}}","response":"{\"id\":5,\"kind\":\"response\",\"data\":{\"shuffle\":\"shuffle\"}}"}
 {"name":"player_set_repeat","request":"{\"id\":6,\"kind\":\"request\",\"op\":\"player_set_repeat\",\"data\":{\"repeat\":\"all\"}}","response":"{\"id\":6,\"kind\":\"response\",\"data\":{\"repeat\":\"all\"}}"}
+{"name":"player_set_scrobbling_off","request":"{\"id\":7,\"kind\":\"request\",\"op\":\"player_set_scrobbling\",\"data\":{\"scrobbling\":false}}","response":"{\"id\":7,\"kind\":\"response\",\"data\":{\"scrobbling\":true}}"}
+{"name":"player_set_stop_after_current","request":"{\"id\":8,\"kind\":\"request\",\"op\":\"player_set_stop_after_current\",\"data\":{\"stop_after_current\":true}}","response":"{\"id\":8,\"kind\":\"response\",\"data\":{\"stop_after_current\":false}}"}
+{"name":"player_set_output","request":"{\"id\":9,\"kind\":\"request\",\"op\":\"player_set_output\",\"data\":{\"device\":\"Speakers\"}}","response":"{\"id\":9,\"kind\":\"response\",\"data\":{\"active\":\"Speakers\",\"devices\":[\"Speakers\",\"Headphones\"]}}"}
+{"name":"player_play","request":"{\"id\":10,\"kind\":\"request\",\"op\":\"player_play\",\"data\":{}}","response":"{\"id\":10,\"kind\":\"response\",\"data\":{}}"}
+{"name":"player_pause","request":"{\"id\":11,\"kind\":\"request\",\"op\":\"player_pause\",\"data\":{}}","response":"{\"id\":11,\"kind\":\"response\",\"data\":{}}"}
+{"name":"player_play_pause","request":"{\"id\":12,\"kind\":\"request\",\"op\":\"player_play_pause\",\"data\":{}}","response":"{\"id\":12,\"kind\":\"response\",\"data\":{}}"}
+{"name":"player_stop","request":"{\"id\":13,\"kind\":\"request\",\"op\":\"player_stop\",\"data\":{}}","response":"{\"id\":13,\"kind\":\"response\",\"data\":{}}"}
+{"name":"player_next","request":"{\"id\":14,\"kind\":\"request\",\"op\":\"player_next\",\"data\":{}}","response":"{\"id\":14,\"kind\":\"response\",\"data\":{}}"}
+{"name":"player_previous","request":"{\"id\":15,\"kind\":\"request\",\"op\":\"player_previous\",\"data\":{}}","response":"{\"id\":15,\"kind\":\"response\",\"data\":{}}"}
