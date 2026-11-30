@@ -165,7 +165,7 @@ fn current_list_order(p: &dyn Providers) -> Result<Option<i64>, V6Error> {
         .map_err(host_error)?
         .data
         .first()
-        .map(|npt| npt.position as i64))
+        .map(|npt| npt.index as i64))
 }
 
 fn details(p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult {
@@ -647,7 +647,7 @@ mod tests {
                 limit: 1,
                 data: vec![crate::protocol::messages::NowPlayingListTrack {
                     path: "a.mp3".into(),
-                    position: 17, // the storage index of the playing track
+                    index: 17,
                     ..Default::default()
                 }],
             },

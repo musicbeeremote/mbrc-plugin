@@ -142,7 +142,7 @@ impl WireCodec for V4Codec {
                         "album_artist": t.album_artist,
                         "title": title,
                         "path": t.path,
-                        "position": t.position,
+                        "position": t.index,
                     })
                 } else {
                     json!({
@@ -151,7 +151,7 @@ impl WireCodec for V4Codec {
                         "artist": if t.artist.is_empty() { "Unknown Artist" } else { t.artist.as_str() },
                         "title": title,
                         "path": t.path,
-                        "position": t.position,
+                        "position": t.index,
                     })
                 }
             })
@@ -332,7 +332,7 @@ mod tests {
                 artist: String::new(),
                 title: "T".into(),
                 path: "p".into(),
-                position: 0,
+                index: 0,
                 ..Default::default()
             }],
         };
@@ -404,7 +404,7 @@ mod tests {
                 album_artist: String::new(),
                 title: "Track 29".into(),
                 path: "item-1.dat".into(),
-                position: 0,
+                index: 0,
             }],
         };
         // Android: page wrapper total/offset/limit/data, items without album keys.

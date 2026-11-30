@@ -111,7 +111,7 @@ mod tests {
             album_artist: "AlbumArtist".into(),
             title: "Song".into(),
             path: "p".into(),
-            position: 3,
+            index: 3,
         }
     }
 

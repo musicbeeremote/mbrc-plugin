@@ -119,9 +119,9 @@ fn list(
                 None => track::Track::basic(npt),
             };
             let rank = offset + i as i64;
-            // The up-next walk carries the storage index in `position`; in list
+            // The up-next walk carries each storage index in `index`; in list
             // order the display rank already is that index.
-            let order = if up_next { npt.position as i64 } else { rank };
+            let order = if up_next { npt.index as i64 } else { rank };
             let play_position = if up_next {
                 rank
             } else {
@@ -445,7 +445,7 @@ mod tests {
         NowPlayingListTrack {
             path: path.into(),
             title: format!("title-{position}"),
-            position,
+            index: position,
             ..Default::default()
         }
     }

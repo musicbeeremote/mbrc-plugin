@@ -235,8 +235,12 @@ pub struct NowPlayingListTrack {
     pub title: String,
     #[serde(default)]
     pub path: String,
-    #[serde(default)]
-    pub position: i32,
+    /// The track's index in MusicBee's now-playing list, its storage order.
+    ///
+    /// Not a rank in any view of the list: an up-next walk carries the index of
+    /// each track it reaches. V4 and the host call it `position`.
+    #[serde(default, rename = "position")]
+    pub index: i32,
 }
 
 /// Library browse/search items. `count` is the number of tracks under the entry.

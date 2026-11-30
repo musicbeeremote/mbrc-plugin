@@ -226,7 +226,7 @@ impl Providers for FixtureProviders {
                 album_artist: "AlbumArtist".into(),
                 title: "Title".into(),
                 path: "C:\\Music\\s.mp3".into(),
-                position: 0,
+                index: 0,
             }],
         })
     }
@@ -264,7 +264,7 @@ impl Providers for FixtureProviders {
     fn now_playing_list_order(&self) -> HostResult<NowPlayingOrder> {
         let data = self.now_playing_list(0, 0)?.data;
         Ok(NowPlayingOrder {
-            positions: data.iter().map(|t| t.position).collect(),
+            positions: data.iter().map(|t| t.index).collect(),
             paths: data.into_iter().map(|t| t.path).collect(),
         })
     }
