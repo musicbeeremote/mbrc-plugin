@@ -147,14 +147,15 @@ impl Source {
             _ => None,
         }
     }
+}
 
-    /// Adds `image_source` and, for Commons, `image_credit` to a V6 object.
-    fn add_to(&self, item: &mut serde_json::Value) {
-        item["image_source"] = serde_json::json!(self.as_str());
-        if let Self::Commons(credit) = self {
-            item["image_credit"] = serde_json::json!(credit);
-        }
-    }
+/// A stored picture as a V6 reply carries it, flattened into the artist's row or credit.
+#[derive(Debug, Clone, Serialize)]
+pub struct Picture {
+    pub image_hash: String,
+    pub image_source: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_credit: Option<Credit>,
 }
 
 #[derive(Debug, Clone)]
@@ -165,11 +166,15 @@ struct Stored {
 }
 
 impl Stored {
-    /// Adds `image_hash`, `image_source` and, for Commons, `image_credit` to a
-    /// V6 reply object.
-    fn add_to(&self, item: &mut serde_json::Value) {
-        item["image_hash"] = serde_json::json!(self.hash);
-        self.source.add_to(item);
+    fn picture(&self) -> Picture {
+        Picture {
+            image_hash: self.hash.clone(),
+            image_source: self.source.as_str(),
+            image_credit: match &self.source {
+                Source::Commons(credit) => Some(credit.clone()),
+                _ => None,
+            },
+        }
     }
 }
 
@@ -577,10 +582,22 @@ impl ArtistImages {
     /// `name`'s stored picture to a V6 reply object; false, leaving it as it
     /// was, when there is none.
     pub fn add_picture_to(&self, name: &str, item: &mut serde_json::Value) -> bool {
+        let Some(picture) = self.picture(name) else {
+            return false;
+        };
+        if let (Some(item), Ok(serde_json::Value::Object(fields))) =
+            (item.as_object_mut(), serde_json::to_value(picture))
+        {
+            item.extend(fields);
+        }
+        true
+    }
+
+    /// `name`'s stored picture, as a reply carries it.
+    pub fn picture(&self, name: &str) -> Option<Picture> {
         self.read_images()
             .get(&picture_key(name))
-            .map(|s| s.add_to(item))
-            .is_some()
+            .map(Stored::picture)
     }
 
     /// Where `name`'s stored picture came from.

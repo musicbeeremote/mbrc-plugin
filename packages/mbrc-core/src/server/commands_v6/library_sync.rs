@@ -6,11 +6,12 @@
 //! the last page, so a client cannot store one that skips the rest of a read.
 //! The change log behind it is [`crate::library_changes`].
 
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, opt_str, page_limit, track};
+use super::{OpResult, V6Error, opt_str, page_limit, reply, to_json, track};
 use crate::cover::store::CoverStore;
 use crate::library_changes::{Change, ChangePage, Continuation, Cursor, ReadFrom};
 use crate::metadata_cache::{CachedTags, MetadataCache};
@@ -41,27 +42,45 @@ pub fn changes(
         ));
     };
 
-    Ok(match page {
-        ChangePage::Resync { .. } => json!({
-            "resync": true,
-            "total": 0,
-            "items": [],
-            "next": null,
-            "cursor": null,
-        }),
+    reply(&match page {
+        ChangePage::Resync { .. } => Changes {
+            resync: true,
+            total: 0,
+            items: Vec::new(),
+            next: None,
+            cursor: None,
+        },
         ChangePage::Changes {
             head,
             total,
             changes,
             next,
-        } => json!({
-            "resync": false,
-            "total": total,
-            "items": items(&changes, p, store, cache)?,
-            "next": next.as_ref().map(Continuation::token),
-            "cursor": next.is_none().then(|| head.token()),
-        }),
+        } => Changes {
+            resync: false,
+            total,
+            items: items(&changes, p, store, cache)?,
+            next: next.as_ref().map(Continuation::token),
+            cursor: next.is_none().then(|| head.token()),
+        },
     })
+}
+
+/// A page of `library_changes`; `next` and `cursor` are `null`, never absent.
+#[derive(Serialize)]
+struct Changes {
+    resync: bool,
+    total: u64,
+    items: Vec<Value>,
+    next: Option<String>,
+    cursor: Option<String>,
+}
+
+/// One change in a read: the track as it is now, or the `src` that went.
+#[derive(Serialize)]
+#[serde(tag = "change", rename_all = "lowercase")]
+enum Item<'a> {
+    Upsert { track: track::Track<'a> },
+    Delete { src: &'a str },
 }
 
 /// The page's changes as wire items, each upsert carrying the canonical track.
@@ -88,12 +107,11 @@ fn items(
         .iter()
         .filter_map(|c| {
             if !c.live {
-                return Some(json!({ "change": "delete", "src": c.src }));
+                return Some(to_json(&Item::Delete { src: &c.src }));
             }
             let t = by_path.get(c.src.as_str())?;
-            Some(json!({
-                "change": "upsert",
-                "track": track::cached_track_json(t, covers.cached(t).as_deref()),
+            Some(to_json(&Item::Upsert {
+                track: track::Track::cached(t, covers.cached(t).as_deref()),
             }))
         })
         .collect())
@@ -128,6 +146,8 @@ fn continuation_arg(data: &Value) -> Result<Option<Continuation>, V6Error> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::protocol::messages::TrackTags;
     use crate::providers::MockProviders;

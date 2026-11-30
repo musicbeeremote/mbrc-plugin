@@ -18,6 +18,7 @@ pub mod system;
 pub mod tags;
 pub mod track;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use mbrc_wire::v6::ErrorCode;
@@ -149,6 +150,22 @@ impl V6Error {
 /// The result of a V6 op handler: the response `data`, or a typed error.
 pub type OpResult = Result<Value, V6Error>;
 
+/// A typed reply as the `data` of an [`OpResult`].
+pub(crate) fn reply<T: Serialize>(value: &T) -> OpResult {
+    Ok(to_json(value))
+}
+
+/// A typed reply as JSON; a struct's field order is its wire order.
+///
+/// The reply structs hold only strings, numbers, lists and string-keyed maps,
+/// which always serialize, so a failure is logged and answers `null`.
+pub(crate) fn to_json<T: Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or_else(|error| {
+        tracing::error!(%error, "a V6 reply did not serialize");
+        Value::Null
+    })
+}
+
 /// Dispatch a V6 op to its domain handler. `None` = unknown op (the session
 /// replies `unknown_op`). New domains chain here with `.or_else(...)`.
 pub fn dispatch(
@@ -209,10 +226,13 @@ fn refuse_guarded_paths(
     ))
 }
 
-/// The shared V6 pagination envelope: `{ total, offset, items }` (#118 §8). `total`
-/// is the full count; `items` is the served page (its length conveys the limit).
-pub(crate) fn page_json(total: usize, offset: i64, items: Vec<Value>) -> Value {
-    json!({ "total": total, "offset": offset, "items": items })
+/// The shared V6 pagination envelope: `total` is the full count, `items` the
+/// served page. A page with more to say flattens this into its own reply.
+#[derive(Debug, Serialize)]
+pub(crate) struct Page<T> {
+    pub total: usize,
+    pub offset: i64,
+    pub items: Vec<T>,
 }
 
 /// The page size served when a request names none, or names `0`.

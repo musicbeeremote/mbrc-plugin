@@ -15,12 +15,13 @@
 //! The host enumerates a subscription's episodes in one call and reads metadata
 //! for the served window alone, so a feed of hundreds costs a page.
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use mbrc_wire::v6::ErrorCode;
 
 use super::{
-    OpResult, V6Error, host_error, i32_saturating, page_args, page_json, req_i64, req_str,
+    OpResult, Page, V6Error, host_error, i32_saturating, page_args, reply, req_i64, req_str,
 };
 use crate::cover::store::CoverStore;
 use crate::protocol::messages::{PodcastEpisode, PodcastSubscription, QueueType};
@@ -62,9 +63,13 @@ fn subscriptions(data: &Value, p: &dyn Providers, store: Option<&CoverStore>) ->
     let items = page
         .data
         .iter()
-        .map(|s| subscription_json(s, artwork_hash(p, store, &s.id).as_deref()))
+        .map(|s| Subscription::of(s, artwork_hash(p, store, &s.id)))
         .collect();
-    Ok(page_json(page.total.max(0) as usize, offset, items))
+    reply(&Page {
+        total: page.total.max(0) as usize,
+        offset,
+        items,
+    })
 }
 
 fn subscription(data: &Value, p: &dyn Providers, store: Option<&CoverStore>) -> OpResult {
@@ -76,7 +81,7 @@ fn subscription(data: &Value, p: &dyn Providers, store: Option<&CoverStore>) -> 
         .next()
         .ok_or_else(|| not_found(format!("no subscription with id: {id}")))?;
     let hash = artwork_hash(p, store, &found.id);
-    Ok(subscription_json(&found, hash.as_deref()))
+    reply(&Subscription::of(&found, hash))
 }
 
 fn episodes(data: &Value, p: &dyn Providers) -> OpResult {
@@ -85,12 +90,16 @@ fn episodes(data: &Value, p: &dyn Providers) -> OpResult {
     let page = p
         .podcast_episodes(id, i32_saturating(offset), i32_saturating(limit))
         .map_err(host_error)?;
-    let items = page.data.iter().map(episode_json).collect();
-    Ok(page_json(page.total.max(0) as usize, offset, items))
+    let items = page.data.iter().map(Episode::of).collect();
+    reply(&Page {
+        total: page.total.max(0) as usize,
+        offset,
+        items,
+    })
 }
 
 fn episode(data: &Value, p: &dyn Providers) -> OpResult {
-    Ok(episode_json(&one_episode(data, p)?))
+    reply(&Episode::of(&one_episode(data, p)?))
 }
 
 /// Plays an episode, or queues it, by handing its URL to the ordinary queue.
@@ -156,36 +165,64 @@ fn artwork_key(id: &str) -> String {
     format!("podcast:{id}")
 }
 
-fn subscription_json(s: &PodcastSubscription, image_hash: Option<&str>) -> Value {
-    let mut obj = json!({
-        "id": s.id,
-        "title": s.title,
-        "grouping": s.grouping,
-        "genre": s.genre,
-        "description": s.description,
-        "downloaded_count": s.downloaded_count.max(0),
-        "episode_count": s.episode_count.max(0),
-    });
-    if let Some(hash) = image_hash {
-        obj["image_hash"] = json!(hash);
+#[derive(Serialize)]
+struct Subscription<'a> {
+    id: &'a str,
+    title: &'a str,
+    grouping: &'a str,
+    genre: &'a str,
+    description: &'a str,
+    downloaded_count: i32,
+    episode_count: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_hash: Option<String>,
+}
+
+impl<'a> Subscription<'a> {
+    fn of(s: &'a PodcastSubscription, image_hash: Option<String>) -> Self {
+        Self {
+            id: &s.id,
+            title: &s.title,
+            grouping: &s.grouping,
+            genre: &s.genre,
+            description: &s.description,
+            downloaded_count: s.downloaded_count.max(0),
+            episode_count: s.episode_count.max(0),
+            image_hash,
+        }
     }
-    obj
 }
 
 /// An episode, with the host's strings parsed into the types #112/#114 ask for.
-fn episode_json(e: &PodcastEpisode) -> Value {
-    json!({
-        "index": e.index,
-        "id": e.id,
-        "title": e.title,
-        "date": (!e.date.is_empty()).then_some(e.date.as_str()),
-        "description": e.description,
-        "duration_ms": parse_duration_ms(&e.duration),
-        "is_downloaded": e.is_downloaded,
-        "has_been_played": e.has_been_played,
-        "url": e.url,
-        "author": e.author,
-    })
+#[derive(Serialize)]
+struct Episode<'a> {
+    index: i32,
+    id: &'a str,
+    title: &'a str,
+    date: Option<&'a str>,
+    description: &'a str,
+    duration_ms: Option<i64>,
+    is_downloaded: bool,
+    has_been_played: bool,
+    url: &'a str,
+    author: &'a str,
+}
+
+impl<'a> Episode<'a> {
+    fn of(e: &'a PodcastEpisode) -> Self {
+        Self {
+            index: e.index,
+            id: &e.id,
+            title: &e.title,
+            date: (!e.date.is_empty()).then_some(e.date.as_str()),
+            description: &e.description,
+            duration_ms: parse_duration_ms(&e.duration),
+            is_downloaded: e.is_downloaded,
+            has_been_played: e.has_been_played,
+            url: &e.url,
+            author: &e.author,
+        }
+    }
 }
 
 fn not_found(message: String) -> V6Error {

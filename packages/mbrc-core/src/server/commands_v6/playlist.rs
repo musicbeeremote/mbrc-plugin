@@ -18,12 +18,13 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::nowplaying_list::orders_highest_first;
 use super::{
-    OpResult, V6Error, host_error, opt_bool, opt_str, page_args, page_json, req_i64, req_str,
-    req_str_array, track,
+    OpResult, Page, V6Error, host_error, opt_bool, opt_str, page_args, reply, req_i64, req_str,
+    req_str_array, to_json, track,
 };
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::{CachedTags, MetadataCache, ordered_fingerprint};
@@ -76,9 +77,73 @@ fn list(data: &Value, p: &dyn Providers) -> OpResult {
     let items = page
         .data
         .into_iter()
-        .map(|pl| json!({ "playlist_id": pl.url, "name": pl.name, "editable": editable(&pl.kind) }))
+        .map(|pl| PlaylistRow {
+            editable: editable(&pl.kind),
+            playlist_id: pl.url,
+            name: pl.name,
+        })
         .collect();
-    Ok(page_json(total, offset, items))
+    reply(&Page {
+        total,
+        offset,
+        items,
+    })
+}
+
+#[derive(Serialize)]
+struct PlaylistRow {
+    playlist_id: String,
+    name: String,
+    editable: bool,
+}
+
+/// A playlist page: the rows, and what a client needs to edit what it shows.
+#[derive(Serialize)]
+struct PlaylistPage {
+    #[serde(flatten)]
+    page: Page<Value>,
+    name: String,
+    version: String,
+    editable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total_duration_ms: Option<i64>,
+}
+
+/// A playlist row: the canonical track and its two indices.
+#[derive(Serialize)]
+struct PlaylistItem<'a> {
+    #[serde(flatten)]
+    track: track::Track<'a>,
+    order: usize,
+    position: usize,
+}
+
+/// The reply to an edit: the playlist's new `version`, and what changed.
+#[derive(Serialize)]
+struct Edited {
+    version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    added: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    removed: Option<usize>,
+}
+
+impl Edited {
+    fn to(version: String) -> Self {
+        Self {
+            version,
+            added: None,
+            removed: None,
+        }
+    }
+}
+
+/// The reply to `playlist_create`.
+#[derive(Serialize)]
+struct Created {
+    playlist_id: String,
+    name: String,
+    version: String,
 }
 
 /// Whether a playlist of this host format holds a list the core can rewrite.
@@ -161,23 +226,27 @@ fn tracks(
             .collect()
     };
 
-    let mut out = page_json(total, offset, items);
-    out["name"] = json!(files.name);
-    out["version"] = json!(version);
-    out["editable"] = json!(editable(&files.kind));
-    if totals {
-        let sum: i64 = rows.iter().map(|(_, t)| t.duration_ms.max(0)).sum();
-        out["total_duration_ms"] = json!(sum);
-    }
-    Ok(out)
+    let total_duration_ms = totals.then(|| rows.iter().map(|(_, t)| t.duration_ms.max(0)).sum());
+    reply(&PlaylistPage {
+        page: Page {
+            total,
+            offset,
+            items,
+        },
+        editable: editable(&files.kind),
+        name: files.name,
+        version,
+        total_duration_ms,
+    })
 }
 
 /// A canonical track with the two indices every playlist row carries.
 fn item_json(t: &CachedTags, order: usize, position: usize, covers: &track::Covers<'_>) -> Value {
-    let mut obj = track::cached_track_json(t, covers.cached(t).as_deref());
-    obj["order"] = json!(order);
-    obj["position"] = json!(position);
-    obj
+    to_json(&PlaylistItem {
+        track: track::Track::cached(t, covers.cached(t).as_deref()),
+        order,
+        position,
+    })
 }
 
 /// The whole playlist as `(order, tags)`, narrowed to a query when there is one.
@@ -385,7 +454,11 @@ fn create(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpR
     let paths = named_tracks(data, p, cache)?.unwrap_or_default();
     let url = p.create_playlist(folder, name, paths).map_err(host_error)?;
     let files = p.playlist_files(&url).map_err(host_error)?;
-    Ok(json!({ "playlist_id": url, "name": files.name, "version": version_of(&files.paths) }))
+    reply(&Created {
+        version: version_of(&files.paths),
+        playlist_id: url,
+        name: files.name,
+    })
 }
 
 const SEPARATORS: [char; 2] = ['/', '\\'];
@@ -426,7 +499,10 @@ fn add_tracks(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) ->
     if added > 0 {
         p.append_to_playlist(url, paths).map_err(host_error)?;
     }
-    Ok(json!({ "version": written_version(p, url)?, "added": added }))
+    reply(&Edited {
+        added: Some(added),
+        ..Edited::to(written_version(p, url)?)
+    })
 }
 
 /// Refuses an order past the end of a playlist of `len` tracks.
@@ -455,7 +531,10 @@ fn remove_tracks(data: &Value, p: &dyn Providers) -> OpResult {
         .map(|(_, path)| path)
         .collect();
     p.set_playlist_files(url, kept).map_err(host_error)?;
-    Ok(json!({ "version": written_version(p, url)?, "removed": orders.len() }))
+    reply(&Edited {
+        removed: Some(orders.len()),
+        ..Edited::to(written_version(p, url)?)
+    })
 }
 
 fn move_tracks(data: &Value, p: &dyn Providers) -> OpResult {
@@ -476,7 +555,7 @@ fn move_tracks(data: &Value, p: &dyn Providers) -> OpResult {
     }
     p.set_playlist_files(url, moved_to(files.paths, &from, to as usize))
         .map_err(host_error)?;
-    Ok(json!({ "version": written_version(p, url)? }))
+    reply(&Edited::to(written_version(p, url)?))
 }
 
 /// The list with the slots in `from` lifted out, keeping their own order, and
@@ -500,7 +579,7 @@ fn set_tracks(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) ->
     editable_files(data, p, url)?;
     let paths = required_tracks(data, p, cache)?;
     p.set_playlist_files(url, paths).map_err(host_error)?;
-    Ok(json!({ "version": written_version(p, url)? }))
+    reply(&Edited::to(written_version(p, url)?))
 }
 
 #[cfg(test)]

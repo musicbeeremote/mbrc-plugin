@@ -28,8 +28,9 @@ use serde_json::{Value, json};
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, host_error, opt_bool, opt_str, page_args, page_json, track};
+use super::{OpResult, V6Error, host_error, opt_bool, opt_str, page_args, reply, track};
 use crate::cover::artists::ArtistImages;
+use crate::cover::artists::Picture;
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::{
     AlbumYears, CachedTags, MetadataCache, SortField, TrackFilter, album_key, collate, relevance,
@@ -90,9 +91,64 @@ fn genres(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpR
     let total = all.len();
     let items = slice(all, offset, limit)
         .into_iter()
-        .map(|g| json!({ "genre": g.genre, "count": g.count }))
+        .map(|g| GenreRow {
+            genre: g.genre,
+            count: g.count,
+        })
         .collect();
-    Ok(page_json(total, offset, items))
+    reply(&super::Page {
+        total,
+        offset,
+        items,
+    })
+}
+
+#[derive(Serialize)]
+struct GenreRow {
+    genre: String,
+    count: i32,
+}
+
+/// An artist row, with the artist's picture when the store has one.
+#[derive(Serialize)]
+struct ArtistRow {
+    artist: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    count: Option<i32>,
+    #[serde(flatten)]
+    picture: Option<Picture>,
+}
+
+#[derive(Serialize)]
+struct ArtistImagesReply {
+    artists: Vec<ArtistRow>,
+    enabled: bool,
+}
+
+/// An album row: `cover_hash` when cached, each year only when known.
+#[derive(Serialize)]
+struct AlbumRow {
+    album: String,
+    artist: String,
+    count: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    year: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original_year: Option<i32>,
+}
+
+#[derive(Serialize)]
+struct RadioRow {
+    name: String,
+    url: String,
+}
+
+/// The reply to a queueing op that resolves a scope: how many tracks it queued.
+#[derive(Serialize)]
+pub(super) struct Queued {
+    pub count: usize,
 }
 
 fn artists(
@@ -129,15 +185,17 @@ fn artists(
     let images = store.map(CoverStore::artists);
     let items = slice(all, offset, limit)
         .into_iter()
-        .map(|a| {
-            let mut item = json!({ "artist": a.artist, "count": a.count });
-            if let Some(images) = images {
-                images.add_picture_to(&a.artist, &mut item);
-            }
-            item
+        .map(|a| ArtistRow {
+            picture: images.and_then(|images| images.picture(&a.artist)),
+            artist: a.artist,
+            count: Some(a.count),
         })
         .collect();
-    Ok(page_json(total, offset, items))
+    reply(&super::Page {
+        total,
+        offset,
+        items,
+    })
 }
 
 /// The most artists one `library_artist_images` request may name.
@@ -159,22 +217,26 @@ fn artist_images(data: &Value, store: Option<&CoverStore>) -> OpResult {
         ));
     }
     let images = store.map(CoverStore::artists);
-    let items: Vec<Value> = names
+    let artists = names
         .iter()
         .map(|name| {
-            let mut item = json!({ "artist": name });
+            let picture = images.and_then(|images| images.picture(name));
             if let Some(images) = images
-                && !images.add_picture_to(name, &mut item)
+                && picture.is_none()
             {
                 images.request(name);
             }
-            item
+            ArtistRow {
+                artist: name.to_string(),
+                count: None,
+                picture,
+            }
         })
         .collect();
-    Ok(json!({
-        "artists": items,
-        "enabled": images.is_some_and(ArtistImages::is_accepting),
-    }))
+    reply(&ArtistImagesReply {
+        artists,
+        enabled: images.is_some_and(ArtistImages::is_accepting),
+    })
 }
 
 fn albums(
@@ -258,21 +320,20 @@ pub(super) fn albums_page(
     let total = all.len();
     let items = slice(all, offset, limit)
         .into_iter()
-        .map(|(al, dated)| {
-            let mut obj = json!({ "album": al.album, "artist": al.artist, "count": al.count });
-            if let Some(hash) = cover(&al) {
-                obj["cover_hash"] = json!(hash);
-            }
-            if dated.year > 0 {
-                obj["year"] = json!(dated.year);
-            }
-            if dated.original_year > 0 {
-                obj["original_year"] = json!(dated.original_year);
-            }
-            obj
+        .map(|(al, dated)| AlbumRow {
+            cover_hash: cover(&al),
+            album: al.album,
+            artist: al.artist,
+            count: al.count,
+            year: (dated.year > 0).then_some(dated.year),
+            original_year: (dated.original_year > 0).then_some(dated.original_year),
         })
         .collect();
-    Ok(page_json(total, offset, items))
+    reply(&super::Page {
+        total,
+        offset,
+        items,
+    })
 }
 
 /// Albums by the year each first came out, falling back to its year, then by
@@ -359,9 +420,13 @@ fn tracks(
     let items = page_paths
         .iter()
         .filter_map(|path| tags.get(path))
-        .map(|t| track::cached_track_json(t, covers.cached(t).as_deref()))
+        .map(|t| track::Track::cached(t, covers.cached(t).as_deref()))
         .collect();
-    Ok(page_json(total, offset, items))
+    reply(&super::Page {
+        total,
+        offset,
+        items,
+    })
 }
 
 /// The tracks of a level that named no album, sliced to the page.
@@ -479,9 +544,16 @@ fn radio(data: &Value, p: &dyn Providers) -> OpResult {
     let items = page
         .data
         .into_iter()
-        .map(|r| json!({ "name": r.name, "url": r.url }))
+        .map(|r| RadioRow {
+            name: r.name,
+            url: r.url,
+        })
         .collect();
-    Ok(page_json(total, offset, items))
+    reply(&super::Page {
+        total,
+        offset,
+        items,
+    })
 }
 
 /// Queues every track the given filters select, in browse order.
@@ -538,7 +610,7 @@ impl<'d> QueueRequest<'d> {
         if count > 0 {
             p.queue(self.mode, paths, self.play).map_err(host_error)?;
         }
-        Ok(json!({ "count": count }))
+        reply(&Queued { count })
     }
 }
 

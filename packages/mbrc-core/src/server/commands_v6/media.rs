@@ -8,12 +8,13 @@
 
 use std::collections::HashMap;
 
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
 use super::library::{QueueRequest, albums_page, descending, needle, slice, sort_field};
-use super::{OpResult, V6Error, host_error, opt_str, page_args, page_json, req_str, track};
+use super::{OpResult, Page, V6Error, host_error, opt_str, page_args, reply, req_str, track};
 use crate::cover::store::CoverStore;
 use crate::media::{MediaLibrary, MediaSource, MediaTags, album_cover_key};
 use crate::metadata_cache::{
@@ -62,10 +63,25 @@ fn sources(p: &dyn Providers, media: &MediaLibrary) -> OpResult {
     for source in MediaSource::ALL {
         let count = media.paths(p, source).map_err(host_error)?.len();
         if count > 0 {
-            items.push(json!({ "source": source.as_str(), "count": count }));
+            items.push(SourceCount {
+                source: source.as_str(),
+                count,
+            });
         }
     }
-    Ok(json!({ "items": items }))
+    reply(&Sources { items })
+}
+
+/// `count` is a hint for a tab, not a page `total`, so this is not a [`Page`].
+#[derive(Serialize)]
+struct Sources {
+    items: Vec<SourceCount>,
+}
+
+#[derive(Serialize)]
+struct SourceCount {
+    source: &'static str,
+    count: usize,
 }
 
 fn source(data: &Value) -> Result<MediaSource, V6Error> {
@@ -169,10 +185,14 @@ fn tracks(
                     .get(&key)
                     .and_then(|src| covers.item(&album_cover_key(source, &key), src))
             };
-            track::track_json(t, cover.as_deref(), track::Credits::Lead)
+            track::Track::live(t, cover.as_deref(), track::Credits::Lead)
         })
         .collect();
-    Ok(page_json(total, offset, items))
+    reply(&Page {
+        total,
+        offset,
+        items,
+    })
 }
 
 /// Queues a category's files, narrowed as `media_tracks` narrows them, in its
@@ -245,6 +265,8 @@ fn first_files<'t>(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::providers::MockProviders;
 

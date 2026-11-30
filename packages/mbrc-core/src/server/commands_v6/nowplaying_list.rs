@@ -20,16 +20,17 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{
-    OpResult, V6Error, host_error, i32_saturating, opt_bool, opt_str, page_args, page_json,
+    OpResult, Page, V6Error, host_error, i32_saturating, opt_bool, opt_str, page_args, reply,
     req_i64, req_str, req_str_array, track,
 };
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::MetadataCache;
 use crate::nowplaying::NowPlayingCache;
-use crate::protocol::messages::{NowPlayingListTrack, NowPlayingOrder, QueueType};
+use crate::protocol::messages::{NowPlayingOrder, QueueType};
 use crate::providers::Providers;
 use mbrc_wire::v6::ErrorCode;
 
@@ -113,9 +114,15 @@ fn list(
         .iter()
         .enumerate()
         .map(|(i, npt)| {
-            let mut obj = match by_path.get(npt.path.as_str()) {
-                Some(t) => track::cached_track_json(t, covers.cached(t).as_deref()),
-                None => basic_track_json(npt),
+            let track = match by_path.get(npt.path.as_str()) {
+                Some(t) => track::Track::cached(t, covers.cached(t).as_deref()),
+                None => track::Track::basic(
+                    &npt.path,
+                    &npt.artist,
+                    &npt.title,
+                    &npt.album,
+                    &npt.album_artist,
+                ),
             };
             let rank = offset + i as i64;
             // The up-next walk carries the storage index in `position`; in list
@@ -126,18 +133,47 @@ fn list(
             } else {
                 play_rank.get(&(order as i32)).copied().unwrap_or(-1)
             };
-            obj["order"] = json!(order);
-            obj["position"] = json!(rank);
-            obj["play_position"] = json!(play_position);
-            obj
+            QueueItem {
+                track,
+                order,
+                position: rank,
+                play_position,
+            }
         })
         .collect();
-    let mut out = page_json(total, offset, items);
-    out["version"] = json!(list_version(now_playing));
-    if totals {
-        out["total_duration_ms"] = json!(run_time_ms(p, cache, up_next, &order)?);
-    }
-    Ok(out)
+    let total_duration_ms = if totals {
+        Some(run_time_ms(p, cache, up_next, &order)?)
+    } else {
+        None
+    };
+    reply(&QueuePage {
+        page: Page {
+            total,
+            offset,
+            items,
+        },
+        version: list_version(now_playing),
+        total_duration_ms,
+    })
+}
+
+/// A queue row: the canonical track and its three indices.
+#[derive(Serialize)]
+struct QueueItem<'a> {
+    #[serde(flatten)]
+    track: track::Track<'a>,
+    order: i64,
+    position: i64,
+    play_position: i64,
+}
+
+#[derive(Serialize)]
+struct QueuePage<'a> {
+    #[serde(flatten)]
+    page: Page<QueueItem<'a>>,
+    version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total_duration_ms: Option<i64>,
 }
 
 /// How long the view runs, in milliseconds: the whole queue, or everything left
@@ -219,30 +255,6 @@ fn play_ranks(order: &NowPlayingOrder) -> HashMap<i32, i64> {
         .enumerate()
         .map(|(rank, position)| (*position, rank as i64))
         .collect()
-}
-
-/// A minimal canonical-shaped track from the now-playing item's basic fields, for
-/// a queued path the library can't resolve to full tags.
-fn basic_track_json(npt: &NowPlayingListTrack) -> Value {
-    let (artist, artist_credits) = track::artist_json("", &npt.artist, track::Credits::Lead);
-    json!({
-        "src": npt.path.as_str(),
-        "artist": artist,
-        "artist_display": npt.artist.as_str(),
-        "artist_credits": artist_credits,
-        "title": npt.title.as_str(),
-        "album": npt.album.as_str(),
-        "album_artist": npt.album_artist.as_str(),
-        "track_no": 0,
-        "disc_no": 0,
-        "genre": [],
-        "composer": [],
-        "year": Value::Null,
-        "original_year": Value::Null,
-        "duration_ms": Value::Null,
-        "rating": Value::Null,
-        "date_added": Value::Null,
-    })
 }
 
 fn play(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult {
@@ -418,6 +430,7 @@ pub(crate) fn parse_queue_type(mode: &str) -> Result<QueueType, V6Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::messages::NowPlayingListTrack;
     use crate::protocol::messages::Page;
     use crate::protocol::messages::TrackTags;
     use crate::providers::MockProviders;
