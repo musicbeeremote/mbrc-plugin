@@ -428,3 +428,63 @@ mod tests {
         assert_shipped_order(&V4_CODEC.lyrics(&lyrics), r#"{"status":404,"lyrics":""}"#);
     }
 }
+
+/// The host DTOs that several V4 replies serialize as they are.
+///
+/// They are also the FFI's types, so a field added for the host or for V6 would
+/// reach a frozen V4 frame unnoticed; each shape is pinned here, in wire order.
+#[cfg(test)]
+mod shared_dto_shapes {
+    use serde::Serialize;
+
+    use crate::protocol::messages::*;
+
+    fn keys(value: impl Serialize) -> Vec<String> {
+        let value = serde_json::to_value(value).unwrap();
+        value.as_object().unwrap().keys().cloned().collect()
+    }
+
+    #[test]
+    fn a_dto_a_v4_reply_serializes_keeps_the_shipped_shape() {
+        let shapes = [
+            (keys(TrackInfo::default()), "artist title album year path"),
+            (
+                keys(TrackDetails::default()),
+                "albumArtist genre trackNo trackCount discNo discCount publisher composer                  comment grouping ratingAlbum encoder kind format size channels sampleRate                  bitrate dateModified dateAdded lastPlayed playCount skipCount duration",
+            ),
+            (keys(Lyrics::default()), "status lyrics"),
+            (keys(GenreData::default()), "genre count"),
+            (keys(ArtistData::default()), "artist count"),
+            (keys(AlbumData::default()), "album artist count"),
+            (
+                keys(Track::default()),
+                "src artist title trackno disc album_artist",
+            ),
+            (keys(Playlist::default()), "url name"),
+            (keys(RadioStation::default()), "name url"),
+            (
+                keys(Page::<GenreData> {
+                    total: 0,
+                    offset: 0,
+                    limit: 0,
+                    data: Vec::new(),
+                }),
+                "total offset limit data",
+            ),
+            (
+                keys(AlbumCover {
+                    album: "a".into(),
+                    artist: "b".into(),
+                    cover: "c".into(),
+                    status: 200,
+                    hash: "d".into(),
+                }),
+                "album artist cover status hash",
+            ),
+        ];
+        for (got, shipped) in shapes {
+            let shipped: Vec<&str> = shipped.split_whitespace().collect();
+            assert_eq!(got, shipped, "a V4 frame changed shape");
+        }
+    }
+}
