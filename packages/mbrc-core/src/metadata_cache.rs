@@ -207,7 +207,9 @@ fn earliest(kept: &mut i32, seen: i32) {
 /// How an album is named across the cache: by the artist it is filed under.
 ///
 /// The album artist when there is one, else the track artist - the same rule the
-/// cover store keys on, so the two agree about what one album is.
+/// cover store keys on, so the two agree about what one album is. The two names
+/// are joined by a NUL, which no tag holds, so no split of one into the other
+/// names the same album.
 pub fn album_key(album_artist: &str, artist: &str, album: &str) -> String {
     let filed_under = if album_artist.is_empty() {
         artist
@@ -215,7 +217,7 @@ pub fn album_key(album_artist: &str, artist: &str, album: &str) -> String {
         album_artist
     };
     let mut key = filed_under.to_lowercase();
-    key.push(' ');
+    key.push(' ');
     key.push_str(&album.to_lowercase());
     key
 }
@@ -2267,6 +2269,14 @@ mod tests {
         assert_ne!(
             album_key("Queen", "Queen", "Live"),
             album_key("AC/DC", "AC/DC", "Live")
+        );
+    }
+
+    #[test]
+    fn a_space_moved_between_artist_and_album_names_another_album() {
+        assert_ne!(
+            album_key("Sonic Youth", "", "Goo"),
+            album_key("Sonic", "", "Youth Goo")
         );
     }
 
