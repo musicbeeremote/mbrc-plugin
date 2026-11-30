@@ -28,6 +28,7 @@ use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
+use super::spelling::V6Name;
 use super::{
     Empty, OpResult, V6Error, host_error, opt_bool, opt_str, page_args, paged, reply, track,
 };
@@ -588,7 +589,7 @@ pub(super) struct QueueRequest<'d> {
 impl<'d> QueueRequest<'d> {
     pub(super) fn parse(data: &'d Value) -> Result<Self, V6Error> {
         Ok(Self {
-            mode: super::nowplaying_list::parse_queue_type(super::req_str(data, "mode")?)?,
+            mode: QueueType::from_v6(super::req_str(data, "mode")?)?,
             play: opt_str(data, "play")?.unwrap_or(""),
             shuffle: opt_bool(data, "shuffled")?.unwrap_or(false),
         })

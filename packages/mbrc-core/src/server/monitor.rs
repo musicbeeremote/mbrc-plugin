@@ -25,7 +25,7 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::sync::Notify;
 
-use super::commands_v6::player::{repeat_str, shuffle_str};
+use super::commands_v6::spelling::V6Name;
 use super::notifications::frame;
 use crate::nowplaying::NowPlayingCache;
 use crate::protocol::messages::{PlayState, RepeatMode, ShuffleMode};
@@ -124,7 +124,7 @@ fn poll(
             .push(frame("playershuffle", wire.shuffle(state.shuffle)));
         out.v6.push(
             crate::server::commands_v6::Event::ShuffleChanged
-                .frame(json!({ "shuffle": shuffle_str(state.shuffle) })),
+                .frame(json!({ "shuffle": state.shuffle.v6_name() })),
         );
     }
     if seed_or_changed(&mut cached.repeat, state.repeat) {
@@ -132,7 +132,7 @@ fn poll(
             .push(frame("playerrepeat", wire.repeat(state.repeat)));
         out.v6.push(
             crate::server::commands_v6::Event::RepeatChanged
-                .frame(json!({ "repeat": repeat_str(state.repeat) })),
+                .frame(json!({ "repeat": state.repeat.v6_name() })),
         );
     }
     if seed_or_changed(&mut cached.scrobble, state.scrobble) {

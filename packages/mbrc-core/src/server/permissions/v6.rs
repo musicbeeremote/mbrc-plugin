@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::{Action, Capability};
 use crate::protocol::messages::QueueType;
-use crate::server::commands_v6::nowplaying_list::parse_queue_type;
+use crate::server::commands_v6::spelling::V6Name;
 
 /// The action a V6 request performs. `None` for an op the map does not know.
 pub fn action(op: &str, data: &Value) -> Option<Action> {
@@ -107,7 +107,7 @@ fn queueing(data: &Value, tracks: Option<usize>) -> Action {
 fn placement(data: &Value) -> QueueType {
     data.get("mode")
         .and_then(Value::as_str)
-        .and_then(|mode| parse_queue_type(mode).ok())
+        .and_then(|mode| QueueType::from_v6(mode).ok())
         .unwrap_or(QueueType::PlayNow)
 }
 

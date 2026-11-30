@@ -8,8 +8,9 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use super::spelling::V6Name;
 use crate::nowplaying::NowPlayingCache;
-use crate::protocol::messages::{OutputDevices, PlayState, PlayerState, RepeatMode, ShuffleMode};
+use crate::protocol::messages::{OutputDevices, PlayerState, RepeatMode, ShuffleMode};
 use crate::providers::Providers;
 
 use super::{Empty, OpResult, V6Error, host_error, reply, req_bool, req_i64, req_str};
@@ -97,45 +98,31 @@ fn set_mute(data: &Value, p: &dyn Providers) -> OpResult {
 /// asynchronously, so a read taken in the same breath as the write describes
 /// the state before it. A setter that errors on refusal is what makes that safe.
 fn set_shuffle(data: &Value, p: &dyn Providers) -> OpResult {
-    let mode = req_str(data, "shuffle")?;
+    let mode = ShuffleMode::from_v6(req_str(data, "shuffle")?)?;
     match mode {
-        "off" => {
+        ShuffleMode::Off => {
             p.set_shuffle(false).map_err(host_error)?;
             p.set_auto_dj(false).map_err(host_error)?;
         }
-        "shuffle" => {
+        ShuffleMode::Shuffle => {
             p.set_auto_dj(false).map_err(host_error)?;
             p.set_shuffle(true).map_err(host_error)?;
         }
-        "autodj" => {
+        ShuffleMode::AutoDj => {
             p.set_shuffle(true).map_err(host_error)?;
             p.set_auto_dj(true).map_err(host_error)?;
         }
-        other => {
-            return Err(V6Error::new(
-                ErrorCode::InvalidField,
-                format!("unknown shuffle mode: {other}"),
-            ));
-        }
     }
-    reply(&Shuffle { shuffle: mode })
+    reply(&Shuffle {
+        shuffle: mode.v6_name(),
+    })
 }
 
 fn set_repeat(data: &Value, p: &dyn Providers) -> OpResult {
-    let repeat = match req_str(data, "repeat")? {
-        "none" => RepeatMode::None,
-        "all" => RepeatMode::All,
-        "one" => RepeatMode::One,
-        other => {
-            return Err(V6Error::new(
-                ErrorCode::InvalidField,
-                format!("unknown repeat mode: {other}"),
-            ));
-        }
-    };
+    let repeat = RepeatMode::from_v6(req_str(data, "repeat")?)?;
     p.set_repeat(repeat).map_err(host_error)?;
     reply(&Repeat {
-        repeat: repeat_str(repeat),
+        repeat: repeat.v6_name(),
     })
 }
 
@@ -208,11 +195,11 @@ struct Status {
 impl Status {
     fn of(s: &PlayerState) -> Self {
         Self {
-            play_state: play_state_str(s.play_state),
+            play_state: s.play_state.v6_name(),
             volume: s.volume,
             muted: s.mute,
-            shuffle: shuffle_str(s.shuffle),
-            repeat: repeat_str(s.repeat),
+            shuffle: s.shuffle.v6_name(),
+            repeat: s.repeat.v6_name(),
             scrobbling: s.scrobble,
             stop_after_current: s.stop_after_current,
         }
@@ -265,32 +252,6 @@ struct StopAfterCurrent {
     stop_after_current: bool,
 }
 
-pub(crate) fn play_state_str(s: PlayState) -> &'static str {
-    match s {
-        PlayState::Playing => "playing",
-        PlayState::Paused => "paused",
-        // Stopped and the FFI-default Undefined both surface as "stopped".
-        PlayState::Stopped | PlayState::Undefined => "stopped",
-    }
-}
-
-pub(crate) fn shuffle_str(s: ShuffleMode) -> &'static str {
-    match s {
-        ShuffleMode::Off => "off",
-        ShuffleMode::Shuffle => "shuffle",
-        ShuffleMode::AutoDj => "autodj",
-    }
-}
-
-pub(crate) fn repeat_str(r: RepeatMode) -> &'static str {
-    match r {
-        RepeatMode::All => "all",
-        RepeatMode::One => "one",
-        // None and the FFI-default Undefined both surface as "none".
-        RepeatMode::None | RepeatMode::Undefined => "none",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -301,7 +262,7 @@ mod tests {
     fn mock() -> MockProviders {
         MockProviders {
             player_state: PlayerState {
-                play_state: PlayState::Playing,
+                play_state: crate::protocol::messages::PlayState::Playing,
                 volume: 42,
                 mute: false,
                 shuffle: ShuffleMode::Off,

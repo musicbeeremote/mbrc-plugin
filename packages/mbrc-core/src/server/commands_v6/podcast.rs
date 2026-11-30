@@ -26,7 +26,7 @@ use super::{
 use crate::cover::store::CoverStore;
 use crate::protocol::messages::{PodcastEpisode, PodcastSubscription, QueueType};
 use crate::providers::Providers;
-use crate::server::commands_v6::nowplaying_list::parse_queue_type;
+use crate::server::commands_v6::spelling::V6Name;
 use crate::server::commands_v6::track::parse_duration_ms;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
@@ -104,7 +104,7 @@ fn episode(data: &Value, p: &dyn Providers) -> OpResult {
 fn episode_play(data: &Value, p: &dyn Providers) -> OpResult {
     let found = one_episode(data, p)?;
     let mode = req_str(data, "mode")?;
-    let queue_type = parse_queue_type(mode)?;
+    let queue_type = QueueType::from_v6(mode)?;
     if found.url.is_empty() {
         return Err(not_found("that episode has no url to play".to_string()));
     }

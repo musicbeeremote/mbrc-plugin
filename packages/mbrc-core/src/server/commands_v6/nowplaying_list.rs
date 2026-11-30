@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 use serde_json::Value;
 
+use super::spelling::V6Name;
 use super::{
     Empty, OpResult, Page, V6Error, host_error, i32_saturating, opt_bool, opt_str, page_args,
     reply, req_i64, req_str, req_str_array, track,
@@ -389,30 +390,9 @@ fn queue(data: &Value, p: &dyn Providers) -> OpResult {
     let srcs = req_str_array(data, "srcs")?;
     let mode = req_str(data, "mode")?;
     let play = opt_str(data, "play")?.unwrap_or("");
-    p.queue(parse_queue_type(mode)?, srcs, play)
+    p.queue(QueueType::from_v6(mode)?, srcs, play)
         .map_err(host_error)?;
     reply(&Empty {})
-}
-
-/// The V6 `mode` string as a queue placement.
-///
-/// A closed enum's unknown value is rejected, never coerced (#118 §2.1): a
-/// client that misspells a mode is told so, instead of silently queueing to a
-/// different place. The V4 wire spells the last one `add-all`; V6 is snake_case
-/// throughout (#118 §4), and that spelling stays in the V4 codec alone.
-pub(crate) fn parse_queue_type(mode: &str) -> Result<QueueType, V6Error> {
-    Ok(match mode {
-        "next" => QueueType::Next,
-        "last" => QueueType::Last,
-        "now" => QueueType::PlayNow,
-        "add_all" => QueueType::AddAndPlay,
-        other => {
-            return Err(V6Error::new(
-                ErrorCode::InvalidField,
-                format!("unknown queue mode: {other}"),
-            ));
-        }
-    })
 }
 
 #[cfg(test)]
@@ -702,23 +682,12 @@ mod tests {
         assert_eq!(err.code, mbrc_wire::v6::ErrorCode::MissingField);
     }
 
-    #[test]
-    fn parse_queue_type_maps_modes() {
-        assert!(matches!(parse_queue_type("next"), Ok(QueueType::Next)));
-        assert!(matches!(parse_queue_type("last"), Ok(QueueType::Last)));
-        assert!(matches!(parse_queue_type("now"), Ok(QueueType::PlayNow)));
-        assert!(matches!(
-            parse_queue_type("add_all"),
-            Ok(QueueType::AddAndPlay)
-        ));
-    }
-
     /// `add-all` is the V4 wire spelling, parsed by the V4 codec and present in
     /// the shipped goldens. V6 is snake_case (#118 §4), and accepting the V4
     /// spelling here would let it leak back in unnoticed.
     #[test]
     fn the_v4_queue_spelling_is_not_accepted_by_v6() {
-        assert!(parse_queue_type("add-all").is_err());
+        assert!(QueueType::from_v6("add-all").is_err());
     }
 
     /// The sum covers the whole queue, not the page: a client showing how long

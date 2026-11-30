@@ -14,6 +14,7 @@ pub mod nowplaying_list;
 pub mod player;
 pub mod playlist;
 pub mod podcast;
+pub(crate) mod spelling;
 pub mod system;
 pub mod tags;
 pub mod track;

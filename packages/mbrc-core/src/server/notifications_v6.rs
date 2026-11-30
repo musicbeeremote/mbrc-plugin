@@ -16,7 +16,7 @@
 
 use serde_json::json;
 
-use super::commands_v6::player::play_state_str;
+use super::commands_v6::spelling::V6Name;
 use super::commands_v6::track;
 use crate::ffi::types::NotificationType;
 use crate::nowplaying::NowPlaying;
@@ -30,7 +30,7 @@ pub fn build(ntype: NotificationType, snap: &NowPlaying) -> Vec<String> {
     match ntype {
         NotificationType::PlayStateChanged => vec![
             crate::server::commands_v6::Event::PlayStateChanged
-                .frame(json!({ "play_state": play_state_str(snap.player.play_state) })),
+                .frame(json!({ "play_state": snap.player.play_state.v6_name() })),
         ],
         NotificationType::VolumeLevelChanged => {
             vec![

@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
+use super::spelling::V6Name;
 use super::{
     OpResult, V6Error, host_error, i32_saturating, opt_bool, reply, req_i64, req_str, track,
 };
@@ -103,7 +104,7 @@ fn state(
         track,
         list_order,
         position,
-        lfm_status: lfm_str(lfm),
+        lfm_status: lfm.v6_name(),
     })
 }
 
@@ -323,20 +324,10 @@ fn set_rating(data: &Value, p: &dyn Providers) -> OpResult {
 }
 
 fn set_lfm(data: &Value, p: &dyn Providers) -> OpResult {
-    let status = match req_str(data, "lfm_status")? {
-        "normal" => LastfmStatus::Normal,
-        "love" => LastfmStatus::Love,
-        "ban" => LastfmStatus::Ban,
-        other => {
-            return Err(V6Error::new(
-                ErrorCode::InvalidField,
-                format!("unknown lfm status: {other}"),
-            ));
-        }
-    };
+    let status = LastfmStatus::from_v6(req_str(data, "lfm_status")?)?;
     p.set_lfm_rating(status).map_err(host_error)?;
     reply(&LfmStatus {
-        lfm_status: lfm_str(p.lfm_rating().map_err(host_error)?),
+        lfm_status: p.lfm_rating().map_err(host_error)?.v6_name(),
     })
 }
 
@@ -352,14 +343,6 @@ struct LfmStatus {
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
-
-pub(crate) fn lfm_str(status: LastfmStatus) -> &'static str {
-    match status {
-        LastfmStatus::Normal => "normal",
-        LastfmStatus::Love => "love",
-        LastfmStatus::Ban => "ban",
-    }
-}
 
 /// Format a 0-5 rating for the provider: an integer stays integer (`4`), otherwise
 /// a decimal (`3.5`).
