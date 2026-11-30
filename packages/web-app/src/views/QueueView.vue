@@ -288,9 +288,11 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
       </button>
     </div>
 
-    <div v-else class="flex items-center gap-2 border-b border-surface-2 p-3">
+    <!-- The run time drops to a line of its own on a phone, so neither it nor
+         the view switch has to wrap inside the row. -->
+    <div v-else class="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-surface-2 p-3">
       <button
-        class="rounded-full px-3 py-1 text-sm"
+        class="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-sm"
         :class="
           queue.upNext
             ? 'bg-surface-2'
@@ -302,7 +304,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         {{ $t('queue.view.full') }}
       </button>
       <button
-        class="rounded-full px-3 py-1 text-sm"
+        class="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-sm"
         :class="
           queue.upNext
             ? 'bg-accent text-on-accent'
@@ -313,45 +315,49 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
       >
         {{ $t('queue.view.upNext') }}
       </button>
-      <span class="ml-auto text-xs text-outline">{{ summary }}</span>
-      <button
-        v-if="queue.total > 0 && player.track"
-        class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
-        :aria-label="$t('queue.action.showPlaying')"
-        :title="$t('queue.action.showPlaying')"
-        :aria-busy="queue.loading"
-        @click="showPlaying"
-      >
-        <IconLocate class="size-4" />
-      </button>
-      <button
-        v-if="queue.total > 0 && permissions.can(Capability.QueueEdit)"
-        class="tap-target flex items-center gap-1 rounded-control p-1 text-xs transition-colors"
-        :class="clearArmed ? 'text-accent' : 'text-outline hover:text-ink'"
-        :aria-label="clearArmed ? $t('queue.action.clearConfirm') : $t('queue.action.clear')"
-        @click="clearQueue"
-      >
-        <IconTrash class="size-4" />
-        <span v-if="clearArmed">{{ $t('queue.action.clearConfirm') }}</span>
-      </button>
-      <button
-        v-if="queue.total > 0 && permissions.can(Capability.PlaylistEdit)"
-        class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
-        :aria-label="$t('queue.action.saveAs')"
-        :title="$t('queue.action.saveAs')"
-        @click="picker.show({ now_playing: true })"
-      >
-        <IconListPlus class="size-4" />
-      </button>
-      <button
-        v-if="queue.total > 0 && canSelect"
-        class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
-        :aria-label="$t('queue.select.start')"
-        :title="$t('queue.select.start')"
-        @click="selection.start()"
-      >
-        <IconListChecks class="size-4" />
-      </button>
+      <span class="order-last basis-full text-xs text-outline sm:order-none sm:ml-auto sm:basis-auto">{{
+        summary
+      }}</span>
+      <div class="ml-auto flex items-center gap-2 sm:ml-0">
+        <button
+          v-if="queue.total > 0 && player.track"
+          class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
+          :aria-label="$t('queue.action.showPlaying')"
+          :title="$t('queue.action.showPlaying')"
+          :aria-busy="queue.loading"
+          @click="showPlaying"
+        >
+          <IconLocate class="size-4" />
+        </button>
+        <button
+          v-if="queue.total > 0 && permissions.can(Capability.QueueEdit)"
+          class="tap-target flex items-center gap-1 rounded-control p-1 text-xs transition-colors"
+          :class="clearArmed ? 'text-accent' : 'text-outline hover:text-ink'"
+          :aria-label="clearArmed ? $t('queue.action.clearConfirm') : $t('queue.action.clear')"
+          @click="clearQueue"
+        >
+          <IconTrash class="size-4" />
+          <span v-if="clearArmed">{{ $t('queue.action.clearConfirm') }}</span>
+        </button>
+        <button
+          v-if="queue.total > 0 && permissions.can(Capability.PlaylistEdit)"
+          class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
+          :aria-label="$t('queue.action.saveAs')"
+          :title="$t('queue.action.saveAs')"
+          @click="picker.show({ now_playing: true })"
+        >
+          <IconListPlus class="size-4" />
+        </button>
+        <button
+          v-if="queue.total > 0 && canSelect"
+          class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
+          :aria-label="$t('queue.select.start')"
+          :title="$t('queue.select.start')"
+          @click="selection.start()"
+        >
+          <IconListChecks class="size-4" />
+        </button>
+      </div>
     </div>
 
     <!-- Searching only narrows what is shown. Nothing here changes what is

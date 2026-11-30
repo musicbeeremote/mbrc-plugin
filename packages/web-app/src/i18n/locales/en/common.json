@@ -26,6 +26,7 @@
     "media": "Media",
     "radio": "Radio",
     "label": "Main",
+    "more": "More",
     "skip": "Skip to content"
   },
   "action": {
@@ -43,6 +44,7 @@
   },
   "settings": {
     "label": "Settings",
+    "theme": "Theme",
     "showMedia": "Show audiobooks, videos and inbox"
   },
   "theme": {

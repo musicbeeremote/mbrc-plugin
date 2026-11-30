@@ -1,21 +1,52 @@
 <script setup lang="ts">
 /**
- * The app's settings, behind one button beside the theme toggle.
+ * The app's settings, behind one button; on the phone bar, More.
  *
- * Drawn on the body and placed against the button, as `QueueMenu` is, so the
- * bar or rail it sits in never clips it. A menu of checkable items rather than
- * a group of switches, so it takes the keys every other menu here does.
+ * On the bar it also lists the places the bar has no room for, and the theme,
+ * which the rail shows as a button of its own. Drawn on the body and placed
+ * against the button, as `QueueMenu` is, so the bar or rail it sits in never
+ * clips it. A menu of items rather than a group of switches, so it takes the
+ * keys every other menu here does.
  */
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { Component } from 'vue'
+import { RouterLink } from 'vue-router'
 
+import IconMore from '~icons/lucide/ellipsis'
 import IconSettings from '~icons/lucide/settings'
+import IconThemeAuto from '~icons/lucide/monitor'
+import IconThemeDark from '~icons/lucide/moon'
+import IconThemeLight from '~icons/lucide/sun'
 
 import { useMenu } from '../composables/useMenu'
 import { usePreferences } from '../composables/usePreferences'
+import { Theme, useTheme } from '../composables/useTheme'
 
-const { variant } = defineProps<{ variant: 'rail' | 'bar' }>()
+interface Place {
+  id: string
+  to: string
+  label: string
+  icon: Component
+}
+
+const {
+  variant,
+  places = [],
+  current = '',
+} = defineProps<{ variant: 'rail' | 'bar'; places?: Place[]; current?: string }>()
 
 const preferences = usePreferences()
+const { theme, cycle } = useTheme()
+
+const THEME_ICON = {
+  [Theme.Auto]: IconThemeAuto,
+  [Theme.Light]: IconThemeLight,
+  [Theme.Dark]: IconThemeDark,
+}
+
+const onBar = computed(() => variant === 'bar')
+/** The bar's More lights up while one of the places it holds is open. */
+const holdsCurrent = computed(() => places.some((entry) => entry.id === current))
 
 const open = ref(false)
 const trigger = ref<HTMLElement | null>(null)
@@ -66,19 +97,22 @@ onBeforeUnmount(() => {
 <template>
   <button
     ref="trigger"
-    class="text-outline transition-colors hover:text-ink"
-    :class="
+    class="transition-colors hover:text-ink"
+    :class="[
       variant === 'rail'
         ? 'flex items-center gap-3 rounded-control px-3 py-2 text-left text-sm'
-        : 'flex w-12 shrink-0 flex-col items-center gap-1 py-2 text-2xs @max-[22rem]:w-auto @max-[22rem]:min-w-0 @max-[22rem]:flex-1'
-    "
-    :aria-label="$t('common.settings.label')"
+        : 'flex min-w-0 flex-1 flex-col items-center gap-1 py-2 text-2xs',
+      holdsCurrent ? 'text-accent' : 'text-outline',
+    ]"
+    :aria-label="$t(onBar ? 'common.nav.more' : 'common.settings.label')"
     :aria-expanded="open"
     aria-haspopup="menu"
     @click.stop="toggle"
   >
-    <IconSettings class="size-5 shrink-0" />
-    <span class="max-w-full truncate" :class="{ '@max-[22rem]:sr-only': variant === 'bar' }">{{ $t('common.settings.label') }}</span>
+    <component :is="onBar ? IconMore : IconSettings" class="size-5 shrink-0" />
+    <span class="max-w-full truncate" :class="{ '@max-[22rem]:sr-only': onBar }">{{
+      $t(onBar ? 'common.nav.more' : 'common.settings.label')
+    }}</span>
   </button>
 
   <Teleport to="body">
@@ -91,10 +125,35 @@ onBeforeUnmount(() => {
       :style="{ left: `${at.left}px`, bottom: `${at.bottom}px` }"
       @keydown="onKeydown"
     >
+      <RouterLink
+        v-for="entry in places"
+        :key="entry.id"
+        :to="entry.to"
+        role="menuitem"
+        class="flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
+        :class="{ 'text-accent': entry.id === current }"
+        :aria-current="entry.id === current ? 'page' : undefined"
+        @click="open = false"
+      >
+        <component :is="entry.icon" class="size-5 shrink-0" />
+        <span class="min-w-0 flex-1">{{ $t(entry.label) }}</span>
+      </RouterLink>
+      <hr v-if="places.length > 0" class="my-1 border-surface-2" />
+      <button
+        v-if="onBar"
+        role="menuitem"
+        class="flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
+        :aria-label="$t(`common.theme.action.${theme}`)"
+        @click="cycle"
+      >
+        <component :is="THEME_ICON[theme]" class="size-5 shrink-0" />
+        <span class="min-w-0 flex-1">{{ $t('common.settings.theme') }}</span>
+        <span class="text-outline">{{ $t(`common.theme.label.${theme}`) }}</span>
+      </button>
       <button
         role="menuitemcheckbox"
         :aria-checked="preferences.showMedia"
-        class="flex w-full items-center gap-3 rounded-control px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
+        class="flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
         @click="preferences.setShowMedia(!preferences.showMedia)"
       >
         <span class="min-w-0 flex-1">{{ $t('common.settings.showMedia') }}</span>

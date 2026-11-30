@@ -76,6 +76,8 @@ interface Tab {
   icon: Component
   /** Whether the tab is a destination right now; always, when absent. */
   visible?: () => boolean
+  /** Listed under More on the phone bar, which has room for four places. */
+  more?: boolean
 }
 
 const TABS: Tab[] = [
@@ -92,7 +94,13 @@ const TABS: Tab[] = [
   { id: RouteName.Queue, to: '/queue', label: 'common.nav.queue', icon: IconQueue },
   { id: RouteName.Library, to: '/library', label: 'common.nav.library', icon: IconLibrary },
   { id: RouteName.Playlists, to: '/lists', label: 'common.nav.playlists', icon: IconPlaylists },
-  { id: RouteName.Podcasts, to: '/podcasts', label: 'common.nav.podcasts', icon: IconPodcast },
+  {
+    id: RouteName.Podcasts,
+    to: '/podcasts',
+    label: 'common.nav.podcasts',
+    icon: IconPodcast,
+    more: true,
+  },
   // Media is a place only once turned on and while MusicBee files something
   // there: most libraries have none, and a tab that always opens empty is noise.
   {
@@ -101,8 +109,9 @@ const TABS: Tab[] = [
     label: 'common.nav.media',
     icon: IconMedia,
     visible: () => preferences.showMedia && media.sources.length > 0,
+    more: true,
   },
-  { id: RouteName.Radio, to: '/radio', label: 'common.nav.radio', icon: IconRadio },
+  { id: RouteName.Radio, to: '/radio', label: 'common.nav.radio', icon: IconRadio, more: true },
 ]
 
 /** Keys do only what the buttons for them would, so a refused key is a quiet one. */
@@ -169,6 +178,8 @@ const announcement = computed(() => {
 })
 
 const tabs = computed(() => TABS.filter((entry) => entry.visible?.() ?? true))
+const barTabs = computed(() => tabs.value.filter((entry) => !entry.more))
+const moreTabs = computed(() => tabs.value.filter((entry) => entry.more))
 
 // Immediate, because the redirect has to happen on the first evaluation too: a
 // window that is already wide when the app loads never fires a change, and
@@ -390,20 +401,20 @@ function onPaired() {
       @open="router.push('/playing')"
     />
 
-    <!-- The theme sits at the end of the bar but outside the nav: it is a
-         setting, not a fifth place to go. Narrower than 22rem, which a large text
-         size makes a phone, the labels go and every item gets an equal share. -->
+    <!-- Four places and More, which holds the rest and the settings. Narrower
+         than 22rem, which a large text size makes a phone, the labels go and
+         every item gets an equal share. -->
     <div
       v-if="!isWide"
       class="@container flex border-t border-surface-2 pb-[env(safe-area-inset-bottom)]"
     >
       <nav
         class="flex min-w-0 flex-1"
-        :style="{ flexGrow: tabs.length }"
+        :style="{ flexGrow: barTabs.length }"
         :aria-label="$t('common.nav.label')"
       >
         <RouterLink
-          v-for="entry in tabs"
+          v-for="entry in barTabs"
           :key="entry.id"
           :to="entry.to"
           class="flex min-w-0 flex-1 flex-col items-center gap-1 py-2 text-2xs transition-colors"
@@ -415,8 +426,7 @@ function onPaired() {
         </RouterLink>
       </nav>
 
-      <ThemeToggle variant="bar" />
-      <SettingsMenu variant="bar" />
+      <SettingsMenu variant="bar" :places="moreTabs" :current="tab" />
     </div>
 
     <AddToPlaylistSheet />

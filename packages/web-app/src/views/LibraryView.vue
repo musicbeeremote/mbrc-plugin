@@ -350,27 +350,25 @@ const onGridScroll = useGridPaging({
         </button>
       </div>
 
-      <!-- Only where it means something: the other levels have one list. -->
-      <button
-        v-if="canPickArtistTag"
-        class="rounded-control px-2 py-1.5 text-2xs font-medium transition-colors"
-        :class="
-          at.albumArtists ? 'bg-accent-soft text-accent' : 'text-outline hover:text-ink'
-        "
-        :aria-pressed="at.albumArtists"
-        :title="$t('library.albumArtists.hint')"
-        @click="router.replace(addressOf({ albumArtists: !at.albumArtists }))"
-      >
-        {{ $t('library.albumArtists.label') }}
-      </button>
-
+      <!-- The artist switch only where it means something: the other levels
+           have one list. -->
       <SortMenu
         :label="$t('library.sort.label')"
         :fields="sortFields"
         :active="activeSort"
         :descending="at.descending"
         :name="sortLabel"
+        :toggle="
+          canPickArtistTag
+            ? {
+                label: $t('library.albumArtists.label'),
+                hint: $t('library.albumArtists.hint'),
+                checked: at.albumArtists ?? false,
+              }
+            : undefined
+        "
         @select="applySort"
+        @toggle="router.replace(addressOf({ albumArtists: !at.albumArtists }))"
       />
 
       <button

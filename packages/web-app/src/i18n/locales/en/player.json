@@ -105,6 +105,7 @@
   },
   "position": "Position",
   "volume": "Volume",
+  "volumePercent": "{value}%",
   "announce": {
     "track": "Now playing: {title}",
     "trackBy": "Now playing: {title} by {artist}"

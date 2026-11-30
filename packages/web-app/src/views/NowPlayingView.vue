@@ -310,8 +310,8 @@ function cycleRepeat() {
             :disabled="!permissions.can(Capability.Volume)"
             @change="player.setVolume(volumeValue)"
           />
-          <span class="w-8 text-right text-2xs tabular-nums text-outline">
-            {{ player.shownVolume }}
+          <span class="w-9 text-right text-2xs tabular-nums text-outline">
+            {{ $t('player.volumePercent', { value: player.shownVolume }) }}
           </span>
         </div>
 
@@ -328,7 +328,7 @@ function cycleRepeat() {
                or without a last.fm account, and a track already loved shows it
                rather than making you remember. -->
           <button
-            class="p-2 transition-colors disabled:opacity-40"
+            class="p-3 transition-colors disabled:opacity-40"
             :class="
               player.lastfm === LastfmStatus.Love
                 ? 'text-rose-500'
@@ -345,7 +345,7 @@ function cycleRepeat() {
             />
           </button>
           <button
-            class="p-2 transition-colors disabled:opacity-40"
+            class="p-3 transition-colors disabled:opacity-40"
             :class="player.lastfm === LastfmStatus.Ban ? 'text-ink' : 'text-outline hover:text-ink'"
             :aria-pressed="player.lastfm === LastfmStatus.Ban"
             :aria-label="$t('player.action.ban')"
@@ -357,7 +357,7 @@ function cycleRepeat() {
 
           <button
             v-if="player.track?.src && permissions.can(Capability.PlaylistEdit)"
-            class="p-2 text-outline transition-colors hover:text-ink"
+            class="p-3 text-outline transition-colors hover:text-ink"
             :aria-label="$t('playlists.action.addTo')"
             :title="$t('playlists.action.addTo')"
             @click="picker.show({ srcs: [player.track.src] })"

@@ -4,15 +4,17 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import IconAsc from '~icons/lucide/arrow-up'
 import IconDesc from '~icons/lucide/arrow-down'
 import IconSort from '~icons/lucide/arrow-up-down'
+import IconCheck from '~icons/lucide/check'
 
 import { useMenu } from '../composables/useMenu'
 
 /**
- * The order a list is read in.
+ * The order a list is read in, and an optional switch for what it lists.
  *
  * Picking the order already showing reverses it rather than doing nothing,
  * which is the one gesture that makes a direction control unnecessary: the
- * arrow beside the checked field says which way it currently runs.
+ * arrow beside the checked field says which way it currently runs. The switch
+ * lives here rather than in the toolbar so a phone's search box keeps its room.
  */
 defineProps<{
   label: string
@@ -20,8 +22,10 @@ defineProps<{
   active: string
   descending: boolean
   name: (field: string) => string
+  /** A checkable item under the orders, such as album artists over artists. */
+  toggle?: { label: string; hint: string; checked: boolean }
 }>()
-const emit = defineEmits<{ select: [field: string] }>()
+const emit = defineEmits<{ select: [field: string]; toggle: [] }>()
 
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
@@ -52,7 +56,7 @@ onBeforeUnmount(() => {
     <button
       ref="trigger"
       class="tap-target rounded-control p-2 transition-colors"
-      :class="descending ? 'text-accent' : 'text-outline hover:text-ink'"
+      :class="descending || toggle?.checked ? 'text-accent' : 'text-outline hover:text-ink'"
       :aria-label="label"
       :title="label"
       :aria-expanded="open"
@@ -86,6 +90,20 @@ onBeforeUnmount(() => {
           class="size-4 shrink-0"
         />
       </button>
+      <template v-if="toggle">
+        <hr class="my-1 border-surface-2" />
+        <button
+          role="menuitemcheckbox"
+          :aria-checked="toggle.checked"
+          :title="toggle.hint"
+          class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/60"
+          :class="toggle.checked ? 'text-accent' : 'text-ink-soft'"
+          @click.stop="emit('toggle')"
+        >
+          <span class="min-w-0 flex-1 truncate">{{ toggle.label }}</span>
+          <IconCheck v-if="toggle.checked" class="size-4 shrink-0" />
+        </button>
+      </template>
     </div>
   </div>
 </template>
