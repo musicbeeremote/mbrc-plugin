@@ -27,6 +27,14 @@ export class OpError extends Error {
   }
 }
 
+/** The server could not be reached, or the connection a request rode on went away. */
+export class TransportError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'TransportError'
+  }
+}
+
 /** The text a failure is shown as: the server's message for a refusal, else the error itself. */
 export function reasonOf(error: unknown): string {
   return error instanceof OpError ? error.message : String(error)

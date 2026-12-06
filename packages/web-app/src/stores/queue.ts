@@ -2,13 +2,13 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
 import { client } from '../api/client'
-import { OpError, reasonOf } from '../api/parse'
+import { reasonOf } from '../api/parse'
 import { Op, WireEvent } from '../api/ops'
 import type { OpRequests } from '../api/ops'
-import { ErrorCode } from '../api/types'
 import type { QueueItem } from '../api/types'
 
 import { usePlayerStore } from './player'
+import { sendVersioned } from './versionedEdit'
 
 const PAGE_SIZE = 200
 
@@ -221,32 +221,22 @@ export const useQueueStore = defineStore('queue', () => {
   }
 
   /**
-   * Sends a mutation, and re-reads the queue when the server refuses it.
+   * Sends a mutation, then reads the queue again.
    *
-   * A stale version raises the reloaded notice; any other refusal is kept in
-   * `failure`, since a batch the host refused part way may have removed some
-   * tracks. The player is re-read too: which track is current is answered from
-   * the same list, so a mutation that shifts indices leaves the playing track's
-   * own position out of date until something asks again.
+   * The player is re-read too: which track is current is answered from the
+   * same list, so a mutation that shifts indices leaves the playing track's own
+   * position out of date until something asks again.
    */
   async function mutate<K extends MutationOp>(
     op: K,
     data: Omit<OpRequests[K], 'version'>,
   ): Promise<boolean> {
-    try {
-      await client.call(op, { ...data, version: version.value } as OpRequests[K])
-    } catch (error) {
-      await reload().catch(() => undefined)
-      // Set after the re-read, which clears both.
-      if (error instanceof OpError && error.code === ErrorCode.StaleList) {
-        stale.value = true
-      } else {
-        fail(error, false)
-      }
-      return false
-    }
-    await Promise.all([refresh(), usePlayerStore().refreshNowPlaying()])
-    return true
+    const applied = await sendVersioned(
+      () => client.call(op, { ...data, version: version.value } as OpRequests[K]),
+      { reread: reload, onStale: () => (stale.value = true), onFailure: (error) => fail(error, false) },
+    )
+    if (applied) await Promise.all([refresh(), usePlayerStore().refreshNowPlaying()])
+    return applied
   }
 
   async function play(order: number) {

@@ -2,6 +2,7 @@ import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 
 import { forgetLegacyToken } from './api/session'
+import { reportFailure } from './composables/actionFailure'
 import App from './App.vue'
 import { i18n } from './i18n'
 import { router } from './router'
@@ -9,7 +10,16 @@ import './style.css'
 
 forgetLegacyToken()
 
-createApp(App).use(createPinia()).use(router).use(i18n).mount('#app')
+const app = createApp(App)
+// An action a view fired without waiting on lands here when it fails, so a
+// refused press says so instead of doing nothing.
+app.config.errorHandler = (error) => {
+  if (!reportFailure(error)) globalThis.reportError(error)
+}
+globalThis.addEventListener('unhandledrejection', (event) => {
+  if (reportFailure(event.reason)) event.preventDefault()
+})
+app.use(createPinia()).use(router).use(i18n).mount('#app')
 
 /*
  * The service worker, which is what lets a phone install this and stop looking
