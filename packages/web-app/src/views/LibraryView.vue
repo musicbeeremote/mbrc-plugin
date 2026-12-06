@@ -13,8 +13,7 @@ import IconShuffle from '~icons/lucide/shuffle'
 import IconClear from '~icons/lucide/x'
 
 import type { LibraryScope } from '../api/ops'
-import type { AlbumEntry, ArtistEntry, GenreEntry } from '../api/browse'
-import type { Track } from '../api/types'
+import type { AlbumEntry } from '../api/browse'
 import { coverUrl, formatDuration, trackLabel } from '../api/display'
 import { Capability } from '../api/permissions'
 import { QueueMode } from '../api/types'
@@ -28,7 +27,7 @@ import SortMenu from '../components/SortMenu.vue'
 import TrackColumns, { LENGTH_COLUMN, TRACK_COLUMNS } from '../components/TrackColumns.vue'
 import { albumSummary } from '../composables/albumSummary'
 import { emptyHintKey } from '../composables/emptyHint'
-import { isArtist, isGenre, isTrack } from '../composables/flatRows'
+import { flatRowsOf } from '../composables/flatRows'
 import type { FlatRow } from '../composables/flatRows'
 import { useGridPaging } from '../composables/useGridPaging'
 import { useLazyRows } from '../composables/useLazyRows'
@@ -244,12 +243,7 @@ async function queueScope(add: LibraryScope, mode: QueueMode) {
 const picker = usePlaylistPicker()
 
 
-const flatRows = computed<FlatRow[]>(() => {
-  if (library.level === LibraryLevel.Genres) return library.genres
-  if (library.level === LibraryLevel.Artists) return library.artists
-  if (library.level === LibraryLevel.Tracks) return library.tracks
-  return []
-})
+const flatRows = computed<FlatRow[]>(() => flatRowsOf(library.level, library))
 
 /** A track row carries a cover and a second line, so it is the taller of the two. */
 /**
@@ -281,7 +275,7 @@ const { list, containerProps, wrapperProps, scrollTo } = useLazyRows(flatRows, {
 // The artists on screen are named each time they change; the store asks once
 // they hold still.
 watch(list, (rows) => {
-  artistImages.want(rows.flatMap((row) => (isArtist(row.data) ? [row.data.artist] : [])))
+  artistImages.want(rows.flatMap((row) => (row.data.kind === 'artist' ? [row.data.artist] : [])))
 })
 
 // A new level, a drill-down or a new search is a different list: staying at the
@@ -442,7 +436,7 @@ const onGridScroll = useGridPaging({
           :style="{ height: `${rowRem}rem` }"
           @contextmenu.prevent="openRowMenu(row.index, $event)"
         >
-          <template v-if="isGenre(row.data)">
+          <template v-if="row.data.kind === 'genre'">
             <button
               class="min-w-0 flex-1 px-3 text-left"
               @click="goTo(LibraryLevel.Artists, { genre: row.data.genre })"
@@ -459,12 +453,12 @@ const onGridScroll = useGridPaging({
               :ref="(el) => (rowMenus[row.index] = el as InstanceType<typeof QueueMenu>)"
               playlist
               :tracks="wholeScope"
-              @select="(mode) => queueScope({ genre: (row.data as GenreEntry).genre }, mode)"
-              @playlist="picker.show({ ...library.scope, genre: (row.data as GenreEntry).genre })"
+              @select="queueScope({ genre: row.data.genre }, $event)"
+              @playlist="picker.show({ ...library.scope, genre: row.data.genre })"
             />
           </template>
 
-          <template v-else-if="isArtist(row.data)">
+          <template v-else-if="row.data.kind === 'artist'">
             <div
               v-if="artistImages.showsPictures"
               class="relative ml-3 size-8 shrink-0 overflow-hidden rounded-full bg-surface-2"
@@ -490,12 +484,12 @@ const onGridScroll = useGridPaging({
               :ref="(el) => (rowMenus[row.index] = el as InstanceType<typeof QueueMenu>)"
               playlist
               :tracks="wholeScope"
-              @select="(mode) => queueScope({ artist: (row.data as ArtistEntry).artist }, mode)"
-              @playlist="picker.show({ ...library.scope, artist: (row.data as ArtistEntry).artist })"
+              @select="queueScope({ artist: row.data.artist }, $event)"
+              @playlist="picker.show({ ...library.scope, artist: row.data.artist })"
             />
           </template>
 
-          <template v-else-if="isTrack(row.data)">
+          <template v-else-if="row.data.kind === 'track'">
             <!-- The playing mark sits on the cover rather than beside it: given
                  a column of its own it would be blank on every row but one. -->
             <div
@@ -522,7 +516,7 @@ const onGridScroll = useGridPaging({
               class="min-w-0 flex-1 px-3 text-left"
               :class="asTable ? TRACK_COLUMNS : ''"
               :aria-current="row.data.src === player.track?.src || undefined"
-              @click="queueTrack((row.data as Track).src, QueueMode.Now)"
+              @click="queueTrack(row.data.src, QueueMode.Now)"
             >
               <span
                 class="min-w-0 truncate text-sm/tight"
@@ -563,8 +557,8 @@ const onGridScroll = useGridPaging({
               :ref="(el) => (rowMenus[row.index] = el as InstanceType<typeof QueueMenu>)"
               playlist
               :tracks="trackOrLevel"
-              @select="(mode) => queueTrack((row.data as Track).src, mode)"
-              @playlist="picker.show({ srcs: [(row.data as Track).src] })"
+              @select="queueTrack(row.data.src, $event)"
+              @playlist="picker.show({ srcs: [row.data.src] })"
             />
           </template>
         </div>

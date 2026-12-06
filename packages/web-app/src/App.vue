@@ -16,11 +16,12 @@ import IconRadio from '~icons/lucide/radio'
 import { client } from './api/client'
 import { WireEvent } from './api/ops'
 import { mustPair, readPairStatus } from './api/pairing'
-import { Capability } from './api/permissions'
+import { Capability, Role } from './api/permissions'
 import AddToPlaylistSheet from './components/AddToPlaylistSheet.vue'
 import NowPlayingBar from './components/NowPlayingBar.vue'
 import SettingsMenu from './components/SettingsMenu.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
+import { useActionFailure } from './composables/actionFailure'
 import { linkNotice, linkState } from './composables/linkNotice'
 import { queuedNotice as queued } from './composables/queuedNotice'
 import { useAnnouncer } from './composables/useAnnouncer'
@@ -154,14 +155,14 @@ useShortcuts(() => ({
   toggleMute: when(Capability.Volume, () => void player.setMuted(!player.muted)),
 }))
 
-const PARTY_NOTES: Record<string, string> = {
-  guest: 'common.party.guest',
-  dj: 'common.party.dj',
-  listener: 'common.party.listener',
+const PARTY_NOTES: Partial<Record<Role, string>> = {
+  [Role.Guest]: 'common.party.guest',
+  [Role.Dj]: 'common.party.dj',
+  [Role.Listener]: 'common.party.listener',
 }
 
 /** Why controls are missing, for a browser Party Mode has limited. */
-const partyNote = computed(() => PARTY_NOTES[permissions.role] ?? 'common.party.on')
+const partyNote = computed(() => (permissions.role && PARTY_NOTES[permissions.role]) ?? 'common.party.on')
 
 /** The server judges a socket by who it was when it opened, so a new role needs a new one. */
 function onPairedForRole() {
@@ -188,6 +189,11 @@ announceWhen(
 
 watch(queued, (shown) => {
   if (shown) announce(t('library.queued', shown.count))
+})
+
+const { failure } = useActionFailure()
+watch(failure, (shown) => {
+  if (shown) announce(t(shown.key, shown.params ?? {}))
 })
 
 /** What a screen reader hears when the track changes, which it otherwise never would. */
@@ -307,6 +313,13 @@ function onPaired() {
     >
       {{ $t('common.nav.skip') }}
     </a>
+    <!-- Announced through the live region when it appears, so not a status itself. -->
+    <p
+      v-if="failure && link === 'connected'"
+      class="fade-in pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+0.5rem)] z-40 mx-auto w-fit max-w-[90%] rounded-full bg-surface-2 px-3 py-1 text-center text-2xs tracking-wide text-ink shadow-lg"
+    >
+      {{ $t(failure.key, failure.params ?? {}) }}
+    </p>
     <!-- Floats rather than taking a row: most drops last a second, and a row
          that comes and goes moves the whole app under the reader's finger. -->
     <p

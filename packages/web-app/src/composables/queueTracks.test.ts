@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { call } from '../api/fake-client'
 
-import { Capability } from '../api/permissions'
+import { Capability, Role } from '../api/permissions'
 import { QueueMode } from '../api/types'
 import { usePermissionsStore } from '../stores/permissions'
 
@@ -15,7 +15,7 @@ vi.mock(import('../api/client'), () => import('../api/fake-client'))
 
 const GUEST = {
   party_mode: true,
-  role: 'guest',
+  role: Role.Guest,
   allowed: [Capability.QueueAdd],
   max_tracks_per_add: 1,
 }

@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 
 import { client } from '../api/client'
 import { WireEvent } from '../api/ops'
-import { Capability, PermissionsSchema } from '../api/permissions'
+import { Capability, PermissionsSchema, Role } from '../api/permissions'
 import { QueueMode } from '../api/types'
 import type { Permissions } from '../api/permissions'
 
@@ -30,7 +30,7 @@ export function capabilityFor(mode: QueueMode): Capability {
  */
 export const usePermissionsStore = defineStore('permissions', () => {
   const partyMode = ref(false)
-  const role = ref('host')
+  const role = ref<Role | null>(Role.Host)
   const allowed = ref<ReadonlySet<string>>(new Set(EVERY_CAPABILITY))
   const maxTracksPerAdd = ref<number | null>(null)
 
@@ -58,7 +58,7 @@ export const usePermissionsStore = defineStore('permissions', () => {
   }
 
   /** Whether pairing could give this browser more than it has. */
-  const mayPair = computed(() => partyMode.value && role.value !== 'host')
+  const mayPair = computed(() => partyMode.value && role.value !== Role.Host)
 
   /**
    * Asks the capabilities route, for a browser whose socket will not open.

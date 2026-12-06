@@ -3,6 +3,12 @@
     "name": "MusicBee Remote"
   },
   "retry": "Try again",
+  "failure": {
+    "notAllowed": "MusicBee did not allow that from this browser.",
+    "offline": "Not connected to MusicBee, so that did not happen.",
+    "moved": "That changed in MusicBee meanwhile. Try again.",
+    "generic": "That did not work: {reason}"
+  },
   "state": {
     "reconnecting": "Reconnecting...",
     "reconnected": "Connected to MusicBee.",

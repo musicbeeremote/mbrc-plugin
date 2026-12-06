@@ -13,12 +13,13 @@ import { ref } from 'vue'
 import { client } from '../api/client'
 import { Op } from '../api/ops'
 import type { OpRequests, PlaylistSource } from '../api/ops'
-import { OpError, reasonOf } from '../api/parse'
+import { reasonOf } from '../api/parse'
 import type { QueryField } from '../api/types'
-import { ErrorCode, QueryField as Field } from '../api/types'
+import { QueryField as Field } from '../api/types'
 
 import { usePlaylistsStore } from './playlists'
 import { pagedList } from './pagedList'
+import { sendVersioned } from './versionedEdit'
 
 /** Rows per request, matching the library's own page size. */
 const PAGE_SIZE = 200
@@ -130,27 +131,24 @@ export const usePlaylistStore = defineStore('playlist', () => {
    * Sends an edit of the open playlist, then reads it again.
    *
    * Every row after a removed or moved one has a new `order`, so the rows held
-   * are read again rather than patched. A stale version raises the reloaded
-   * notice; any other refusal is kept in `failure`.
+   * are read again rather than patched.
    */
   async function edit<K extends GuardedOp>(
     op: K,
     data: Omit<OpRequests[K], 'playlist_id' | 'version'>,
   ): Promise<boolean> {
-    try {
-      await client.call(op, { ...data, playlist_id: playlistId.value, version: version.value } as OpRequests[K])
-    } catch (error) {
-      await reload()
-      // Set after the re-read, which clears both.
-      if (error instanceof OpError && error.code === ErrorCode.StaleList) stale.value = true
-      else failure.value = reasonOf(error)
-      return false
-    }
-    await reload()
-    return true
+    const at = { playlist_id: playlistId.value, version: version.value }
+    const applied = await sendVersioned(() => client.call(op, { ...data, ...at } as OpRequests[K]), {
+      reread: reload,
+      onStale: () => (stale.value = true),
+      onFailure: (error) => (failure.value = reasonOf(error)),
+    })
+    if (applied) await reload()
+    return applied
   }
 
   async function remove(orders: number[]) {
+    if (orders.length === 0) return
     await edit(Op.PlaylistRemoveTracks, { orders })
   }
 

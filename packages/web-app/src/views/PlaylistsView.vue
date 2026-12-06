@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -25,6 +25,8 @@ import QueueMenu from '../components/QueueMenu.vue'
 import { browsePlaylists, playlistLabel } from '../composables/playlistFolders'
 import { noteQueued } from '../composables/queuedNotice'
 import { useQueueSelection } from '../composables/queueSelection'
+import { useArmedAction } from '../composables/useArmedAction'
+import { useEscapeToStop } from '../composables/useEscapeToStop'
 import { useRunTime } from '../composables/runTime'
 import { useAnnouncer } from '../composables/useAnnouncer'
 import { useDragSort } from '../composables/useDragSort'
@@ -154,42 +156,23 @@ function addSelectedTo() {
   picker.show({ srcs: paths })
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && selection.active.value) selection.stop()
-}
-
-onMounted(() => document.addEventListener('keydown', onKeydown))
-onUnmounted(() => document.removeEventListener('keydown', onKeydown))
-
-/** How long the delete button stays armed before it forgets it was pressed. */
-const DELETE_ARMED_MS = 4000
-
-const deleteArmed = ref(false)
-let disarm: ReturnType<typeof setTimeout> | undefined = undefined
+useEscapeToStop(selection)
 
 /**
- * Deleting takes two presses, as clearing the queue does.
- *
- * A playlist is saved work that cannot be brought back from here, and the
- * button sits beside play. The arming lapses on its own.
+ * Deleting takes two presses, as clearing the queue does: a playlist is saved
+ * work that cannot be brought back from here, and the button sits beside play.
  */
+const { armed: deleteArmed, press: pressDelete, disarm: disarmDelete } = useArmedAction(() =>
+  announce(t('playlists.action.deleteArmed')),
+)
+
 async function deleteOpen() {
   const url = openUrl.value
-  if (!url) return
-  if (!deleteArmed.value) {
-    deleteArmed.value = true
-    announce(t('playlists.action.deleteArmed'))
-    disarm = setTimeout(() => (deleteArmed.value = false), DELETE_ARMED_MS)
-    return
-  }
-  clearTimeout(disarm)
-  deleteArmed.value = false
+  if (!url || !pressDelete()) return
   if (!(await playlist.deletePlaylist(url))) return
   announce(t('playlists.deleted'))
   await router.push(playlistsRoute(path.value))
 }
-
-onUnmounted(() => clearTimeout(disarm))
 
 /** A playlist made here is filed in the folder being looked at. */
 function newPlaylist() {
@@ -247,8 +230,7 @@ watch(
     if (url === wasUrl && q === wasQuery && f === wasField && playlist.tracks.length > 0) return
     if (url !== wasUrl) {
       selection.stop()
-      clearTimeout(disarm)
-      deleteArmed.value = false
+      disarmDelete()
       playlist.close()
       term.value = q
       field.value = f

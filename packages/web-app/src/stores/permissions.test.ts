@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { on } from '../api/fake-client'
 
-import { Capability } from '../api/permissions'
+import { Capability, PermissionsSchema, Role } from '../api/permissions'
 import { QueueMode } from '../api/types'
 
 import { capabilityFor, usePermissionsStore } from './permissions'
@@ -12,7 +12,7 @@ vi.mock(import('../api/client'), () => import('../api/fake-client'))
 
 const GUEST = {
   party_mode: true,
-  role: 'guest',
+  role: Role.Guest,
   allowed: [Capability.QueueAdd],
   max_tracks_per_add: 1,
 }
@@ -85,5 +85,13 @@ describe('the capability a queue mode needs', () => {
     expect(capabilityFor(QueueMode.Next)).toBe(Capability.QueueInsert)
     expect(capabilityFor(QueueMode.Now)).toBe(Capability.QueueReplace)
     expect(capabilityFor(QueueMode.AddAll)).toBe(Capability.QueueReplace)
+  })
+})
+
+describe('the role', () => {
+  it('reads a role this build has not heard of as null, not as a string to compare', () => {
+    const parsed = PermissionsSchema.parse({ party_mode: true, role: 'bouncer', allowed: [] })
+    expect(parsed.role).toBeNull()
+    expect(PermissionsSchema.parse({ party_mode: true, role: 'dj', allowed: [] }).role).toBe('dj')
   })
 })
