@@ -3,12 +3,13 @@
 use serde_json::{Value, json};
 
 use super::{Ctx, HandlerResult, LIST_PAGE, page_request, reply_dto};
+use crate::protocol::messages::Page;
 use crate::providers::prelude::*;
 use crate::server::path_guard;
 
 pub fn list(data: &Value, p: &dyn Providers) -> HandlerResult {
     let (offset, limit) = page_request(data, LIST_PAGE);
-    reply_dto("playlistlist", &p.playlists(offset, limit)?)
+    reply_dto("playlistlist", &Page::of(p.playlists()?, offset, limit))
 }
 
 pub fn play(data: &Value, ctx: &Ctx) -> HandlerResult {

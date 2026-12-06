@@ -296,26 +296,21 @@ impl LibraryHost for MockProviders {
         }
         Ok(self.artist_thumbs.get(artist).cloned().unwrap_or_default())
     }
-    fn browse_genres(&self, _offset: i32, _limit: i32) -> HostResult<Page<GenreData>> {
+    fn browse_genres(&self) -> HostResult<Vec<GenreData>> {
         self.record("browse_genres");
-        Ok(self.browse_genres.clone())
+        Ok(self.browse_genres.data.clone())
     }
-    fn browse_artists(
-        &self,
-        _offset: i32,
-        _limit: i32,
-        album_artists: bool,
-    ) -> HostResult<Page<ArtistData>> {
+    fn browse_artists(&self, album_artists: bool) -> HostResult<Vec<ArtistData>> {
         self.record(format!("browse_artists({album_artists})"));
-        Ok(self.browse_artists.clone())
+        Ok(self.browse_artists.data.clone())
     }
-    fn browse_albums(&self, _offset: i32, _limit: i32) -> HostResult<Page<AlbumData>> {
+    fn browse_albums(&self) -> HostResult<Vec<AlbumData>> {
         self.record("browse_albums");
-        Ok(self.browse_albums.clone())
+        Ok(self.browse_albums.data.clone())
     }
-    fn browse_tracks(&self, _offset: i32, _limit: i32) -> HostResult<Page<Track>> {
+    fn browse_tracks(&self) -> HostResult<Vec<Track>> {
         self.record("browse_tracks");
-        Ok(self.browse_tracks.clone())
+        Ok(self.browse_tracks.data.clone())
     }
     fn genre_artists(&self, genre: &str) -> HostResult<Vec<ArtistData>> {
         self.record(format!("genre_artists({genre})"));
@@ -420,9 +415,9 @@ impl LibraryHost for MockProviders {
             })
             .collect())
     }
-    fn radio_stations(&self, _offset: i32, _limit: i32) -> HostResult<Page<RadioStation>> {
+    fn radio_stations(&self) -> HostResult<Vec<RadioStation>> {
         self.record("radio_stations");
-        Ok(self.radio_stations.clone())
+        Ok(self.radio_stations.data.clone())
     }
 }
 
@@ -463,9 +458,9 @@ impl PlaylistHost for MockProviders {
         self.record(format!("play_all({shuffle})"));
         Ok(())
     }
-    fn playlists(&self, _offset: i32, _limit: i32) -> HostResult<Page<Playlist>> {
+    fn playlists(&self) -> HostResult<Vec<Playlist>> {
         self.record("playlists");
-        Ok(self.playlists.clone())
+        Ok(self.playlists.data.clone())
     }
     fn play_playlist(&self, url: &str) -> HostResult<()> {
         self.record(format!("play_playlist({url})"));
@@ -479,9 +474,9 @@ impl PlaylistHost for MockProviders {
         }
         Ok(files)
     }
-    fn playlist_catalog(&self, _offset: i32, _limit: i32) -> HostResult<Page<PlaylistEntry>> {
+    fn playlist_catalog(&self) -> HostResult<Vec<PlaylistEntry>> {
         self.record("playlist_catalog");
-        Ok(self.playlist_catalog.clone())
+        Ok(self.playlist_catalog.data.clone())
     }
     fn create_playlist(&self, folder: &str, name: &str, paths: Vec<String>) -> HostResult<String> {
         self.record(format!(

@@ -276,47 +276,27 @@ impl LibraryHost for FixtureProviders {
     fn artist_picture_thumb(&self, _artist: &str) -> HostResult<String> {
         Ok(String::new())
     }
-    fn browse_genres(&self, o: i32, l: i32) -> HostResult<Page<GenreData>> {
-        Ok(Page {
-            offset: o,
-            limit: l,
-            total: 1,
-            data: vec![GenreData {
-                genre: "Rock".into(),
-                count: 5,
-            }],
-        })
+    fn browse_genres(&self) -> HostResult<Vec<GenreData>> {
+        Ok(vec![GenreData {
+            genre: "Rock".into(),
+            count: 5,
+        }])
     }
-    fn browse_artists(&self, o: i32, l: i32, _aa: bool) -> HostResult<Page<ArtistData>> {
-        Ok(Page {
-            offset: o,
-            limit: l,
-            total: 1,
-            data: vec![ArtistData {
-                artist: "Artist".into(),
-                count: 3,
-            }],
-        })
+    fn browse_artists(&self, _aa: bool) -> HostResult<Vec<ArtistData>> {
+        Ok(vec![ArtistData {
+            artist: "Artist".into(),
+            count: 3,
+        }])
     }
-    fn browse_albums(&self, o: i32, l: i32) -> HostResult<Page<AlbumData>> {
-        Ok(Page {
-            offset: o,
-            limit: l,
-            total: 1,
-            data: vec![AlbumData {
-                album: "Album".into(),
-                artist: "Artist".into(),
-                count: 12,
-            }],
-        })
+    fn browse_albums(&self) -> HostResult<Vec<AlbumData>> {
+        Ok(vec![AlbumData {
+            album: "Album".into(),
+            artist: "Artist".into(),
+            count: 12,
+        }])
     }
-    fn browse_tracks(&self, o: i32, l: i32) -> HostResult<Page<Track>> {
-        Ok(Page {
-            offset: o,
-            limit: l,
-            total: 1,
-            data: vec![track()],
-        })
+    fn browse_tracks(&self) -> HostResult<Vec<Track>> {
+        Ok(vec![track()])
     }
     fn genre_artists(&self, _g: &str) -> HostResult<Vec<ArtistData>> {
         Ok(vec![ArtistData {
@@ -472,16 +452,11 @@ impl LibraryHost for FixtureProviders {
             })
             .collect())
     }
-    fn radio_stations(&self, o: i32, l: i32) -> HostResult<Page<RadioStation>> {
-        Ok(Page {
-            offset: o,
-            limit: l,
-            total: 1,
-            data: vec![RadioStation {
-                name: "Radio".into(),
-                url: "http://s".into(),
-            }],
-        })
+    fn radio_stations(&self) -> HostResult<Vec<RadioStation>> {
+        Ok(vec![RadioStation {
+            name: "Radio".into(),
+            url: "http://s".into(),
+        }])
     }
 }
 
@@ -507,16 +482,11 @@ impl PlaylistHost for FixtureProviders {
     fn play_all(&self, _s: bool) -> HostResult<()> {
         Ok(())
     }
-    fn playlists(&self, o: i32, l: i32) -> HostResult<Page<Playlist>> {
-        Ok(Page {
-            offset: o,
-            limit: l,
-            total: 1,
-            data: vec![Playlist {
-                url: "playlist://x".into(),
-                name: "X".into(),
-            }],
-        })
+    fn playlists(&self) -> HostResult<Vec<Playlist>> {
+        Ok(vec![Playlist {
+            url: "playlist://x".into(),
+            name: "X".into(),
+        }])
     }
     fn play_playlist(&self, _u: &str) -> HostResult<()> {
         Ok(())
@@ -528,17 +498,12 @@ impl PlaylistHost for FixtureProviders {
             kind: "Mbp".into(),
         })
     }
-    fn playlist_catalog(&self, o: i32, l: i32) -> HostResult<Page<PlaylistEntry>> {
-        Ok(Page {
-            offset: o,
-            limit: l,
-            total: 1,
-            data: vec![PlaylistEntry {
-                url: "playlist://x".into(),
-                name: "X".into(),
-                kind: "Mbp".into(),
-            }],
-        })
+    fn playlist_catalog(&self) -> HostResult<Vec<PlaylistEntry>> {
+        Ok(vec![PlaylistEntry {
+            url: "playlist://x".into(),
+            name: "X".into(),
+            kind: "Mbp".into(),
+        }])
     }
     fn create_playlist(&self, _f: &str, n: &str, _p: Vec<String>) -> HostResult<String> {
         Ok(format!("playlist://{n}"))

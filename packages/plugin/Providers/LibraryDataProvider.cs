@@ -90,7 +90,7 @@ namespace MusicBeePlugin.Providers
 
         #region Radio Stations
 
-        public List<RadioStation> GetRadioStations(int offset = 0, int limit = 4000)
+        public List<RadioStation> GetRadioStations()
         {
             var radioStations = Array.Empty<string>();
             var success = _api.Library_QueryFilesEx("domain=Radio", out radioStations);
@@ -112,7 +112,7 @@ namespace MusicBeePlugin.Providers
 
         #region Browse Operations
 
-        public IEnumerable<GenreData> BrowseGenres(int offset = 0, int limit = 4000)
+        public IEnumerable<GenreData> BrowseGenres()
         {
             if (!_api.Library_QueryLookupTable("genre", "count", null))
             {
@@ -142,7 +142,7 @@ namespace MusicBeePlugin.Providers
             }
         }
 
-        public IEnumerable<ArtistData> BrowseArtists(int offset = 0, int limit = 4000, bool albumArtists = false)
+        public IEnumerable<ArtistData> BrowseArtists(bool albumArtists = false)
         {
             var artistType = albumArtists ? "albumartist" : "artist";
 
@@ -180,7 +180,7 @@ namespace MusicBeePlugin.Providers
         ///     browsing, not for reporting track counts (see GetArtistAlbums for
         ///     those).
         /// </summary>
-        public List<AlbumData> BrowseAlbums(int offset = 0, int limit = 4000)
+        public List<AlbumData> BrowseAlbums()
         {
             // A first-wins HashSet keyed on artist\0album reproduces what
             // AlbumData's IEquatable + Distinct did, so ordering and count match.
@@ -213,7 +213,7 @@ namespace MusicBeePlugin.Providers
             return albums;
         }
 
-        public IEnumerable<Track> BrowseTracks(int offset = 0, int limit = 4000)
+        public IEnumerable<Track> BrowseTracks()
         {
             if (!_api.Library_QueryFiles(null))
                 yield break;

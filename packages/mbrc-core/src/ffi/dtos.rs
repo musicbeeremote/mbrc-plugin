@@ -107,12 +107,9 @@ pub struct SourceParams {
     pub source: i32,
 }
 
-/// Paginated-browse payload. `album_artists` is only consulted by
-/// `LibraryBrowseArtists`; the other browse variants ignore it.
+/// `LibraryBrowseArtists`: album artists rather than track artists.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BrowseParams {
-    pub offset: i32,
-    pub limit: i32,
     #[serde(default)]
     pub album_artists: bool,
 }

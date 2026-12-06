@@ -189,12 +189,8 @@ fn known_servers(p: &dyn Providers) -> HashSet<String> {
     ] {
         add(p.media_paths(source).unwrap_or_default());
     }
-    if let Ok(playlists) = p.playlists(0, 0) {
-        add(playlists
-            .data
-            .into_iter()
-            .map(|playlist| playlist.url)
-            .collect());
+    if let Ok(playlists) = p.playlists() {
+        add(playlists.into_iter().map(|playlist| playlist.url).collect());
     }
     servers
 }

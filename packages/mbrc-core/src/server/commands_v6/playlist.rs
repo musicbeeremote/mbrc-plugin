@@ -69,13 +69,9 @@ pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
 
 fn list(data: &Value, p: &dyn Providers) -> OpResult {
     let (offset, limit) = page_args(data)?;
-    // Provider-paginated (like radio); pass the window straight through.
-    let page = p
-        .playlist_catalog(offset as i32, limit as i32)
-        .map_err(host_error)?;
-    let total = page.total.max(0) as usize;
-    let items = page
-        .data
+    let all = p.playlist_catalog().map_err(host_error)?;
+    let total = all.len();
+    let items = super::library::slice(all, offset, limit)
         .into_iter()
         .map(|pl| PlaylistRow {
             editable: editable(&pl.kind),

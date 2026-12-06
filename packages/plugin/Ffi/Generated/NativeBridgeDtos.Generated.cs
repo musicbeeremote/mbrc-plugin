@@ -330,8 +330,6 @@ namespace MusicBeePlugin.Ffi
 
     public class BrowseParams
     {
-        public int offset { get; set; }
-        public int limit { get; set; }
         public bool album_artists { get; set; }
     }
 

@@ -206,6 +206,35 @@ pub struct Page<T> {
     pub data: Vec<T>,
 }
 
+impl<T> Page<T> {
+    /// The page of `all` starting at `offset`, reporting the full count.
+    ///
+    /// `offset` and `limit` are echoed as asked; a negative `offset` starts
+    /// at the first item, and a `limit` of zero or less takes the rest.
+    pub fn of(all: Vec<T>, offset: i32, limit: i32) -> Self {
+        let total = i32::try_from(all.len()).unwrap_or(i32::MAX);
+        Self {
+            total,
+            offset,
+            limit,
+            data: slice(all, offset.into(), limit.into()),
+        }
+    }
+}
+
+/// The items of `all` from `offset`, `limit` of them; zero or less takes the rest.
+pub fn slice<T>(all: Vec<T>, offset: i64, limit: i64) -> Vec<T> {
+    let start = usize::try_from(offset.max(0))
+        .unwrap_or(usize::MAX)
+        .min(all.len());
+    let take = if limit > 0 {
+        usize::try_from(limit).unwrap_or(usize::MAX)
+    } else {
+        all.len()
+    };
+    all.into_iter().skip(start).take(take).collect()
+}
+
 // Manual Default so it doesn't require `T: Default`.
 impl<T> Default for Page<T> {
     fn default() -> Self {
@@ -542,4 +571,28 @@ pub struct RadioStation {
     pub name: String,
     #[serde(default)]
     pub url: String,
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::Page;
+
+    /// The page a client asked for, with the count of the whole list, as the
+    /// host's own paging reported it.
+    #[test]
+    fn a_page_reports_the_whole_count_and_echoes_what_was_asked() {
+        let page = Page::of((0..10).collect(), 4, 3);
+        assert_eq!((page.total, page.offset, page.limit), (10, 4, 3));
+        assert_eq!(page.data, vec![4, 5, 6]);
+    }
+
+    #[test]
+    fn no_limit_takes_the_rest_and_a_negative_offset_starts_at_the_top() {
+        assert_eq!(Page::of((0..5).collect(), 3, 0).data, vec![3, 4]);
+        assert_eq!(Page::of((0..3).collect(), -2, 2).data, vec![0, 1]);
+        assert_eq!(
+            Page::of((0..3).collect::<Vec<i32>>(), 9, 2).data,
+            Vec::<i32>::new()
+        );
+    }
 }

@@ -24,23 +24,17 @@ use crate::server::shared_handlers::{KEY_BROWSE_ALBUMS, KEY_BROWSE_GENRES, key_b
 
 // ── Flat browse (paginated, served from the eager metadata cache) ──
 //
-// The cache holds the FULL list and a page is sliced locally, matching the C#
-// `Paginate`. Offset 0 / limit 0 fetches everything from the provider.
+// The cache holds the FULL list, as the host hands it over, and a page is
+// sliced locally with `Page::of`.
 
 pub fn browse_genres(data: &Value, ctx: &Ctx) -> HandlerResult {
     let (offset, limit) = page_request(data, LIST_PAGE);
     if let Some(counts) = ctx.metadata_cache.and_then(MetadataCache::genre_counts) {
-        let data = crate::server::shared_handlers::genre_data(counts);
-        let full = Page {
-            total: i32::try_from(data.len()).unwrap_or(i32::MAX),
-            offset: 0,
-            limit: 0,
-            data,
-        };
-        return reply_dto("browsegenres", &slice_page(full, offset, limit));
+        let all = crate::server::shared_handlers::genre_data(counts);
+        return reply_dto("browsegenres", &Page::of(all, offset, limit));
     }
     let page = flat_browse(ctx, KEY_BROWSE_GENRES, offset, limit, || {
-        ctx.providers.browse_genres(0, 0).map_err(String::from)
+        ctx.providers.browse_genres().map_err(String::from)
     })?;
     reply_dto("browsegenres", &page)
 }
@@ -54,7 +48,7 @@ pub fn browse_artists(data: &Value, ctx: &Ctx) -> HandlerResult {
     let key = key_browse_artists(album_artists);
     let page = flat_browse(ctx, &key, offset, limit, || {
         ctx.providers
-            .browse_artists(0, 0, album_artists)
+            .browse_artists(album_artists)
             .map_err(String::from)
     })?;
     reply_dto("browseartists", &page)
@@ -63,7 +57,7 @@ pub fn browse_artists(data: &Value, ctx: &Ctx) -> HandlerResult {
 pub fn browse_albums(data: &Value, ctx: &Ctx) -> HandlerResult {
     let (offset, limit) = page_request(data, LIST_PAGE);
     let page = flat_browse(ctx, KEY_BROWSE_ALBUMS, offset, limit, || {
-        ctx.providers.browse_albums(0, 0).map_err(String::from)
+        ctx.providers.browse_albums().map_err(String::from)
     })?;
     reply_dto("browsealbums", &page)
 }
@@ -76,7 +70,7 @@ pub fn browse_tracks(data: &Value, ctx: &Ctx) -> HandlerResult {
         Some(cache) if cache.track_count() > 0 => {
             serve_tracks_from_store(cache, ctx.providers, offset, limit)
         }
-        _ => slice_page(ctx.providers.browse_tracks(0, 0)?, offset, limit),
+        _ => Page::of(ctx.providers.browse_tracks()?, offset, limit),
     };
     reply_dto("browsetracks", &page)
 }
@@ -162,21 +156,21 @@ pub fn prewarm_browse_lists(
         ("albumartists", 0),
         ("albums", 0),
     ];
-    if let Ok(page) = p.browse_genres(0, 0) {
-        counts[0].1 = page.data.len();
-        cache.put(KEY_BROWSE_GENRES, &page);
+    if let Ok(all) = p.browse_genres() {
+        counts[0].1 = all.len();
+        cache.put(KEY_BROWSE_GENRES, &Page::of(all, 0, 0));
     }
-    if let Ok(page) = p.browse_artists(0, 0, false) {
-        counts[1].1 = page.data.len();
-        cache.put(&key_browse_artists(false), &page);
+    if let Ok(all) = p.browse_artists(false) {
+        counts[1].1 = all.len();
+        cache.put(&key_browse_artists(false), &Page::of(all, 0, 0));
     }
-    if let Ok(page) = p.browse_artists(0, 0, true) {
-        counts[2].1 = page.data.len();
-        cache.put(&key_browse_artists(true), &page);
+    if let Ok(all) = p.browse_artists(true) {
+        counts[2].1 = all.len();
+        cache.put(&key_browse_artists(true), &Page::of(all, 0, 0));
     }
-    if let Ok(page) = p.browse_albums(0, 0) {
-        counts[3].1 = page.data.len();
-        cache.put(KEY_BROWSE_ALBUMS, &page);
+    if let Ok(all) = p.browse_albums() {
+        counts[3].1 = all.len();
+        cache.put(KEY_BROWSE_ALBUMS, &Page::of(all, 0, 0));
     }
     counts
 }
@@ -343,7 +337,7 @@ pub fn album_tracks(data: &Value, ctx: &Ctx) -> HandlerResult {
 /// Serves a flat browse list. On a cache hit the stored FULL list is sliced to
 /// the requested page; on a miss (cache disabled, not yet validated, or first
 /// fetch) `fetch_full` pulls the whole list from the provider once, caches it
-/// (when validated), and slices it with [`slice_page`].
+/// (when validated), and slices it with [`Page::of`].
 fn flat_browse<T, F>(
     ctx: &Ctx,
     key: &str,
@@ -356,38 +350,18 @@ where
     // from the `#[serde(default)]` on its `data` field; every browse item type
     // derives it.
     T: Serialize + DeserializeOwned + Default,
-    F: FnOnce() -> Result<Page<T>, String>,
+    F: FnOnce() -> Result<Vec<T>, String>,
 {
     if let Some(cache) = ctx.metadata_cache
         && let Some(cached) = cache.get::<Page<T>>(key)
     {
-        return Ok(slice_page(cached, offset, limit));
+        return Ok(Page::of(cached.data, offset, limit));
     }
-    let full = fetch_full()?;
+    let full = Page::of(fetch_full()?, 0, 0);
     if let Some(cache) = ctx.metadata_cache {
         cache.put(key, &full);
     }
-    Ok(slice_page(full, offset, limit))
-}
-
-/// Slices a full list into the requested page: `total` = the full list count,
-/// `data` = `skip(offset).take(limit)`. V4 handlers pass a positive limit (see
-/// [`page_request`]); a non-positive one still means "the rest from offset".
-fn slice_page<T>(full: Page<T>, offset: i32, limit: i32) -> Page<T> {
-    let total = full.total;
-    let start = (offset.max(0) as usize).min(full.data.len());
-    let take = if limit > 0 {
-        limit as usize
-    } else {
-        full.data.len()
-    };
-    let data = full.data.into_iter().skip(start).take(take).collect();
-    Page {
-        total,
-        offset,
-        limit,
-        data,
-    }
+    Ok(Page::of(full.data, offset, limit))
 }
 
 /// Serves a hierarchical (name-keyed) nav list, lazily cached on first request.
@@ -579,7 +553,10 @@ fn status_cover(status: i32) -> AlbumCover {
 
 pub fn radio_stations(data: &Value, p: &dyn Providers) -> HandlerResult {
     let (offset, limit) = page_request(data, LIST_PAGE);
-    reply_dto("radiostations", &p.radio_stations(offset, limit)?)
+    reply_dto(
+        "radiostations",
+        &Page::of(p.radio_stations()?, offset, limit),
+    )
 }
 
 pub fn play_all(data: &Value, p: &dyn Providers) -> HandlerResult {
@@ -596,9 +573,13 @@ mod tests {
 
     #[test]
     fn browse_artists_passes_album_artists_flag() {
+        let artist = |name: &str| ArtistData {
+            artist: name.into(),
+            count: 1,
+        };
         let m = MockProviders {
             browse_artists: Page {
-                total: 3,
+                data: vec![artist("A"), artist("B"), artist("C")],
                 ..Default::default()
             },
             ..Default::default()

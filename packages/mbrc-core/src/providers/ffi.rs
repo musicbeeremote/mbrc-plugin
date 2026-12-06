@@ -233,38 +233,23 @@ impl LibraryHost for FfiProviders {
             },
         )
     }
-    fn browse_genres(&self, offset: i32, limit: i32) -> HostResult<Page<GenreData>> {
-        self.callbacks.query(
-            QueryType::LibraryBrowseGenres,
-            &PaginationParams { offset, limit },
-        )
+    fn browse_genres(&self) -> HostResult<Vec<GenreData>> {
+        self.callbacks
+            .query_no_params(QueryType::LibraryBrowseGenres)
     }
-    fn browse_artists(
-        &self,
-        offset: i32,
-        limit: i32,
-        album_artists: bool,
-    ) -> HostResult<Page<ArtistData>> {
+    fn browse_artists(&self, album_artists: bool) -> HostResult<Vec<ArtistData>> {
         self.callbacks.query(
             QueryType::LibraryBrowseArtists,
-            &BrowseParams {
-                offset,
-                limit,
-                album_artists,
-            },
+            &BrowseParams { album_artists },
         )
     }
-    fn browse_albums(&self, offset: i32, limit: i32) -> HostResult<Page<AlbumData>> {
-        self.callbacks.query(
-            QueryType::LibraryBrowseAlbums,
-            &PaginationParams { offset, limit },
-        )
+    fn browse_albums(&self) -> HostResult<Vec<AlbumData>> {
+        self.callbacks
+            .query_no_params(QueryType::LibraryBrowseAlbums)
     }
-    fn browse_tracks(&self, offset: i32, limit: i32) -> HostResult<Page<Track>> {
-        self.callbacks.query(
-            QueryType::LibraryBrowseTracks,
-            &PaginationParams { offset, limit },
-        )
+    fn browse_tracks(&self) -> HostResult<Vec<Track>> {
+        self.callbacks
+            .query_no_params(QueryType::LibraryBrowseTracks)
     }
     fn genre_artists(&self, genre: &str) -> HostResult<Vec<ArtistData>> {
         self.callbacks.query(
@@ -382,11 +367,8 @@ impl LibraryHost for FfiProviders {
             &TagsForPathsParams { fields, paths },
         )
     }
-    fn radio_stations(&self, offset: i32, limit: i32) -> HostResult<Page<RadioStation>> {
-        self.callbacks.query(
-            QueryType::RadioStations,
-            &PaginationParams { offset, limit },
-        )
+    fn radio_stations(&self) -> HostResult<Vec<RadioStation>> {
+        self.callbacks.query_no_params(QueryType::RadioStations)
     }
 }
 
@@ -431,9 +413,8 @@ impl PlaylistHost for FfiProviders {
             &SetBoolParams { value: shuffle },
         )
     }
-    fn playlists(&self, offset: i32, limit: i32) -> HostResult<Page<Playlist>> {
-        self.callbacks
-            .query(QueryType::PlaylistList, &PaginationParams { offset, limit })
+    fn playlists(&self) -> HostResult<Vec<Playlist>> {
+        self.callbacks.query_no_params(QueryType::PlaylistList)
     }
     fn play_playlist(&self, url: &str) -> HostResult<()> {
         self.callbacks.execute_command(
@@ -451,11 +432,8 @@ impl PlaylistHost for FfiProviders {
             },
         )
     }
-    fn playlist_catalog(&self, offset: i32, limit: i32) -> HostResult<Page<PlaylistEntry>> {
-        self.callbacks.query(
-            QueryType::PlaylistCatalog,
-            &PaginationParams { offset, limit },
-        )
+    fn playlist_catalog(&self) -> HostResult<Vec<PlaylistEntry>> {
+        self.callbacks.query_no_params(QueryType::PlaylistCatalog)
     }
     fn create_playlist(&self, folder: &str, name: &str, paths: Vec<String>) -> HostResult<String> {
         let url: String = self.callbacks.query(

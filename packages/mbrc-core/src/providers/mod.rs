@@ -201,15 +201,10 @@ pub trait TrackHost {
 /// `ILibraryDataProvider`.
 pub trait LibraryHost {
     // Library - flat browse (paginated).
-    fn browse_genres(&self, offset: i32, limit: i32) -> HostResult<Page<GenreData>>;
-    fn browse_artists(
-        &self,
-        offset: i32,
-        limit: i32,
-        album_artists: bool,
-    ) -> HostResult<Page<ArtistData>>;
-    fn browse_albums(&self, offset: i32, limit: i32) -> HostResult<Page<AlbumData>>;
-    fn browse_tracks(&self, offset: i32, limit: i32) -> HostResult<Page<Track>>;
+    fn browse_genres(&self) -> HostResult<Vec<GenreData>>;
+    fn browse_artists(&self, album_artists: bool) -> HostResult<Vec<ArtistData>>;
+    fn browse_albums(&self) -> HostResult<Vec<AlbumData>>;
+    fn browse_tracks(&self) -> HostResult<Vec<Track>>;
 
     // Library - hierarchical navigation (iOS; non-paginated).
     fn genre_artists(&self, genre: &str) -> HostResult<Vec<ArtistData>>;
@@ -257,7 +252,7 @@ pub trait LibraryHost {
     /// The same fields of each path, raw as MusicBee holds them.
     fn tags_for_paths(&self, fields: Vec<i32>, paths: Vec<String>) -> HostResult<Vec<PathTags>>;
 
-    fn radio_stations(&self, offset: i32, limit: i32) -> HostResult<Page<RadioStation>>;
+    fn radio_stations(&self) -> HostResult<Vec<RadioStation>>;
 }
 
 /// Playlists and the now-playing list's mutations; the C# `IPlaylistDataProvider`.
@@ -272,12 +267,12 @@ pub trait PlaylistHost {
     fn play_all(&self, shuffle: bool) -> HostResult<()>;
 
     // Playlists.
-    fn playlists(&self, offset: i32, limit: i32) -> HostResult<Page<Playlist>>;
+    fn playlists(&self) -> HostResult<Vec<Playlist>>;
     fn play_playlist(&self, url: &str) -> HostResult<()>;
     /// A playlist's files in playlist order, with its name.
     fn playlist_files(&self, url: &str) -> HostResult<PlaylistFiles>;
     /// Every playlist with its format, for V6.
-    fn playlist_catalog(&self, offset: i32, limit: i32) -> HostResult<Page<PlaylistEntry>>;
+    fn playlist_catalog(&self) -> HostResult<Vec<PlaylistEntry>>;
     /// Creates a playlist holding `paths` and returns its url.
     fn create_playlist(&self, folder: &str, name: &str, paths: Vec<String>) -> HostResult<String>;
     fn delete_playlist(&self, url: &str) -> HostResult<()>;

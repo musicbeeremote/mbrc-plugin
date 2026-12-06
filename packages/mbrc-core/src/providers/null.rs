@@ -148,22 +148,17 @@ impl LibraryHost for NullProviders {
     fn artist_picture_thumb(&self, _artist: &str) -> HostResult<String> {
         Ok(String::new())
     }
-    fn browse_genres(&self, _offset: i32, _limit: i32) -> HostResult<Page<GenreData>> {
-        Ok(Page::default())
+    fn browse_genres(&self) -> HostResult<Vec<GenreData>> {
+        Ok(Vec::new())
     }
-    fn browse_artists(
-        &self,
-        _offset: i32,
-        _limit: i32,
-        _album_artists: bool,
-    ) -> HostResult<Page<ArtistData>> {
-        Ok(Page::default())
+    fn browse_artists(&self, _album_artists: bool) -> HostResult<Vec<ArtistData>> {
+        Ok(Vec::new())
     }
-    fn browse_albums(&self, _offset: i32, _limit: i32) -> HostResult<Page<AlbumData>> {
-        Ok(Page::default())
+    fn browse_albums(&self) -> HostResult<Vec<AlbumData>> {
+        Ok(Vec::new())
     }
-    fn browse_tracks(&self, _offset: i32, _limit: i32) -> HostResult<Page<Track>> {
-        Ok(Page::default())
+    fn browse_tracks(&self) -> HostResult<Vec<Track>> {
+        Ok(Vec::new())
     }
     fn genre_artists(&self, _genre: &str) -> HostResult<Vec<ArtistData>> {
         Ok(Vec::new())
@@ -222,8 +217,8 @@ impl LibraryHost for NullProviders {
     fn tags_for_paths(&self, _fields: Vec<i32>, _paths: Vec<String>) -> HostResult<Vec<PathTags>> {
         Ok(Vec::new())
     }
-    fn radio_stations(&self, _offset: i32, _limit: i32) -> HostResult<Page<RadioStation>> {
-        Ok(Page::default())
+    fn radio_stations(&self) -> HostResult<Vec<RadioStation>> {
+        Ok(Vec::new())
     }
 }
 
@@ -249,8 +244,8 @@ impl PlaylistHost for NullProviders {
     fn play_all(&self, _shuffle: bool) -> HostResult<()> {
         Ok(())
     }
-    fn playlists(&self, _offset: i32, _limit: i32) -> HostResult<Page<Playlist>> {
-        Ok(Page::default())
+    fn playlists(&self) -> HostResult<Vec<Playlist>> {
+        Ok(Vec::new())
     }
     fn play_playlist(&self, _url: &str) -> HostResult<()> {
         Ok(())
@@ -258,8 +253,8 @@ impl PlaylistHost for NullProviders {
     fn playlist_files(&self, _url: &str) -> HostResult<PlaylistFiles> {
         Ok(PlaylistFiles::default())
     }
-    fn playlist_catalog(&self, _offset: i32, _limit: i32) -> HostResult<Page<PlaylistEntry>> {
-        Ok(Page::default())
+    fn playlist_catalog(&self) -> HostResult<Vec<PlaylistEntry>> {
+        Ok(Vec::new())
     }
     fn create_playlist(
         &self,

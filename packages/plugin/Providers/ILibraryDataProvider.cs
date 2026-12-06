@@ -15,12 +15,8 @@ namespace MusicBeePlugin.Providers
     {
         // Radio Stations
 
-        /// <summary>
-        ///     Gets radio stations from the library.
-        /// </summary>
-        /// <param name="offset">Number of stations to skip</param>
-        /// <param name="limit">Maximum number of stations to return</param>
-        List<RadioStation> GetRadioStations(int offset = 0, int limit = 4000);
+        /// <summary>Every radio station in the library; the core pages it.</summary>
+        List<RadioStation> GetRadioStations();
 
         // Browse Operations
 
@@ -28,34 +24,26 @@ namespace MusicBeePlugin.Providers
         ///     Browses all genres in the library.
         ///     Uses yield return for streaming results and proper query cleanup.
         /// </summary>
-        /// <param name="offset">Number of genres to skip</param>
-        /// <param name="limit">Maximum number of genres to return</param>
-        IEnumerable<GenreData> BrowseGenres(int offset = 0, int limit = 4000);
+        IEnumerable<GenreData> BrowseGenres();
 
         /// <summary>
         ///     Browses all artists in the library.
         ///     Uses yield return for streaming results and proper query cleanup.
         /// </summary>
-        /// <param name="offset">Number of artists to skip</param>
-        /// <param name="limit">Maximum number of artists to return</param>
         /// <param name="albumArtists">If true, returns album artists; otherwise returns track artists</param>
-        IEnumerable<ArtistData> BrowseArtists(int offset = 0, int limit = 4000, bool albumArtists = false);
+        IEnumerable<ArtistData> BrowseArtists(bool albumArtists = false);
 
         /// <summary>
         ///     Browses all albums in the library.
         ///     Returns List because deduplication requires Distinct operation.
         /// </summary>
-        /// <param name="offset">Number of albums to skip</param>
-        /// <param name="limit">Maximum number of albums to return</param>
-        List<AlbumData> BrowseAlbums(int offset = 0, int limit = 4000);
+        List<AlbumData> BrowseAlbums();
 
         /// <summary>
         ///     Browses all tracks in the library.
         ///     Uses yield return for streaming results and proper query cleanup.
         /// </summary>
-        /// <param name="offset">Number of tracks to skip</param>
-        /// <param name="limit">Maximum number of tracks to return</param>
-        IEnumerable<Track> BrowseTracks(int offset = 0, int limit = 4000);
+        IEnumerable<Track> BrowseTracks();
 
         // Hierarchical Navigation: the music library only, never Inbox,
         // Podcasts, Audiobooks or Videos.

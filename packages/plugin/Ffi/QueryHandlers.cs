@@ -61,9 +61,9 @@ namespace MusicBeePlugin.Ffi
                 case QueryType.NowPlayingRating: return Reply(_track.GetNowPlayingRating() ?? string.Empty);
                 case QueryType.NowPlayingLfmRating: return Reply(_track.GetNowPlayingLastfmStatus().ToString());
                 case QueryType.PluginVersion: return Reply(_userSettings.CurrentVersion ?? string.Empty);
-                case QueryType.PlaylistList: return Reply(BuildPlaylists(Page(p)));
+                case QueryType.PlaylistList: return Reply((_playlist.GetPlaylists() ?? Enumerable.Empty<Playlist>()).ToList());
                 case QueryType.PlaylistTracks: return Reply(_playlist.GetPlaylistFiles(Q(p).query));
-                case QueryType.PlaylistCatalog: return Reply(BuildPlaylistCatalog(Page(p)));
+                case QueryType.PlaylistCatalog: return Reply((_playlist.GetPlaylistCatalog() ?? Enumerable.Empty<PlaylistEntry>()).ToList());
                 case QueryType.PlaylistCreate: return Reply(BuildCreatedPlaylist(Msgpack.Deserialize<PlaylistCreateParams>(p)));
                 case QueryType.NowPlayingList: return Reply(BuildNowPlayingList(Page(p), ordered: false));
                 case QueryType.NowPlayingListOrdered: return Reply(BuildNowPlayingList(Page(p), ordered: true));
@@ -74,11 +74,11 @@ namespace MusicBeePlugin.Ffi
                 case QueryType.PodcastEpisodes: return Reply(BuildEpisodes(Msgpack.Deserialize<PodcastEpisodesParams>(p)));
                 case QueryType.PodcastEpisode: return Reply(BuildEpisode(Msgpack.Deserialize<PodcastEpisodeParams>(p)));
                 case QueryType.PodcastArtwork: return Reply(_podcast.GetSubscriptionArtwork(Q(p).query));
-                case QueryType.RadioStations: return Reply(BuildRadioStations(Page(p)));
-                case QueryType.LibraryBrowseGenres: return Reply(BuildBrowseGenres(Page(p)));
-                case QueryType.LibraryBrowseArtists: return Reply(BuildBrowseArtists(Msgpack.Deserialize<BrowseParams>(p)));
-                case QueryType.LibraryBrowseAlbums: return Reply(BuildBrowseAlbums(Page(p)));
-                case QueryType.LibraryBrowseTracks: return Reply(BuildBrowseTracks(Page(p)));
+                case QueryType.RadioStations: return Reply(_library.GetRadioStations());
+                case QueryType.LibraryBrowseGenres: return Reply(_library.BrowseGenres().ToList());
+                case QueryType.LibraryBrowseArtists: return Reply(_library.BrowseArtists(Msgpack.Deserialize<BrowseParams>(p).album_artists).ToList());
+                case QueryType.LibraryBrowseAlbums: return Reply(_library.BrowseAlbums());
+                case QueryType.LibraryBrowseTracks: return Reply(_library.BrowseTracks().ToList());
                 case QueryType.LibraryGenreArtists: return Reply(BuildGenreArtists(Q(p)));
                 case QueryType.LibraryArtistAlbums: return Reply(BuildArtistAlbums(Q(p)));
                 case QueryType.LibraryAlbumTracks: return Reply(BuildAlbumTracks(Q(p)));
@@ -156,12 +156,6 @@ namespace MusicBeePlugin.Ffi
 
         private OutputDevices BuildOutputDevices() => _player.GetOutputDevices() ?? new OutputDevices();
 
-        private Page<Playlist> BuildPlaylists(PaginationParams p) =>
-            Paginate(_playlist.GetPlaylists(), p.offset, p.limit);
-
-        private Page<PlaylistEntry> BuildPlaylistCatalog(PaginationParams p) =>
-            Paginate(_playlist.GetPlaylistCatalog(), p.offset, p.limit);
-
         /// <summary>A write answered as a query, because the caller needs the new url back.</summary>
         private string BuildCreatedPlaylist(PlaylistCreateParams p)
         {
@@ -207,21 +201,6 @@ namespace MusicBeePlugin.Ffi
 
         private List<PodcastEpisode> BuildEpisode(PodcastEpisodeParams p) =>
             _podcast.GetEpisode(p.id, p.index);
-
-        private Page<RadioStation> BuildRadioStations(PaginationParams p) =>
-            Paginate(_library.GetRadioStations(0, FetchAll), p.offset, p.limit);
-
-        private Page<GenreData> BuildBrowseGenres(PaginationParams p) =>
-            Paginate(_library.BrowseGenres(0, FetchAll), p.offset, p.limit);
-
-        private Page<ArtistData> BuildBrowseArtists(BrowseParams p) =>
-            Paginate(_library.BrowseArtists(0, FetchAll, p.album_artists), p.offset, p.limit);
-
-        private Page<AlbumData> BuildBrowseAlbums(PaginationParams p) =>
-            Paginate(_library.BrowseAlbums(0, FetchAll), p.offset, p.limit);
-
-        private Page<Track> BuildBrowseTracks(PaginationParams p) =>
-            Paginate(_library.BrowseTracks(0, FetchAll), p.offset, p.limit);
 
         private List<ArtistData> BuildGenreArtists(QueryParams p) =>
             (_library.GetGenreArtists(p.query ?? string.Empty) ?? Enumerable.Empty<ArtistData>()).ToList();
@@ -285,28 +264,5 @@ namespace MusicBeePlugin.Ffi
         private static QueryReply Reply<T>(T value) => QueryReply.Of(value);
         private static PaginationParams Page(byte[] p) => Msgpack.Deserialize<PaginationParams>(p);
         private static QueryParams Q(byte[] p) => Msgpack.Deserialize<QueryParams>(p);
-
-        /// <summary>
-        ///     Pass to a provider's (offset, limit) to request the entire
-        ///     collection. MusicBee's lookup/list APIs can't page at the source,
-        ///     so we fetch all and slice here (matching the shipped plugin).
-        /// </summary>
-        private const int FetchAll = int.MaxValue;
-
-        /// <summary>
-        ///     Materialize the full result, slice to the requested page, and
-        ///     report the true total. This is the shipped PagedResponseHelper
-        ///     semantics: <c>total</c> is the full count, not an
-        ///     <c>offset + pageCount</c> approximation (which broke paging past
-        ///     the first page). <c>limit &lt;= 0</c> means "the rest from offset".
-        ///     Providers now yield the DTO directly, so there is no per-item map.
-        /// </summary>
-        private static Page<T> Paginate<T>(IEnumerable<T> source, int offset, int limit)
-        {
-            var all = (source ?? Enumerable.Empty<T>()).ToList();
-            var take = limit > 0 ? limit : all.Count;
-            var data = all.Skip(offset).Take(take).ToList();
-            return new Page<T> { offset = offset, limit = limit, total = all.Count, data = data };
-        }
     }
 }

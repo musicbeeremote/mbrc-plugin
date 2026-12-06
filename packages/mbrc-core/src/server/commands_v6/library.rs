@@ -83,7 +83,7 @@ fn genres(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpR
     let (offset, limit) = page_args(data)?;
     let mut all = match cache.and_then(MetadataCache::genre_counts) {
         Some(counts) => genre_data(counts),
-        None => flat_list(cache, KEY_BROWSE_GENRES, || p.browse_genres(0, 0))?,
+        None => flat_list(cache, KEY_BROWSE_GENRES, || p.browse_genres())?,
     };
     let needle = needle(data)?;
     if let Some(n) = &needle {
@@ -171,7 +171,7 @@ fn artists(
         (Some(counts), _) => artist_data(counts),
         (None, Some(genre)) => p.genre_artists(genre).map_err(host_error)?,
         (None, None) => flat_list(cache, &key_browse_artists(album_artists), || {
-            p.browse_artists(0, 0, album_artists)
+            p.browse_artists(album_artists)
         })?,
     };
     let needle = needle(data)?;
@@ -252,7 +252,7 @@ fn albums(
             own.extend(appearances(cache, artist, &own));
             own
         }
-        None => flat_list(cache, KEY_BROWSE_ALBUMS, || p.browse_albums(0, 0))?,
+        None => flat_list(cache, KEY_BROWSE_ALBUMS, || p.browse_albums())?,
     };
 
     // Derived from the tracks' own tags, since the album lookup carries no year.
@@ -536,13 +536,9 @@ fn albums_the_tags_name(cache: Option<&MetadataCache>, artist: &str) -> Vec<Albu
 
 fn radio(data: &Value, p: &dyn Providers) -> OpResult {
     let (offset, limit) = page_args(data)?;
-    // Radio is provider-paginated (no cache), so pass the window straight through.
-    let page = p
-        .radio_stations(offset as i32, limit as i32)
-        .map_err(host_error)?;
-    let total = page.total.max(0) as usize;
-    let items = page
-        .data
+    let all = p.radio_stations().map_err(host_error)?;
+    let total = all.len();
+    let items = slice(all, offset, limit)
         .into_iter()
         .map(|r| RadioRow {
             name: r.name,
@@ -872,12 +868,7 @@ fn rank_by_relevance<T>(all: &mut [T], needle: &str, name: impl Fn(&T) -> &str +
     all.sort_by_key(|entry| relevance(name(entry), needle));
 }
 
-/// Slice a full list to `[offset, offset+limit)` (`limit <= 0` = to the end).
-pub(super) fn slice<T>(all: Vec<T>, offset: i64, limit: i64) -> Vec<T> {
-    let start = (offset.max(0) as usize).min(all.len());
-    let take = if limit > 0 { limit as usize } else { all.len() };
-    all.into_iter().skip(start).take(take).collect()
-}
+pub(super) use crate::protocol::messages::slice;
 
 /// Other artists' records `artist` is credited on, which MusicBee's album
 /// lookup cannot report: it files a track under its display string only.
@@ -910,14 +901,14 @@ fn appearances(cache: Option<&MetadataCache>, artist: &str, own: &[AlbumData]) -
 fn flat_list<T, F>(cache: Option<&MetadataCache>, key: &str, fetch: F) -> Result<Vec<T>, V6Error>
 where
     T: Serialize + DeserializeOwned + Default,
-    F: FnOnce() -> crate::providers::HostResult<Page<T>>,
+    F: FnOnce() -> crate::providers::HostResult<Vec<T>>,
 {
     if let Some(c) = cache
         && let Some(page) = c.get::<Page<T>>(key)
     {
         return Ok(page.data);
     }
-    let page = fetch().map_err(host_error)?;
+    let page = Page::of(fetch().map_err(host_error)?, 0, 0);
     if let Some(c) = cache {
         c.put(key, &page);
     }
