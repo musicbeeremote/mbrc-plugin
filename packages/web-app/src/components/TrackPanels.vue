@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { onClickOutside, usePreferredReducedMotion } from '@vueuse/core'
+import { usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import IconCheck from '~icons/lucide/check'
@@ -73,8 +73,6 @@ const showOutput = ref(false)
 const showPlayback = ref(false)
 const showSleep = ref(false)
 
-const outputRoot = ref<HTMLElement | null>(null)
-const playbackRoot = ref<HTMLElement | null>(null)
 const lyricsBox = ref<HTMLElement | null>(null)
 
 const outputTrigger = ref<HTMLElement | null>(null)
@@ -160,8 +158,6 @@ const detailRows = computed(() => {
 const trackTitle = computed(() => player.track?.title ?? t('player.nothingPlaying'))
 
 // A popover that survives a tap elsewhere has to be dismissed twice.
-onClickOutside(outputRoot, () => (showOutput.value = false))
-onClickOutside(playbackRoot, () => (showPlayback.value = false))
 </script>
 
 <template>
@@ -198,7 +194,7 @@ onClickOutside(playbackRoot, () => (showPlayback.value = false))
         {{ $t('player.panel.tags') }}
       </button>
 
-      <div v-if="showPlaybackMenu" ref="playbackRoot" class="relative">
+      <div v-if="showPlaybackMenu" class="relative">
         <button
           ref="playbackTrigger"
           :class="[
@@ -221,7 +217,7 @@ onClickOutside(playbackRoot, () => (showPlayback.value = false))
           role="menu"
           :aria-label="$t('player.panel.playback')"
           @keydown="playbackKeys.onKeydown"
-          class="absolute right-0 bottom-full z-10 mb-1 w-60 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
+          class="pop-in absolute right-0 bottom-full z-10 mb-1 w-60 origin-bottom-right overflow-hidden rounded-control border border-surface-2 bg-surface py-1 shadow-lg"
         >
           <template v-if="permissions.can(Capability.Modes)">
             <button
@@ -274,7 +270,7 @@ onClickOutside(playbackRoot, () => (showPlayback.value = false))
         </div>
       </div>
 
-      <div v-if="permissions.can(Capability.Output)" ref="outputRoot" class="relative">
+      <div v-if="permissions.can(Capability.Output)" class="relative">
         <button
           ref="outputTrigger"
           :class="[
@@ -295,7 +291,7 @@ onClickOutside(playbackRoot, () => (showPlayback.value = false))
           role="menu"
           :aria-label="$t('player.panel.output')"
           @keydown="outputKeys.onKeydown"
-          class="absolute right-0 bottom-full z-10 mb-1 w-60 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
+          class="pop-in absolute right-0 bottom-full z-10 mb-1 w-60 origin-bottom-right overflow-hidden rounded-control border border-surface-2 bg-surface py-1 shadow-lg"
         >
           <p v-if="output.outputs.devices.length === 0" class="px-3 py-2 text-2xs text-outline">
             {{ $t('player.empty.outputs') }}

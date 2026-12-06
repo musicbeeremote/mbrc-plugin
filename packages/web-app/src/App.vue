@@ -292,7 +292,7 @@ function onPaired() {
 
   <!-- Installed, the app draws under the status bar (iOS asks for that, so the
        artwork reaches the top edge), so the shell keeps the inset clear. -->
-  <div v-else-if="ready" class="flex h-full flex-col pt-[env(safe-area-inset-top)]">
+  <div v-else-if="ready" class="relative flex h-full flex-col pt-[env(safe-area-inset-top)]">
     <a
       href="#main"
       @click.prevent="skipToMain"
@@ -300,9 +300,12 @@ function onPaired() {
     >
       {{ $t('common.nav.skip') }}
     </a>
+    <!-- Floats rather than taking a row: most drops last a second, and a row
+         that comes and goes moves the whole app under the reader's finger. -->
     <p
       v-if="link === 'retrying'"
-      class="bg-surface-2 p-1.5 text-center text-2xs tracking-wide text-ink-soft"
+      class="fade-in pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+0.5rem)] z-40 mx-auto w-fit rounded-full bg-surface-2 px-3 py-1 text-2xs tracking-wide text-ink-soft shadow-lg"
+      role="status"
     >
       {{ $t('common.state.reconnecting') }}
     </p>

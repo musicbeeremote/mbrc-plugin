@@ -105,7 +105,7 @@ const onGridScroll = useGridPaging({
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div class="relative flex h-full flex-col">
     <h1 class="sr-only">{{ $t('common.nav.media') }}</h1>
     <!-- Only the categories that hold anything: an empty tab is a dead end. -->
     <nav
@@ -291,11 +291,7 @@ const onGridScroll = useGridPaging({
       {{ $t('media.failed', { reason: media.error }) }}
     </p>
 
-    <p
-      v-if="media.loadingAlbums || media.loadingTracks"
-      class="shrink-0 p-2 text-center text-2xs text-outline"
-      role="status"
-    >
+    <p v-if="media.loadingAlbums || media.loadingTracks" class="loading-pill" role="status">
       {{ $t('common.state.loading') }}
     </p>
   </div>

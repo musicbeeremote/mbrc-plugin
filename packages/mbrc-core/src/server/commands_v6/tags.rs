@@ -556,7 +556,7 @@ mod tests {
         m.field_names.extend([(32, "Artist".to_string())]);
         let out = run("tag_fields", json!({}), &m).unwrap();
         assert_eq!(field(&out, "artist")["name"], "Artist");
-        assert_eq!(field(&out, "artist_display")["name"], "Display artist");
+        assert_eq!(field(&out, "artist_display")["name"], "Display Artist");
     }
 
     #[test]

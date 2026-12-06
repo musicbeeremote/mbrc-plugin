@@ -212,6 +212,138 @@ html {
     height: 2.75rem;
     translate: -50% -50%;
   }
+
+  /* The "tap again to confirm" beside an armed button. It floats off the
+     button's left edge so arming never widens the button and moves its
+     neighbours out from under the finger; the button's own label says it. */
+  .armed-label {
+    position: absolute;
+    top: 50%;
+    right: 100%;
+    margin-right: 0.25rem;
+    translate: 0 -50%;
+    border-radius: var(--radius-control);
+    padding: 0.25rem 0.5rem;
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    white-space: nowrap;
+    pointer-events: none;
+    transition: opacity 120ms ease-out;
+  }
+
+  /* "Loading" over the foot of a list rather than under it: a row of its own
+     would shrink the list on every page read and jump the rows being read. */
+  .loading-pill {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0.5rem;
+    margin-inline: auto;
+    width: fit-content;
+    border-radius: 9999px;
+    background: var(--mbrc-surface-2);
+    padding: 0.25rem 0.75rem;
+    font-size: var(--text-2xs);
+    line-height: var(--text-2xs--line-height);
+    color: var(--mbrc-outline);
+    pointer-events: none;
+  }
+}
+
+@starting-style {
+  .armed-label {
+    opacity: 0;
+  }
+}
+
+/* A menu grows out of the corner it is anchored to; the element sets that
+   corner with an `origin-*` utility. Entry only: a menu that has been dismissed
+   should be out of the way at once. */
+.pop-in {
+  transition:
+    opacity 120ms ease-out,
+    scale 120ms ease-out;
+}
+
+@starting-style {
+  .pop-in {
+    opacity: 0;
+    scale: 0.95;
+  }
+}
+
+.fade-in {
+  transition: opacity 180ms ease-out;
+}
+
+@starting-style {
+  .fade-in {
+    opacity: 0;
+  }
+}
+
+/* `PanelSheet`'s dialog: a sheet slides up from the foot of a phone, a dialog
+   fades in on a desktop. Closing runs the same rules back, which only works
+   because `display` and `overlay` are held until the slide has finished. */
+.sheet {
+  translate: 0 100%;
+  transition:
+    translate 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    display 260ms allow-discrete,
+    overlay 260ms allow-discrete;
+}
+
+.sheet[open] {
+  translate: 0 0;
+}
+
+@starting-style {
+  .sheet[open] {
+    translate: 0 100%;
+  }
+}
+
+.sheet::backdrop {
+  background-color: rgb(0 0 0 / 0);
+  transition:
+    background-color 260ms ease-out,
+    display 260ms allow-discrete,
+    overlay 260ms allow-discrete;
+}
+
+.sheet[open]::backdrop {
+  background-color: rgb(0 0 0 / 0.4);
+}
+
+@starting-style {
+  .sheet[open]::backdrop {
+    background-color: rgb(0 0 0 / 0);
+  }
+}
+
+@media (width >= 40rem) {
+  .sheet {
+    translate: none;
+    opacity: 0;
+    scale: 0.96;
+    transition:
+      opacity 180ms ease-out,
+      scale 180ms ease-out,
+      display 180ms allow-discrete,
+      overlay 180ms allow-discrete;
+  }
+
+  .sheet[open] {
+    translate: none;
+    opacity: 1;
+    scale: 1;
+  }
+
+  @starting-style {
+    .sheet[open] {
+      opacity: 0;
+      scale: 0.96;
+    }
+  }
 }
 
 /* Times, durations and counts must not reflow as they count up. */

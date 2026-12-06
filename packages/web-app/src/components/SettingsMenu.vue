@@ -73,23 +73,14 @@ function toggle() {
   if (open.value) place()
 }
 
-function onDocumentPointerDown(event: PointerEvent) {
-  if (!open.value) return
-  const target = event.target as Node
-  if (trigger.value?.contains(target) || panel.value?.contains(target)) return
-  open.value = false
-}
-
 function onResize() {
   open.value = false
 }
 
 onMounted(() => {
-  document.addEventListener('pointerdown', onDocumentPointerDown, true)
   window.addEventListener('resize', onResize)
 })
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   window.removeEventListener('resize', onResize)
 })
 </script>
@@ -121,7 +112,7 @@ onBeforeUnmount(() => {
       ref="panel"
       role="menu"
       :aria-label="$t('common.settings.label')"
-      class="fixed z-50 w-64 overflow-hidden rounded-control border border-surface-2 bg-surface/85 p-1 backdrop-blur-md shadow-lg"
+      class="pop-in fixed z-50 w-64 origin-bottom-left overflow-hidden rounded-control border border-surface-2 bg-surface p-1 shadow-lg"
       :style="{ left: `${at.left}px`, bottom: `${at.bottom}px` }"
       @keydown="onKeydown"
     >

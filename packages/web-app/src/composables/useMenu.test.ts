@@ -153,3 +153,48 @@ describe('a menu on the keyboard', () => {
     expect(menu.focused()).toBe('Speakers')
   })
 })
+
+describe('a menu under a pointer', () => {
+  /** A press and the click it ends in, as a tap delivers them. */
+  function tap(target: Element | null) {
+    target?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+    target?.dispatchEvent(click)
+    return click
+  }
+
+  it('closes on a tap outside without the tap acting on what it landed on', async () => {
+    const menu = setUp()
+    await menu.openMenu()
+    let reached = false
+    document.querySelector('#elsewhere')?.addEventListener('click', () => (reached = true))
+
+    const click = tap(document.querySelector('#elsewhere'))
+
+    expect(menu.open.value).toBe(false)
+    expect(reached).toBe(false)
+    expect(click.defaultPrevented).toBe(true)
+  })
+
+  it('lets the next tap through once the menu is closed', async () => {
+    const menu = setUp()
+    await menu.openMenu()
+    tap(document.querySelector('#elsewhere'))
+    let reached = false
+    document.querySelector('#elsewhere')?.addEventListener('click', () => (reached = true))
+
+    tap(document.querySelector('#elsewhere'))
+
+    expect(reached).toBe(true)
+  })
+
+  it('stays open for a tap on one of its own items', async () => {
+    const menu = setUp()
+    await menu.openMenu()
+
+    const click = tap(document.querySelector('[role="menuitem"]'))
+
+    expect(menu.open.value).toBe(true)
+    expect(click.defaultPrevented).toBe(false)
+  })
+})

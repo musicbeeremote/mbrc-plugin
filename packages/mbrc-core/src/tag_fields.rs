@@ -91,7 +91,7 @@ const fn credits(key: &'static str, form: Form, listed: bool) -> TagField {
 /// display artist.
 const fn display_artist() -> TagField {
     TagField {
-        name: Some("Display artist"),
+        name: Some("Display Artist"),
         ..field("artist_display", DISPLAY_ARTIST, Multi::Never)
     }
 }

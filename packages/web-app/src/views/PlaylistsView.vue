@@ -326,14 +326,16 @@ const summary = computed(() => {
         </button>
         <button
           v-if="permissions.can(Capability.PlaylistEdit)"
-          class="flex items-center gap-1 rounded-control p-2 text-xs transition-colors hover:bg-surface-2/60"
+          class="relative rounded-control p-2 transition-colors hover:bg-surface-2/60"
           :class="deleteArmed ? 'text-danger' : 'text-ink-soft'"
           :aria-label="deleteArmed ? $t('playlists.action.deleteConfirm') : $t('playlists.action.delete')"
           :title="$t('playlists.action.delete')"
           @click="deleteOpen"
         >
           <IconTrash class="size-4" />
-          <span v-if="deleteArmed">{{ $t('playlists.action.deleteConfirm') }}</span>
+          <span v-if="deleteArmed" class="armed-label bg-danger text-on-danger" aria-hidden="true">
+            {{ $t('playlists.action.deleteConfirm') }}
+          </span>
         </button>
         <button
           v-if="permissions.can(Capability.QueueReplace)"

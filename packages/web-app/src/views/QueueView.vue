@@ -331,13 +331,15 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         </button>
         <button
           v-if="queue.total > 0 && permissions.can(Capability.QueueEdit)"
-          class="tap-target flex items-center gap-1 rounded-control p-1 text-xs transition-colors"
+          class="tap-target rounded-control p-1 transition-colors"
           :class="clearArmed ? 'text-accent' : 'text-outline hover:text-ink'"
           :aria-label="clearArmed ? $t('queue.action.clearConfirm') : $t('queue.action.clear')"
           @click="clearQueue"
         >
           <IconTrash class="size-4" />
-          <span v-if="clearArmed">{{ $t('queue.action.clearConfirm') }}</span>
+          <span v-if="clearArmed" class="armed-label bg-accent text-on-accent" aria-hidden="true">
+            {{ $t('queue.action.clearConfirm') }}
+          </span>
         </button>
         <button
           v-if="queue.total > 0 && permissions.can(Capability.PlaylistEdit)"

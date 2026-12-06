@@ -212,7 +212,8 @@ watch(term, (value) => {
 /** What the pane is showing: the scope drilled into, else the level itself. */
 const heading = computed(() => {
   const { album, artist, genre } = library.scope
-  return album ?? artist ?? genre ?? t(`library.tab.${library.level}`)
+  const albumArtists = at.value.albumArtists && library.level === LibraryLevel.Artists
+  return album ?? artist ?? genre ?? t(albumArtists ? 'library.albumArtists.label' : `library.tab.${library.level}`)
 })
 
 /** Only an album has more to say than its name. */
@@ -299,7 +300,7 @@ const onGridScroll = useGridPaging({
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div class="relative flex h-full flex-col">
     <h1 class="sr-only">{{ $t('common.nav.library') }}</h1>
     <!-- The four levels, which are also the four tabs the Android app has. -->
     <nav class="flex flex-wrap border-b border-surface-2" :aria-label="$t('common.nav.library')">
@@ -589,11 +590,7 @@ const onGridScroll = useGridPaging({
       :hint="hintKey ? $t(hintKey) : undefined"
     />
 
-    <p
-      v-if="library.loading"
-      class="shrink-0 p-2 text-center text-2xs text-outline"
-      role="status"
-    >
+    <p v-if="library.loading" class="loading-pill" role="status">
       {{ $t('common.state.loading') }}
     </p>
   </div>

@@ -45,7 +45,7 @@ const trigger = ref<HTMLElement | null>(null)
 /** Where the menu was opened from, when that was a point rather than the button. */
 const from = ref<{ top: number; left: number } | null>(null)
 const menu = ref<HTMLElement | null>(null)
-const at = ref({ top: 0, left: 0 })
+const at = ref({ top: 0, left: 0, below: true })
 const { onKeydown } = useMenu({ open, trigger, menu })
 
 /** Matches `w-44`, and the gap the menu keeps from the window's edges. */
@@ -89,6 +89,7 @@ function place() {
   if (!anchor) return
   const below = anchor.top + menuHeight.value + MARGIN < window.innerHeight
   at.value = {
+    below,
     top: below ? anchor.top + 4 : anchor.top - menuHeight.value - 4,
     left: Math.max(
       MARGIN,
@@ -129,15 +130,6 @@ function choosePlaylist() {
   emit('playlist')
 }
 
-// A menu that survives a tap elsewhere is a menu that has to be dismissed
-// twice. Capture, so a click on a row underneath closes it before that row acts.
-function onDocumentPointerDown(event: PointerEvent) {
-  if (!open.value) return
-  const target = event.target as Node
-  if (trigger.value?.contains(target) || menu.value?.contains(target)) return
-  open.value = false
-}
-
 // Anchored to a button that scrolls, so the menu closes rather than drifting
 // away from the row it belongs to.
 function onScroll() {
@@ -145,12 +137,10 @@ function onScroll() {
 }
 
 onMounted(() => {
-  document.addEventListener('pointerdown', onDocumentPointerDown, true)
   window.addEventListener('scroll', onScroll, true)
   window.addEventListener('resize', onScroll)
 })
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   window.removeEventListener('scroll', onScroll, true)
   window.removeEventListener('resize', onScroll)
 })
@@ -179,7 +169,8 @@ onBeforeUnmount(() => {
         ref="menu"
         role="menu"
         :aria-label="label"
-        class="fixed z-50 w-44 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
+        class="pop-in fixed z-50 w-44 overflow-hidden rounded-control border border-surface-2 bg-surface py-1 shadow-lg"
+        :class="at.below ? 'origin-top-right' : 'origin-bottom-right'"
         :style="{ top: `${at.top}px`, left: `${at.left}px` }"
         @keydown="onKeydown"
       >

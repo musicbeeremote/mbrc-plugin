@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { ref } from 'vue'
 
 import IconAsc from '~icons/lucide/arrow-up'
 import IconDesc from '~icons/lucide/arrow-down'
@@ -28,7 +28,6 @@ defineProps<{
 const emit = defineEmits<{ select: [field: string]; toggle: [] }>()
 
 const open = ref(false)
-const root = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLElement | null>(null)
 const menu = ref<HTMLElement | null>(null)
 const { onKeydown } = useMenu({ open, trigger, menu })
@@ -38,21 +37,10 @@ function choose(field: string) {
   emit('select', field)
 }
 
-function onDocumentPointerDown(event: PointerEvent) {
-  if (!open.value) return
-  if (!root.value?.contains(event.target as Node)) open.value = false
-}
-
-onMounted(() => {
-  document.addEventListener('pointerdown', onDocumentPointerDown, true)
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
-})
 </script>
 
 <template>
-  <div ref="root" class="relative shrink-0">
+  <div class="relative shrink-0">
     <button
       ref="trigger"
       class="tap-target rounded-control p-2 transition-colors"
@@ -71,7 +59,7 @@ onBeforeUnmount(() => {
       ref="menu"
       role="menu"
       :aria-label="label"
-      class="absolute right-0 z-10 mt-1 w-48 overflow-hidden rounded-control border border-surface-2 bg-surface/85 py-1 backdrop-blur-md shadow-lg"
+      class="pop-in absolute right-0 z-10 mt-1 w-48 origin-top-right overflow-hidden rounded-control border border-surface-2 bg-surface py-1 shadow-lg"
       @keydown="onKeydown"
     >
       <button

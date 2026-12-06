@@ -1,11 +1,13 @@
 /**
- * Keyboard behaviour for a menu opened from a button.
+ * Keyboard and pointer behaviour for a menu opened from a button.
  *
  * Opening moves focus to the first item. ArrowUp and ArrowDown step through the
  * items and wrap, Home and End jump to either end. Escape and Tab close the menu
  * and put focus back on the button, as does any close while focus was inside
- * it, so choosing an item does not drop focus on the page body. A close from a
- * tap elsewhere leaves focus where the tap put it.
+ * it, so choosing an item does not drop focus on the page body.
+ *
+ * A press outside the button and the menu closes it and swallows the click it
+ * ends in, so a dismissing tap does not also act on what lies underneath.
  *
  * The menu is often teleported to the body, so Tab from its last item would
  * land at the end of the document rather than after the button: closing on Tab
@@ -20,6 +22,9 @@ import type { Ref } from 'vue'
 
 /** What counts as an item. A disabled one is skipped, as a menu skips it. */
 const ITEM_SELECTOR = '[role^="menuitem"]:not([disabled])'
+
+/** How long a dismissing press's click may take to arrive; one that became a scroll never does. */
+const DISMISS_CLICK_WINDOW_MS = 600
 
 export interface MenuRefs {
   open: Ref<boolean>
@@ -115,9 +120,34 @@ export function useMenu({ open, trigger, menu }: MenuRefs): Menu {
     if (event.key === 'Escape' && open.value) close()
   }
 
-  onMounted(() => document.addEventListener('keydown', onDocumentKeydown))
+  /** Until when the click ending a dismissing press is swallowed. */
+  let swallowUntil = 0
+
+  function onDocumentPointerDown(event: PointerEvent) {
+    swallowUntil = 0
+    if (!open.value) return
+    const target = event.target as Node
+    if (trigger.value?.contains(target) || menu.value?.contains(target)) return
+    close()
+    swallowUntil = event.timeStamp + DISMISS_CLICK_WINDOW_MS
+  }
+
+  function onDocumentClick(event: MouseEvent) {
+    if (event.timeStamp > swallowUntil) return
+    swallowUntil = 0
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  onMounted(() => {
+    document.addEventListener('keydown', onDocumentKeydown)
+    document.addEventListener('pointerdown', onDocumentPointerDown, true)
+    document.addEventListener('click', onDocumentClick, true)
+  })
   onBeforeUnmount(() => {
     document.removeEventListener('keydown', onDocumentKeydown)
+    document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+    document.removeEventListener('click', onDocumentClick, true)
     observer?.disconnect()
   })
 

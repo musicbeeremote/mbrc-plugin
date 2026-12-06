@@ -190,8 +190,10 @@ function cycleRepeat() {
         <p class="truncate text-xl leading-tight font-semibold tracking-tight">
           {{ player.track?.title || $t('player.nothingPlaying') }}
         </p>
-        <p class="truncate text-sm text-ink-soft"><ArtistLinks :track="player.track" /></p>
-        <p class="truncate text-xs text-outline">{{ player.track?.album }}</p>
+        <!-- A line holds its height when empty, so a stream or an albumless
+             track does not resize the art above it. -->
+        <p class="min-h-lh truncate text-sm text-ink-soft"><ArtistLinks :track="player.track" /></p>
+        <p class="min-h-lh truncate text-xs text-outline">{{ player.track?.album }}</p>
       </div>
 
       <!-- Rows used together sit closer than the groups do, so the pane reads as
@@ -199,31 +201,37 @@ function cycleRepeat() {
            transport, volume with the track's rating. -->
       <div class="flex w-full max-w-sm flex-col items-center gap-2 lg:max-w-lg">
         <!-- A stream has no length, so there is no position to show or seek to.
-             A bar pinned at zero under a rising clock is worse than no bar. -->
-        <div v-if="isLive" class="flex w-full items-center justify-center gap-2">
-          <span class="size-1.5 rounded-full bg-accent"></span>
-          <span class="text-2xs font-medium tracking-wide text-accent uppercase">
-            {{ $t('player.live') }}
-          </span>
-          <span class="text-2xs tabular-nums text-outline">{{ formatDuration(seekValue) }}</span>
-        </div>
+             A bar pinned at zero under a rising clock is worse than no bar. Both
+             share one cell, the idle one hidden, so the pane keeps its height. -->
+        <div class="grid w-full">
+          <div
+            class="flex w-full items-center justify-center gap-2 [grid-area:1/1]"
+            :class="{ invisible: !isLive }"
+          >
+            <span class="size-1.5 rounded-full bg-accent"></span>
+            <span class="text-2xs font-medium tracking-wide text-accent uppercase">
+              {{ $t('player.live') }}
+            </span>
+            <span class="text-2xs tabular-nums text-outline">{{ formatDuration(seekValue) }}</span>
+          </div>
 
-        <div v-else class="w-full">
-          <input
-            type="range"
-            class="w-full disabled:opacity-40"
-            :aria-label="$t('player.position')"
-            :aria-valuetext="`${formatDuration(seekValue)} / ${formatDuration(player.durationMs)}`"
-            min="0"
-            :max="player.durationMs || 1"
-            v-model.number="seekValue"
-            :disabled="!player.durationMs || !permissions.can(Capability.Playback)"
-            @pointerdown="seeking = true"
-            @change="commitSeek"
-          />
-          <div class="flex justify-between text-2xs tabular-nums text-outline">
-            <span>{{ formatDuration(seekValue) }}</span>
-            <span>{{ formatDuration(player.durationMs) }}</span>
+          <div class="w-full [grid-area:1/1]" :class="{ invisible: isLive }">
+            <input
+              type="range"
+              class="w-full disabled:opacity-40"
+              :aria-label="$t('player.position')"
+              :aria-valuetext="`${formatDuration(seekValue)} / ${formatDuration(player.durationMs)}`"
+              min="0"
+              :max="player.durationMs || 1"
+              v-model.number="seekValue"
+              :disabled="!player.durationMs || !permissions.can(Capability.Playback)"
+              @pointerdown="seeking = true"
+              @change="commitSeek"
+            />
+            <div class="flex justify-between text-2xs tabular-nums text-outline">
+              <span>{{ formatDuration(seekValue) }}</span>
+              <span>{{ formatDuration(player.durationMs) }}</span>
+            </div>
           </div>
         </div>
 
@@ -378,14 +386,14 @@ function cycleRepeat() {
       tabindex="-1"
       role="dialog"
       :aria-label="$t('player.art.expanded')"
-      class="fixed inset-0 z-30 flex items-center justify-center bg-surface/95 p-6 backdrop-blur-xl"
+      class="fade-in fixed inset-0 z-30 flex items-center justify-center bg-surface/95 p-6 backdrop-blur-xl"
       @click="expanded = false"
       @keydown.esc="expanded = false"
     >
       <img
         :src="cover"
         alt=""
-        class="max-h-full max-w-full rounded-art object-contain shadow-2xl"
+        class="pop-in max-h-full max-w-full rounded-art object-contain shadow-2xl"
       />
     </div>
   </div>

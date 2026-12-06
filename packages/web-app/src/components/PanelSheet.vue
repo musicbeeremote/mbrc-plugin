@@ -73,7 +73,7 @@ onBeforeUnmount(() => {
 <template>
   <dialog
     ref="dialog"
-    class="m-0 mt-auto max-h-[85dvh] w-full max-w-none rounded-t-panel border-0 bg-surface p-0 text-ink backdrop:bg-black/40 sm:m-auto sm:max-h-[80dvh] sm:w-[34rem] sm:rounded-panel"
+    class="sheet m-0 mt-auto max-h-[85dvh] w-full max-w-none rounded-t-panel border-0 bg-surface p-0 text-ink sm:m-auto sm:max-h-[80dvh] sm:w-[34rem] sm:rounded-panel"
     @close="emit('close')"
     @click="onBackdropClick"
   >
