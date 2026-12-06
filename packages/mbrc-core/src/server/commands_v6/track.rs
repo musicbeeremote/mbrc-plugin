@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, host_error, reply, req_str};
+use super::{Ctx, OpResult, V6Error, host_error, reply, req_str};
 use crate::cover::artists::{ArtistImages, Picture};
 use crate::cover::cover_identifier;
 use crate::cover::store::{Artwork, CoverStore, PLAYING_KEY_PREFIX, track_cover_key};
@@ -36,12 +36,12 @@ use crate::providers::Providers;
 pub const OPS: &[&str] = &["track_get", "cover_get"];
 
 /// Dispatch a track/cover op. `None` if `op` is not in this domain.
-pub fn dispatch(
-    op: &str,
-    data: &Value,
-    p: &dyn Providers,
-    cover_store: Option<&CoverStore>,
-) -> Option<OpResult> {
+pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    let Ctx {
+        providers: p,
+        cover_store,
+        ..
+    } = *ctx;
     Some(match op {
         "track_get" => track_get(data, p, cover_store),
         "cover_get" => cover_get(data, cover_store),
@@ -762,8 +762,10 @@ mod tests {
         let out = dispatch(
             "track_get",
             &json!({ "src": r"C:\Music\song.mp3" }),
-            &m,
-            Some(&store),
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -792,8 +794,10 @@ mod tests {
         let out = dispatch(
             "track_get",
             &json!({ "src": r"C:\Music\song.mp3" }),
-            &m,
-            Some(&store),
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -997,7 +1001,7 @@ mod tests {
     #[test]
     fn track_get_unknown_src_is_not_found() {
         let m = MockProviders::default(); // empty tracks_detailed
-        let err = dispatch("track_get", &json!({ "src": "x" }), &m, None)
+        let err = dispatch("track_get", &json!({ "src": "x" }), &Ctx::new(&m))
             .unwrap()
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
@@ -1015,9 +1019,16 @@ mod tests {
         let m = MockProviders::default();
         let outside = dir.join("secret.txt").to_string_lossy().into_owned();
         for hash in [outside.as_str(), "../../secret.txt", "..", "ABCDEF"] {
-            let err = dispatch("cover_get", &json!({ "hash": hash }), &m, Some(&store))
-                .unwrap()
-                .unwrap_err();
+            let err = dispatch(
+                "cover_get",
+                &json!({ "hash": hash }),
+                &Ctx {
+                    cover_store: Some(&store),
+                    ..Ctx::new(&m)
+                },
+            )
+            .unwrap()
+            .unwrap_err();
             assert_eq!(err.code, ErrorCode::InvalidField, "{hash}");
         }
     }
@@ -1033,9 +1044,16 @@ mod tests {
         let m = MockProviders::default();
 
         // Hit -> image.
-        let out = dispatch("cover_get", &json!({ "hash": hash }), &m, Some(&store))
-            .unwrap()
-            .unwrap();
+        let out = dispatch(
+            "cover_get",
+            &json!({ "hash": hash }),
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(out["hash"], hash);
         assert!(out["image"].as_str().unwrap().len() > 10);
 
@@ -1043,8 +1061,10 @@ mod tests {
         let nm = dispatch(
             "cover_get",
             &json!({ "hash": hash, "client_hash": hash }),
-            &m,
-            Some(&store),
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -1055,8 +1075,10 @@ mod tests {
         let err = dispatch(
             "cover_get",
             &json!({ "hash": "da39a3ee5e6b4b0d3255bfef95601890afd80709" }),
-            &m,
-            Some(&store),
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap_err();
@@ -1066,6 +1088,6 @@ mod tests {
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = MockProviders::default();
-        assert!(dispatch("player_status", &json!({}), &m, None).is_none());
+        assert!(dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
     }
 }

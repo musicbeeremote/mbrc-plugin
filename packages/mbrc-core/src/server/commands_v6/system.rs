@@ -9,14 +9,15 @@ use serde_json::Value;
 
 use mbrc_wire::v6;
 
-use super::{OpResult, host_error, reply};
+use super::{Ctx, OpResult, host_error, reply};
 use crate::providers::Providers;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
 pub const OPS: &[&str] = &["system_info"];
 
 /// Dispatch a `system_*` op. `None` if `op` is not in this domain.
-pub fn dispatch(op: &str, _data: &Value, p: &dyn Providers) -> Option<OpResult> {
+pub fn dispatch(op: &str, _data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    let p = ctx.providers;
     Some(match op {
         "system_info" => info(p),
         _ => return None,
@@ -49,7 +50,9 @@ mod tests {
             plugin_version: "1.5.0.0".into(),
             ..Default::default()
         };
-        let out = dispatch("system_info", &json!({}), &m).unwrap().unwrap();
+        let out = dispatch("system_info", &json!({}), &Ctx::new(&m))
+            .unwrap()
+            .unwrap();
         // Unlike the V4 `pluginversion` (pinned to 1.4.1.0), V6 reports the build.
         assert_eq!(out["plugin_version"], "1.5.0.0");
         assert_eq!(out["protocol_version"], 6);
@@ -58,6 +61,6 @@ mod tests {
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = MockProviders::default();
-        assert!(dispatch("player_status", &json!({}), &m).is_none());
+        assert!(dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
     }
 }

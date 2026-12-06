@@ -14,7 +14,7 @@ use mbrc_wire::v6::ErrorCode;
 
 use super::spelling::V6Name;
 use super::{
-    OpResult, V6Error, host_error, i32_saturating, opt_bool, reply, req_i64, req_str, track,
+    Ctx, OpResult, V6Error, host_error, i32_saturating, opt_bool, reply, req_i64, req_str, track,
 };
 use crate::cover::store::CoverStore;
 use crate::nowplaying::NowPlayingCache;
@@ -35,13 +35,13 @@ pub const OPS: &[&str] = &[
 ];
 
 /// Dispatch a `now_playing_*` state op. `None` if `op` is not in this domain.
-pub fn dispatch(
-    op: &str,
-    data: &Value,
-    p: &dyn Providers,
-    now_playing: Option<&NowPlayingCache>,
-    cover_store: Option<&CoverStore>,
-) -> Option<OpResult> {
+pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    let Ctx {
+        providers: p,
+        now_playing,
+        cover_store,
+        ..
+    } = *ctx;
     Some(match op {
         "now_playing_state" => state(data, p, now_playing, cover_store),
         "now_playing_details" => details(p, now_playing),
@@ -501,7 +501,7 @@ mod tests {
     }
 
     fn run(op: &str, data: Value, m: &MockProviders) -> OpResult {
-        dispatch(op, &data, m, None, None).expect("now_playing op should be recognized")
+        dispatch(op, &data, &Ctx::new(m)).expect("now_playing op should be recognized")
     }
 
     #[test]
@@ -837,7 +837,7 @@ mod tests {
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = MockProviders::default();
-        assert!(dispatch("player_status", &json!({}), &m, None, None).is_none());
+        assert!(dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
     }
 
     #[test]
@@ -845,7 +845,7 @@ mod tests {
         let m = MockProviders::default();
         for op in OPS {
             assert!(
-                dispatch(op, &json!({ "position_ms": 0, "rating": 0, "lfm_status": "normal", "tag": "x", "value": "y" }), &m, None, None).is_some(),
+                dispatch(op, &json!({ "position_ms": 0, "rating": 0, "lfm_status": "normal", "tag": "x", "value": "y" }), &Ctx::new(&m)).is_some(),
                 "advertised op {op} is not dispatched"
             );
         }

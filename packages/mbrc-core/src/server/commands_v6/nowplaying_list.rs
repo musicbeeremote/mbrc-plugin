@@ -25,7 +25,7 @@ use serde_json::Value;
 
 use super::spelling::V6Name;
 use super::{
-    Empty, OpResult, Page, V6Error, host_error, i32_saturating, opt_bool, opt_str, page_args,
+    Ctx, Empty, OpResult, Page, V6Error, host_error, i32_saturating, opt_bool, opt_str, page_args,
     reply, req_i64, req_str, req_str_array, track,
 };
 use crate::cover::store::CoverStore;
@@ -47,14 +47,14 @@ pub const OPS: &[&str] = &[
 ];
 
 /// Dispatch a now-playing-list op. `None` if `op` is not in this domain.
-pub fn dispatch(
-    op: &str,
-    data: &Value,
-    p: &dyn Providers,
-    now_playing: Option<&NowPlayingCache>,
-    cover_store: Option<&CoverStore>,
-    cache: Option<&MetadataCache>,
-) -> Option<OpResult> {
+pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    let Ctx {
+        providers: p,
+        now_playing,
+        cover_store,
+        metadata_cache: cache,
+        ..
+    } = *ctx;
     Some(match op {
         "now_playing_list" => list(data, p, now_playing, cover_store, cache),
         "now_playing_list_play" => play(data, p, now_playing),
@@ -450,7 +450,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let out = dispatch("now_playing_list", &json!({}), &m, None, None, None)
+        let out = dispatch("now_playing_list", &json!({}), &Ctx::new(&m))
             .unwrap()
             .unwrap();
         assert_eq!(out["total"], 2);
@@ -487,10 +487,7 @@ mod tests {
         let out = dispatch(
             "now_playing_list",
             &json!({ "up_next": true }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -525,10 +522,7 @@ mod tests {
         let out = dispatch(
             "now_playing_list",
             &json!({ "up_next": true, "limit": 2 }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -554,10 +548,7 @@ mod tests {
         let out = dispatch(
             "now_playing_list",
             &json!({ "offset": 5, "limit": 2 }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -578,30 +569,21 @@ mod tests {
         dispatch(
             "now_playing_list_play",
             &json!({ "order": 3, "version": "0" }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
         dispatch(
             "now_playing_list_remove",
             &json!({ "orders": [2], "version": "0" }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
         dispatch(
             "now_playing_list_move",
             &json!({ "orders": [1], "to": 3, "version": "0" }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -617,10 +599,7 @@ mod tests {
         dispatch(
             "now_playing_queue",
             &json!({ "srcs": ["x.mp3", "y.mp3"], "mode": "now" }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -635,10 +614,7 @@ mod tests {
         let err = dispatch(
             "now_playing_queue",
             &json!({ "srcs": ["x.mp3"] }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -653,10 +629,7 @@ mod tests {
         let err = dispatch(
             "now_playing_queue",
             &json!({ "srcs": ["x.mp3"], "mode": "nowish" }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -667,7 +640,7 @@ mod tests {
     #[test]
     fn queue_missing_srcs_is_missing_field() {
         let m = MockProviders::default();
-        let err = dispatch("now_playing_queue", &json!({}), &m, None, None, None)
+        let err = dispatch("now_playing_queue", &json!({}), &Ctx::new(&m))
             .unwrap()
             .unwrap_err();
         assert_eq!(err.code, mbrc_wire::v6::ErrorCode::MissingField);
@@ -676,7 +649,7 @@ mod tests {
     #[test]
     fn play_bad_order_is_invalid_or_missing() {
         let m = MockProviders::default();
-        let err = dispatch("now_playing_list_play", &json!({}), &m, None, None, None)
+        let err = dispatch("now_playing_list_play", &json!({}), &Ctx::new(&m))
             .unwrap()
             .unwrap_err();
         assert_eq!(err.code, mbrc_wire::v6::ErrorCode::MissingField);
@@ -720,25 +693,15 @@ mod tests {
         let out = dispatch(
             "now_playing_list",
             &json!({ "limit": 1, "totals": true }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
         assert_eq!(out["total_duration_ms"], 270_000);
 
-        let out = dispatch(
-            "now_playing_list",
-            &json!({ "limit": 1 }),
-            &m,
-            None,
-            None,
-            None,
-        )
-        .unwrap()
-        .unwrap();
+        let out = dispatch("now_playing_list", &json!({ "limit": 1 }), &Ctx::new(&m))
+            .unwrap()
+            .unwrap();
         assert!(out["total_duration_ms"].is_null());
     }
 
@@ -767,10 +730,7 @@ mod tests {
         let out = dispatch(
             "now_playing_list",
             &json!({ "up_next": true, "totals": true }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -786,9 +746,16 @@ mod tests {
         let cache = NowPlayingCache::new(providers);
         let m = MockProviders::default();
         let page_version = || {
-            dispatch("now_playing_list", &json!({}), &m, Some(&cache), None, None)
-                .unwrap()
-                .unwrap()["version"]
+            dispatch(
+                "now_playing_list",
+                &json!({}),
+                &Ctx {
+                    now_playing: Some(&cache),
+                    ..Ctx::new(&m)
+                },
+            )
+            .unwrap()
+            .unwrap()["version"]
                 .clone()
         };
 
@@ -825,10 +792,10 @@ mod tests {
         let err = dispatch(
             "now_playing_list_remove",
             &json!({ "orders": [2], "version": read }),
-            &m,
-            Some(&cache),
-            None,
-            None,
+            &Ctx {
+                now_playing: Some(&cache),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap_err();
@@ -850,10 +817,10 @@ mod tests {
         dispatch(
             "now_playing_list_remove",
             &json!({ "orders": [2], "version": cache.list_token() }),
-            &m,
-            Some(&cache),
-            None,
-            None,
+            &Ctx {
+                now_playing: Some(&cache),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -874,9 +841,7 @@ mod tests {
             ("now_playing_list_move", json!({ "orders": [1], "to": 3 })),
             ("now_playing_list_clear", json!({})),
         ] {
-            let err = dispatch(op, &data, &m, None, None, None)
-                .unwrap()
-                .unwrap_err();
+            let err = dispatch(op, &data, &Ctx::new(&m)).unwrap().unwrap_err();
             assert_eq!(err.code, ErrorCode::MissingField, "{op}");
             assert_eq!(err.field.as_deref(), Some("version"), "{op}");
         }
@@ -897,10 +862,10 @@ mod tests {
         let data = dispatch(
             "now_playing_list_clear",
             &json!({ "version": cache.list_token() }),
-            &m,
-            Some(&cache),
-            None,
-            None,
+            &Ctx {
+                now_playing: Some(&cache),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -923,10 +888,10 @@ mod tests {
         let err = dispatch(
             "now_playing_list_clear",
             &json!({ "version": read }),
-            &m,
-            Some(&cache),
-            None,
-            None,
+            &Ctx {
+                now_playing: Some(&cache),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap_err();
@@ -942,7 +907,7 @@ mod tests {
     }
 
     fn remove_err(m: &MockProviders, data: Value) -> V6Error {
-        dispatch("now_playing_list_remove", &data, m, None, None, None)
+        dispatch("now_playing_list_remove", &data, &Ctx::new(m))
             .unwrap()
             .unwrap_err()
     }
@@ -955,10 +920,7 @@ mod tests {
         dispatch(
             "now_playing_list_remove",
             &json!({ "orders": [1, 5, 3], "version": "0" }),
-            &m,
-            None,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -1014,10 +976,10 @@ mod tests {
         let err = dispatch(
             "now_playing_list_remove",
             &json!({ "orders": [2, 4], "version": cache.list_token() }),
-            &m,
-            Some(&cache),
-            None,
-            None,
+            &Ctx {
+                now_playing: Some(&cache),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap_err();
@@ -1029,7 +991,7 @@ mod tests {
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = MockProviders::default();
-        assert!(dispatch("player_status", &json!({}), &m, None, None, None).is_none());
+        assert!(dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
     }
 
     #[test]
@@ -1038,7 +1000,7 @@ mod tests {
         let data = json!({ "order": 0, "orders": [0], "to": 0, "query": "q", "srcs": ["a"] });
         for op in OPS {
             assert!(
-                dispatch(op, &data, &m, None, None, None).is_some(),
+                dispatch(op, &data, &Ctx::new(&m)).is_some(),
                 "advertised op {op} is not dispatched"
             );
         }
@@ -1090,7 +1052,7 @@ mod tests {
             (json!({ "orders": [0, 1], "to": 4, "version": "0" }), "to"),
             (json!({ "orders": [0], "to": -1, "version": "0" }), "to"),
         ] {
-            let err = dispatch("now_playing_list_move", &data, &m, None, None, None)
+            let err = dispatch("now_playing_list_move", &data, &Ctx::new(&m))
                 .unwrap()
                 .unwrap_err();
             assert_eq!(err.code, ErrorCode::InvalidField, "{data}");

@@ -19,13 +19,9 @@ use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::commands_v6::{self, OpResult, V6Error};
+use super::commands_v6::{self, Ctx, OpResult, V6Error};
 use super::permissions::{self, PartyMode, Principal};
-use crate::cover::store::CoverStore;
-use crate::metadata_cache::MetadataCache;
-use crate::nowplaying::NowPlayingCache;
 use crate::power::{self, Power};
-use crate::providers::Providers;
 use crate::state::Core;
 
 /// What stopping playback needs under Party Mode, for the auto-shutdown `stop`.
@@ -47,10 +43,8 @@ pub(crate) struct Caller<'a> {
 
 /// The server state an op reads and changes; the caches and timer are absent in unit tests.
 pub(crate) struct Host<'a> {
-    pub(crate) providers: &'a dyn Providers,
-    pub(crate) now_playing: Option<&'a NowPlayingCache>,
-    pub(crate) cover_store: Option<&'a CoverStore>,
-    pub(crate) metadata_cache: Option<&'a MetadataCache>,
+    /// What the command catalog is handed.
+    pub(crate) ctx: Ctx<'a>,
     pub(crate) party_mode: &'a PartyMode,
     pub(crate) power: Option<&'a Power>,
 }
@@ -59,10 +53,7 @@ impl<'a> Host<'a> {
     /// Everything the running server has.
     pub(crate) fn of(core: &'a Core) -> Self {
         Self {
-            providers: core.providers.as_ref(),
-            now_playing: Some(&core.now_playing),
-            cover_store: Some(core.cover_store.as_ref()),
-            metadata_cache: Some(core.metadata_cache.as_ref()),
+            ctx: Ctx::of(core),
             party_mode: core.party_mode.as_ref(),
             power: Some(core.power.as_ref()),
         }
@@ -101,15 +92,7 @@ pub(crate) fn answer(op: &str, data: &Value, caller: &Caller, host: &Host) -> Op
             return answer;
         }
     }
-    commands_v6::dispatch(
-        op,
-        data,
-        host.providers,
-        host.now_playing,
-        host.cover_store,
-        host.metadata_cache,
-    )
-    .unwrap_or_else(|| {
+    commands_v6::dispatch(op, data, &host.ctx).unwrap_or_else(|| {
         Err(V6Error::new(
             ErrorCode::UnknownOp,
             format!("unknown op: {op}"),
@@ -131,10 +114,7 @@ mod tests {
 
     fn bare() -> Host<'static> {
         Host {
-            providers: &NullProviders,
-            now_playing: None,
-            cover_store: None,
-            metadata_cache: None,
+            ctx: Ctx::new(&NullProviders),
             party_mode: off(),
             power: None,
         }

@@ -1,8 +1,8 @@
 //! V6 op dispatch.
 //!
 //! A lean parallel to the legacy [`commands`](super::commands) module: handlers
-//! take `(&Value, &dyn Providers, ...)` and return typed V6 response `data` or a
-//! typed error, with no `Ctx`/`WireCodec` (those carry V4 spellings). The
+//! take the request `data` and a [`Ctx`] and return typed V6 response `data` or
+//! a typed error, with no `WireCodec` (it carries V4 spellings). The
 //! [`V6Session`](super::session_v6::V6Session) frames the envelope around the
 //! returned value.
 
@@ -29,6 +29,7 @@ use crate::metadata_cache::MetadataCache;
 use crate::nowplaying::NowPlayingCache;
 use crate::providers::{HostError, Providers};
 use crate::server::path_guard;
+use crate::state::Core;
 
 /// Ops the session answers itself, advertised in the handshake capabilities
 /// alongside every domain's own list.
@@ -258,38 +259,56 @@ pub(crate) fn to_json<T: Serialize>(value: &T) -> Value {
     })
 }
 
+/// The server state every V6 handler is handed; the caches are absent in unit tests.
+///
+/// One shape for every domain's `dispatch`, so a handler cannot be handed its
+/// caches in the wrong order.
+#[derive(Clone, Copy)]
+pub struct Ctx<'a> {
+    pub providers: &'a dyn Providers,
+    pub now_playing: Option<&'a NowPlayingCache>,
+    pub cover_store: Option<&'a CoverStore>,
+    pub metadata_cache: Option<&'a MetadataCache>,
+}
+
+impl<'a> Ctx<'a> {
+    /// The host alone, with no caches.
+    pub fn new(providers: &'a dyn Providers) -> Self {
+        Self {
+            providers,
+            now_playing: None,
+            cover_store: None,
+            metadata_cache: None,
+        }
+    }
+
+    /// Everything the running server has.
+    pub fn of(core: &'a Core) -> Self {
+        Self {
+            providers: core.providers.as_ref(),
+            now_playing: Some(&core.now_playing),
+            cover_store: Some(core.cover_store.as_ref()),
+            metadata_cache: Some(core.metadata_cache.as_ref()),
+        }
+    }
+}
+
 /// Dispatch a V6 op to its domain handler. `None` = unknown op (the session
 /// replies `unknown_op`). New domains chain here with `.or_else(...)`.
-pub fn dispatch(
-    op: &str,
-    data: &Value,
-    providers: &dyn Providers,
-    now_playing: Option<&NowPlayingCache>,
-    cover_store: Option<&CoverStore>,
-    metadata_cache: Option<&MetadataCache>,
-) -> Option<OpResult> {
-    if let Err(refused) = refuse_guarded_paths(data, providers, metadata_cache) {
+pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    if let Err(refused) = refuse_guarded_paths(data, ctx.providers, ctx.metadata_cache) {
         return Some(Err(refused));
     }
-    player::dispatch(op, data, providers, now_playing)
-        .or_else(|| system::dispatch(op, data, providers))
-        .or_else(|| track::dispatch(op, data, providers, cover_store))
-        .or_else(|| library::dispatch(op, data, providers, cover_store, metadata_cache))
-        .or_else(|| playlist::dispatch(op, data, providers, metadata_cache, cover_store))
-        .or_else(|| nowplaying::dispatch(op, data, providers, now_playing, cover_store))
-        .or_else(|| podcast::dispatch(op, data, providers, cover_store))
-        .or_else(|| media::dispatch(op, data, providers, cover_store, metadata_cache))
-        .or_else(|| tags::dispatch(op, data, providers, metadata_cache))
-        .or_else(|| {
-            nowplaying_list::dispatch(
-                op,
-                data,
-                providers,
-                now_playing,
-                cover_store,
-                metadata_cache,
-            )
-        })
+    player::dispatch(op, data, ctx)
+        .or_else(|| system::dispatch(op, data, ctx))
+        .or_else(|| track::dispatch(op, data, ctx))
+        .or_else(|| library::dispatch(op, data, ctx))
+        .or_else(|| playlist::dispatch(op, data, ctx))
+        .or_else(|| nowplaying::dispatch(op, data, ctx))
+        .or_else(|| podcast::dispatch(op, data, ctx))
+        .or_else(|| media::dispatch(op, data, ctx))
+        .or_else(|| tags::dispatch(op, data, ctx))
+        .or_else(|| nowplaying_list::dispatch(op, data, ctx))
 }
 
 /// `invalid_field` when a request names a system path or a server the host does not use.

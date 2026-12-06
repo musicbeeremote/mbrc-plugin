@@ -555,7 +555,8 @@ mod tests {
         data: &Value,
         host: &MockProviders,
     ) -> crate::server::commands_v6::OpResult {
-        crate::server::commands_v6::dispatch(op, data, host, None, None, None).expect("a known op")
+        use crate::server::commands_v6;
+        commands_v6::dispatch(op, data, &commands_v6::Ctx::new(host)).expect("a known op")
     }
 
     /// Each op the guard exists for, refused before the host is handed the path.

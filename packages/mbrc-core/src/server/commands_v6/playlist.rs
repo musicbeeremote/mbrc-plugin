@@ -23,7 +23,7 @@ use serde_json::Value;
 
 use super::nowplaying_list::orders_highest_first;
 use super::{
-    Empty, OpResult, Page, V6Error, host_error, opt_bool, opt_str, page_args, paged, reply,
+    Ctx, Empty, OpResult, Page, V6Error, host_error, opt_bool, opt_str, page_args, paged, reply,
     req_i64, req_str, req_str_array, track,
 };
 use crate::cover::store::CoverStore;
@@ -46,13 +46,13 @@ pub const OPS: &[&str] = &[
 ];
 
 /// Dispatch a `playlist_*` op. `None` if `op` is not in this domain.
-pub fn dispatch(
-    op: &str,
-    data: &Value,
-    p: &dyn Providers,
-    cache: Option<&MetadataCache>,
-    store: Option<&CoverStore>,
-) -> Option<OpResult> {
+pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    let Ctx {
+        providers: p,
+        metadata_cache: cache,
+        cover_store: store,
+        ..
+    } = *ctx;
     Some(match op {
         "playlist_list" => list(data, p),
         "playlist_play" => play(data, p),
@@ -618,7 +618,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let out = dispatch("playlist_list", &json!({}), &m, None, None)
+        let out = dispatch("playlist_list", &json!({}), &Ctx::new(&m))
             .unwrap()
             .unwrap();
         assert_eq!(out["total"], 1);
@@ -632,9 +632,7 @@ mod tests {
         let out = dispatch(
             "playlist_play",
             &json!({ "playlist_id": "playlist://x" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -648,7 +646,7 @@ mod tests {
     #[test]
     fn play_missing_playlist_id_is_missing_field() {
         let m = MockProviders::default();
-        let err = dispatch("playlist_play", &json!({}), &m, None, None)
+        let err = dispatch("playlist_play", &json!({}), &Ctx::new(&m))
             .unwrap()
             .unwrap_err();
         assert_eq!(err.code, mbrc_wire::v6::ErrorCode::MissingField);
@@ -674,9 +672,16 @@ mod tests {
     }
 
     fn tracks_of(m: &MockProviders, data: Value, cache: Option<&MetadataCache>) -> Value {
-        dispatch("playlist_tracks", &data, m, cache, None)
-            .unwrap()
-            .unwrap()
+        dispatch(
+            "playlist_tracks",
+            &data,
+            &Ctx {
+                metadata_cache: cache,
+                ..Ctx::new(m)
+            },
+        )
+        .unwrap()
+        .unwrap()
     }
 
     #[test]
@@ -996,9 +1001,7 @@ mod tests {
         let err = dispatch(
             "playlist_tracks",
             &json!({ "playlist_id": "p", "query": "x", "query_field": "genre" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -1077,7 +1080,7 @@ mod tests {
     #[test]
     fn tracks_missing_playlist_id_is_missing_field() {
         let m = files(&[]);
-        let err = dispatch("playlist_tracks", &json!({}), &m, None, None)
+        let err = dispatch("playlist_tracks", &json!({}), &Ctx::new(&m))
             .unwrap()
             .unwrap_err();
         assert_eq!(err.code, mbrc_wire::v6::ErrorCode::MissingField);
@@ -1095,7 +1098,7 @@ mod tests {
     }
 
     fn edit(m: &MockProviders, op: &str, data: Value) -> OpResult {
-        dispatch(op, &data, m, None, None).unwrap()
+        dispatch(op, &data, &Ctx::new(m)).unwrap()
     }
 
     fn written(m: &MockProviders) -> Vec<String> {
@@ -1132,7 +1135,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let out = dispatch("playlist_list", &json!({}), &m, None, None)
+        let out = dispatch("playlist_list", &json!({}), &Ctx::new(&m))
             .unwrap()
             .unwrap();
         let editable: Vec<bool> = out["items"]
@@ -1452,9 +1455,10 @@ mod tests {
         dispatch(
             "playlist_add_tracks",
             &json!({ "playlist_id": URL, "artist": "X" }),
-            &m,
-            Some(&cache),
-            None,
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -1657,7 +1661,7 @@ mod tests {
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = MockProviders::default();
-        assert!(dispatch("library_genres", &json!({}), &m, None, None).is_none());
+        assert!(dispatch("library_genres", &json!({}), &Ctx::new(&m)).is_none());
     }
 
     #[test]
@@ -1665,7 +1669,7 @@ mod tests {
         let m = MockProviders::default();
         for op in OPS {
             assert!(
-                dispatch(op, &json!({ "playlist_id": "x" }), &m, None, None).is_some(),
+                dispatch(op, &json!({ "playlist_id": "x" }), &Ctx::new(&m)).is_some(),
                 "advertised op {op} is not dispatched"
             );
         }

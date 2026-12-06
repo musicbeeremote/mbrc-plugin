@@ -380,7 +380,7 @@ fn error_cases() -> Vec<Case> {
 
 /// Build the exact response wire line for one request, mirroring `session_v6`.
 fn response_frame(providers: &dyn Providers, id: u64, op: &str, data: &Value) -> String {
-    match commands_v6::dispatch(op, data, providers, None, None, None) {
+    match commands_v6::dispatch(op, data, &commands_v6::Ctx::new(providers)) {
         Some(Ok(v)) => v6::response_ok(id, v),
         Some(Err(e)) => v6::response_error(id, e.code, &e.message),
         None => v6::response_error(id, ErrorCode::UnknownOp, &format!("unknown op: {op}")),

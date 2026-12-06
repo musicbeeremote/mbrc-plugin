@@ -14,11 +14,11 @@ use serde_json::Value;
 use mbrc_wire::v6::ErrorCode;
 
 use super::library::{QueueRequest, albums_page, descending, needle, slice, sort_field};
-use super::{OpResult, V6Error, host_error, opt_str, page_args, paged, reply, req_str, track};
+use super::{Ctx, OpResult, V6Error, host_error, opt_str, page_args, paged, reply, req_str, track};
 use crate::cover::store::CoverStore;
 use crate::media::{MediaLibrary, MediaSource, MediaTags, album_cover_key};
 use crate::metadata_cache::{
-    AlbumYears, CachedTags, MetadataCache, TrackFilter, album_key, collate, year_or_zero,
+    AlbumYears, CachedTags, TrackFilter, album_key, collate, year_or_zero,
 };
 use crate::protocol::messages::{AlbumData, TrackTags};
 use crate::providers::Providers;
@@ -31,13 +31,13 @@ pub const OPS: &[&str] = &[
     "media_queue",
 ];
 
-pub fn dispatch(
-    op: &str,
-    data: &Value,
-    p: &dyn Providers,
-    store: Option<&CoverStore>,
-    cache: Option<&MetadataCache>,
-) -> Option<OpResult> {
+pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    let Ctx {
+        providers: p,
+        cover_store: store,
+        metadata_cache: cache,
+        ..
+    } = *ctx;
     let unkept;
     let media = match cache {
         Some(cache) => cache.media(),
@@ -292,7 +292,7 @@ mod tests {
     }
 
     fn call(m: &MockProviders, op: &str, data: Value) -> OpResult {
-        dispatch(op, &data, m, None, None).unwrap()
+        dispatch(op, &data, &Ctx::new(m)).unwrap()
     }
 
     #[test]
@@ -313,11 +313,20 @@ mod tests {
     fn sources_queues_a_relist_of_every_category() {
         let m = audiobooks(vec![chapter("/b/1.mp3", "Dune", "Herbert", 1, 1)]);
         let dir = crate::test_dir::TestDir::new("media-ops");
-        let cache = MetadataCache::new(crate::store::Db::open(dir.to_str().unwrap()));
+        let cache = crate::metadata_cache::MetadataCache::new(crate::store::Db::open(
+            dir.to_str().unwrap(),
+        ));
 
-        dispatch("media_sources", &json!({}), &m, None, Some(&cache))
-            .unwrap()
-            .unwrap();
+        dispatch(
+            "media_sources",
+            &json!({}),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
 
         let pending = cache.media().take_pending();
         assert_eq!(

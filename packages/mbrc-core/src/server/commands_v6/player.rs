@@ -13,7 +13,7 @@ use crate::nowplaying::NowPlayingCache;
 use crate::protocol::messages::{OutputDevices, PlayerState, RepeatMode, ShuffleMode};
 use crate::providers::Providers;
 
-use super::{Empty, OpResult, V6Error, host_error, reply, req_bool, req_i64, req_str};
+use super::{Ctx, Empty, OpResult, V6Error, host_error, reply, req_bool, req_i64, req_str};
 use mbrc_wire::v6::ErrorCode;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
@@ -37,12 +37,12 @@ pub const OPS: &[&str] = &[
 ];
 
 /// Dispatch a `player_*` op. `None` if `op` is not in this domain.
-pub fn dispatch(
-    op: &str,
-    data: &Value,
-    p: &dyn Providers,
-    now_playing: Option<&NowPlayingCache>,
-) -> Option<OpResult> {
+pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    let Ctx {
+        providers: p,
+        now_playing,
+        ..
+    } = *ctx;
     Some(match op {
         "player_play" => transport(p.play()),
         "player_pause" => transport(p.pause()),
@@ -276,13 +276,13 @@ mod tests {
     }
 
     fn run(op: &str, data: Value, m: &MockProviders) -> OpResult {
-        dispatch(op, &data, m, None).expect("player op should be recognized")
+        dispatch(op, &data, &Ctx::new(m)).expect("player op should be recognized")
     }
 
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = mock();
-        assert!(dispatch("library_browse", &json!({}), &m, None).is_none());
+        assert!(dispatch("library_browse", &json!({}), &Ctx::new(&m)).is_none());
     }
 
     #[test]
@@ -292,7 +292,7 @@ mod tests {
         let m = mock();
         for op in OPS {
             assert!(
-                dispatch(op, &json!({}), &m, None).is_some(),
+                dispatch(op, &json!({}), &Ctx::new(&m)).is_some(),
                 "advertised op {op} is not dispatched"
             );
         }

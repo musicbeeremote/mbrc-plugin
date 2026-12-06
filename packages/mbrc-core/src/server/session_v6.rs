@@ -21,14 +21,10 @@ use serde_json::{Value, json};
 use mbrc_wire::v6::{self, ErrorCode, RequestError};
 
 use super::clients::{ClientIdentities, Identity, Introduction, MAX_CLIENT_ID_LEN};
-use super::commands_v6;
+use super::commands_v6::{self, Ctx};
 use super::permissions::{PartyMode, Principal};
 use super::request_v6;
 use super::session::Outcome;
-use crate::cover::store::CoverStore;
-use crate::metadata_cache::MetadataCache;
-use crate::nowplaying::NowPlayingCache;
-use crate::providers::Providers;
 use crate::server_identity::ServerIdentity;
 use crate::state::Core;
 use crate::web::auth::Pairing;
@@ -173,14 +169,7 @@ impl V6Session {
 
     /// [`handle_frame`](Self::handle_frame) against everything the running server has.
     pub fn handle_line(&mut self, line: &str, core: &Core) -> Outcome {
-        self.handle_frame(
-            line,
-            core.providers.as_ref(),
-            Some(&core.now_playing),
-            Some(core.cover_store.as_ref()),
-            Some(core.metadata_cache.as_ref()),
-            Some(core.clients.as_ref()),
-        )
+        self.handle_frame(line, &Ctx::of(core), Some(core.clients.as_ref()))
     }
 
     /// Attaches the Party Mode gate. Builder-style.
@@ -261,16 +250,11 @@ impl V6Session {
         }
     }
 
-    /// Process one inbound V6 wire line. `providers`/`now_playing` are the same
-    /// read/write context the legacy `Session` gets; op handlers use them.
-    #[allow(clippy::too_many_arguments)]
+    /// Process one inbound V6 wire line; op handlers read and change the host through `ctx`.
     pub fn handle_frame(
         &mut self,
         line: &str,
-        providers: &dyn Providers,
-        now_playing: Option<&NowPlayingCache>,
-        cover_store: Option<&CoverStore>,
-        metadata_cache: Option<&MetadataCache>,
+        ctx: &Ctx,
         clients: Option<&ClientIdentities>,
     ) -> Outcome {
         let seq = self.frames_in;
@@ -279,14 +263,7 @@ impl V6Session {
         let outcome = match v6::parse_request(line) {
             Ok(req) => {
                 log_c2s(seq, &req.op, line);
-                self.handle_request(
-                    req,
-                    providers,
-                    now_playing,
-                    cover_store,
-                    metadata_cache,
-                    clients,
-                )
+                self.handle_request(req, ctx, clients)
             }
             Err(err) => {
                 // No op to name on an unparseable frame; unlike V4, which drops
@@ -368,14 +345,10 @@ impl V6Session {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn handle_request(
         &mut self,
         req: v6::IncomingRequest,
-        providers: &dyn Providers,
-        now_playing: Option<&NowPlayingCache>,
-        cover_store: Option<&CoverStore>,
-        metadata_cache: Option<&MetadataCache>,
+        ctx: &Ctx,
         clients: Option<&ClientIdentities>,
     ) -> Outcome {
         if req.op == v6::OP_HANDSHAKE && req.id != 0 {
@@ -416,20 +389,12 @@ impl V6Session {
             ));
         }
 
-        self.dispatch_op(req, providers, now_playing, cover_store, metadata_cache)
+        self.dispatch_op(req, ctx)
     }
 
     /// Routes a post-handshake op: the session answers `ping` and `pair` itself,
     /// and every other op takes the [request path](request_v6) all transports share.
-    #[allow(clippy::too_many_arguments)]
-    fn dispatch_op(
-        &mut self,
-        req: v6::IncomingRequest,
-        providers: &dyn Providers,
-        now_playing: Option<&NowPlayingCache>,
-        cover_store: Option<&CoverStore>,
-        metadata_cache: Option<&MetadataCache>,
-    ) -> Outcome {
+    fn dispatch_op(&mut self, req: v6::IncomingRequest, ctx: &Ctx) -> Outcome {
         if self.pairing_was_revoked() {
             return Outcome::reply_and_close(v6::response_error(
                 req.id,
@@ -451,10 +416,7 @@ impl V6Session {
             pairing_required: self.pairing_required,
         };
         let host = request_v6::Host {
-            providers,
-            now_playing,
-            cover_store,
-            metadata_cache,
+            ctx: *ctx,
             party_mode: &self.party_mode,
             power: self.power.as_deref(),
         };
@@ -684,7 +646,7 @@ mod tests {
                 .to_string(),
         };
         let line = format!(r#"{{"id":0,"kind":"request","op":"handshake","data":{data}}}"#);
-        let out = s.handle_frame(&line, &NullProviders, None, None, None, Some(clients));
+        let out = s.handle_frame(&line, &Ctx::new(&NullProviders), Some(clients));
         parse(&out.replies[0])
     }
 
@@ -1172,7 +1134,7 @@ mod tests {
     /// The envelope and handshake never reach a provider; the op handlers have
     /// their own tests in `commands_v6`.
     fn feed(s: &mut V6Session, line: &str) -> Outcome {
-        s.handle_frame(line, &NullProviders, None, None, None, None)
+        s.handle_frame(line, &Ctx::new(&NullProviders), None)
     }
 
     const GOOD_HANDSHAKE: &str = r#"{"id":0,"kind":"request","op":"handshake","data":{"protocol_version":6,"client_id":"install-1","client_type":"android"}}"#;

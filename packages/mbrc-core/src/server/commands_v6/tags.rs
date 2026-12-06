@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::{OpResult, V6Error, host_error, reply, req_str};
+use super::{Ctx, OpResult, V6Error, host_error, reply, req_str};
 use crate::credits::{self, Credit, Role};
 use crate::metadata_cache::{MetadataCache, TagRows};
 use crate::multi_value;
@@ -40,12 +40,12 @@ pub const OPS: &[&str] = &[
 const ROW_BATCH: usize = 500;
 
 /// Dispatch a tag op. `None` if `op` is not in this domain.
-pub fn dispatch(
-    op: &str,
-    data: &Value,
-    p: &dyn Providers,
-    cache: Option<&MetadataCache>,
-) -> Option<OpResult> {
+pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    let Ctx {
+        providers: p,
+        metadata_cache: cache,
+        ..
+    } = *ctx;
     Some(match op {
         "tag_fields" => fields(p, cache),
         "tag_values" => values(data, p, cache),
@@ -524,7 +524,7 @@ mod tests {
     }
 
     fn run(op: &str, data: Value, m: &MockProviders) -> OpResult {
-        dispatch(op, &data, m, None).unwrap()
+        dispatch(op, &data, &Ctx::new(m)).unwrap()
     }
 
     fn field<'a>(out: &'a Value, key: &str) -> &'a Value {
@@ -740,9 +740,16 @@ mod tests {
         cache.replace_track_index(&["/a.flac".into(), "/b.flac".into()]);
         let m = library();
         let values = |m: &MockProviders| {
-            dispatch("tag_values", &json!({ "key": "custom2" }), m, Some(&cache))
-                .unwrap()
-                .unwrap()["values"]
+            dispatch(
+                "tag_values",
+                &json!({ "key": "custom2" }),
+                &Ctx {
+                    metadata_cache: Some(&cache),
+                    ..Ctx::new(m)
+                },
+            )
+            .unwrap()
+            .unwrap()["values"]
                 .clone()
         };
         assert!(!values(&m).to_string().contains("Cello Bow"));
@@ -750,8 +757,10 @@ mod tests {
         dispatch(
             "now_playing_set_tag",
             &json!({ "src": "/a.flac", "key": "custom2", "value": ["Cello Bow"] }),
-            &m,
-            Some(&cache),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -780,8 +789,18 @@ mod tests {
                 .filter(|c| *c == "tags_for_paths(2)")
                 .count()
         };
-        let op =
-            |name: &str, data: Value| dispatch(name, &data, &m, Some(&cache)).unwrap().unwrap();
+        let op = |name: &str, data: Value| {
+            dispatch(
+                name,
+                &data,
+                &Ctx {
+                    metadata_cache: Some(&cache),
+                    ..Ctx::new(&m)
+                },
+            )
+            .unwrap()
+            .unwrap()
+        };
 
         op("tag_fields", json!({}));
         op(

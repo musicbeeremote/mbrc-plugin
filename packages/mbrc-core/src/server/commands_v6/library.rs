@@ -30,7 +30,7 @@ use mbrc_wire::v6::ErrorCode;
 
 use super::spelling::V6Name;
 use super::{
-    Empty, OpResult, V6Error, host_error, opt_bool, opt_str, page_args, paged, reply, track,
+    Ctx, Empty, OpResult, V6Error, host_error, opt_bool, opt_str, page_args, paged, reply, track,
 };
 use crate::cover::artists::ArtistImages;
 use crate::cover::artists::Picture;
@@ -58,13 +58,13 @@ pub const OPS: &[&str] = &[
 ];
 
 /// Dispatch a `library_*` op. `None` if `op` is not in this domain.
-pub fn dispatch(
-    op: &str,
-    data: &Value,
-    p: &dyn Providers,
-    cover_store: Option<&CoverStore>,
-    metadata_cache: Option<&MetadataCache>,
-) -> Option<OpResult> {
+pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    let Ctx {
+        providers: p,
+        cover_store,
+        metadata_cache,
+        ..
+    } = *ctx;
     Some(match op {
         "library_genres" => genres(data, p, metadata_cache),
         "library_artists" => artists(data, p, cover_store, metadata_cache),
@@ -955,9 +955,7 @@ mod tests {
         let out = dispatch(
             "library_genres",
             &json!({ "offset": 1, "limit": 1 }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -978,15 +976,9 @@ mod tests {
             },
             ..Default::default()
         };
-        let out = dispatch(
-            "library_genres",
-            &json!({ "query": "rock" }),
-            &m,
-            None,
-            None,
-        )
-        .unwrap()
-        .unwrap();
+        let out = dispatch("library_genres", &json!({ "query": "rock" }), &Ctx::new(&m))
+            .unwrap()
+            .unwrap();
         // The total is the match count, not the library count: a page of results
         // that claims 3 would page a client into two empty screens.
         assert_eq!(out["total"], 2);
@@ -1012,9 +1004,7 @@ mod tests {
         let out = dispatch(
             "library_artists",
             &json!({ "genre": "Jazz", "query": "col" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -1047,9 +1037,7 @@ mod tests {
         let out = dispatch(
             "library_albums",
             &json!({ "query": "miles" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -1071,7 +1059,7 @@ mod tests {
             ..Default::default()
         };
         for query in ["", "   "] {
-            let out = dispatch("library_genres", &json!({ "query": query }), &m, None, None)
+            let out = dispatch("library_genres", &json!({ "query": query }), &Ctx::new(&m))
                 .unwrap()
                 .unwrap();
             assert_eq!(out["total"], 2, "query {query:?} should not filter");
@@ -1105,9 +1093,7 @@ mod tests {
         let out = dispatch(
             "library_queue",
             &json!({ "artist": "Miles Davis", "mode": "now" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -1147,9 +1133,7 @@ mod tests {
         let out = dispatch(
             "library_queue",
             &json!({ "album": "The Witcher 2", "artist": "Adam Skorupa", "mode": "now" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -1182,9 +1166,7 @@ mod tests {
         let out = dispatch(
             "library_queue",
             &json!({ "album": "Greatest Hits", "artist": "Queen", "mode": "now" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -1220,9 +1202,7 @@ mod tests {
         let listed = dispatch(
             "library_tracks",
             &json!({ "album": "Live", "artist": "AC/DC" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -1231,9 +1211,7 @@ mod tests {
         let queued = dispatch(
             "library_queue",
             &json!({ "album": "Live", "artist": "AC/DC", "mode": "last" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -1305,9 +1283,10 @@ mod tests {
         let out = dispatch(
             "library_albums",
             &json!({ "artist": "Gotay" }),
-            &MockProviders::default(),
-            None,
-            Some(&cache),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&MockProviders::default())
+            },
         )
         .unwrap()
         .unwrap();
@@ -1322,9 +1301,16 @@ mod tests {
     fn each_credited_artist_is_listed_and_counted() {
         let cache = credited_cache("v6-credited-artists");
         let m = MockProviders::default();
-        let out = dispatch("library_artists", &json!({}), &m, None, Some(&cache))
-            .unwrap()
-            .unwrap();
+        let out = dispatch(
+            "library_artists",
+            &json!({}),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
         let rows: Vec<(String, i64)> = out["items"]
             .as_array()
             .unwrap()
@@ -1356,9 +1342,16 @@ mod tests {
         let cache = credited_cache("v6-credited-albums");
         let m = MockProviders::default();
         let run = |op: &str, data: Value| {
-            dispatch(op, &data, &m, None, Some(&cache))
-                .unwrap()
-                .unwrap()
+            dispatch(
+                op,
+                &data,
+                &Ctx {
+                    metadata_cache: Some(&cache),
+                    ..Ctx::new(&m)
+                },
+            )
+            .unwrap()
+            .unwrap()
         };
         let albums = run("library_albums", json!({ "artist": "Wisin & Yandel" }));
         assert_eq!(albums["items"][0]["album"], "El Inmigrante");
@@ -1410,9 +1403,16 @@ mod tests {
         let cache = multi_genre_cache("v6-multi-genre");
         let m = MockProviders::default();
         let run = |op: &str, data: Value| {
-            dispatch(op, &data, &m, None, Some(&cache))
-                .unwrap()
-                .unwrap()
+            dispatch(
+                op,
+                &data,
+                &Ctx {
+                    metadata_cache: Some(&cache),
+                    ..Ctx::new(&m)
+                },
+            )
+            .unwrap()
+            .unwrap()
         };
 
         let genres = run("library_genres", json!({}));
@@ -1464,9 +1464,16 @@ mod tests {
             ..Default::default()
         };
 
-        let out = dispatch("library_genres", &json!({}), &m, None, Some(&cache))
-            .unwrap()
-            .unwrap();
+        let out = dispatch(
+            "library_genres",
+            &json!({}),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(out["items"][0]["genre"], "FromHost");
     }
 
@@ -1504,9 +1511,10 @@ mod tests {
         let out = dispatch(
             "library_albums",
             &json!({ "artist": "" }),
-            &silent,
-            None,
-            Some(&cache),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&silent)
+            },
         )
         .unwrap()
         .unwrap();
@@ -1545,9 +1553,10 @@ mod tests {
         let out = dispatch(
             "library_albums",
             &json!({ "artist": "Adele" }),
-            &m,
-            None,
-            Some(&cache),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -1581,9 +1590,16 @@ mod tests {
             }],
             ..Default::default()
         };
-        let out = dispatch("library_tracks", &json!({}), &m, None, Some(&cache))
-            .unwrap()
-            .unwrap();
+        let out = dispatch(
+            "library_tracks",
+            &json!({}),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
 
         let titles: Vec<&str> = out["items"]
             .as_array()
@@ -1594,9 +1610,16 @@ mod tests {
         assert_eq!(titles, ["A", "B", "C"]);
         assert_eq!(m.recorded(), ["tracks_detailed_for_paths(1)"]);
 
-        dispatch("library_tracks", &json!({}), &m, None, Some(&cache))
-            .unwrap()
-            .unwrap();
+        dispatch(
+            "library_tracks",
+            &json!({}),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(m.recorded().len(), 1, "a warm page asks the host nothing");
     }
 
@@ -1644,9 +1667,10 @@ mod tests {
             let out = dispatch(
                 "library_albums",
                 &json!({ "artist": "Band", "sort": "original_year", "direction": order }),
-                &m,
-                None,
-                Some(&cache),
+                &Ctx {
+                    metadata_cache: Some(&cache),
+                    ..Ctx::new(&m)
+                },
             )
             .unwrap()
             .unwrap();
@@ -1694,9 +1718,10 @@ mod tests {
         let out = dispatch(
             "library_albums",
             &json!({ "artist": "Band" }),
-            &m,
-            None,
-            Some(&cache),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -1743,9 +1768,16 @@ mod tests {
 
         let m = MockProviders::default();
         let total = |request: Value| {
-            dispatch("library_tracks", &request, &m, None, Some(&cache))
-                .unwrap()
-                .unwrap()["total"]
+            dispatch(
+                "library_tracks",
+                &request,
+                &Ctx {
+                    metadata_cache: Some(&cache),
+                    ..Ctx::new(&m)
+                },
+            )
+            .unwrap()
+            .unwrap()["total"]
                 .as_u64()
                 .unwrap()
         };
@@ -1851,7 +1883,7 @@ mod tests {
             json!({ "genre": "Alternative", "artist": "Bob Mould", "mode": "last" }),
             json!({ "genre": "Alternative", "artist": "Bob Mould", "album": "Silver Age", "mode": "last" }),
         ] {
-            let out = dispatch("library_queue", &scope, &m, None, None)
+            let out = dispatch("library_queue", &scope, &Ctx::new(&m))
                 .unwrap()
                 .unwrap();
             assert_eq!(out, json!({ "count": 2 }), "scope {scope}");
@@ -1882,9 +1914,7 @@ mod tests {
         let out = dispatch(
             "library_queue",
             &json!({ "genre": "Jazz", "mode": "last" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -1926,9 +1956,7 @@ mod tests {
         let out = dispatch(
             "library_queue",
             &json!({ "artist": "Rhapsody", "mode": "last" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -1977,9 +2005,7 @@ mod tests {
         let out = dispatch(
             "library_queue",
             &json!({ "artist": "Rhapsody", "mode": "last" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -2001,7 +2027,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let out = dispatch("library_genres", &json!({ "sort": "name" }), &m, None, None)
+        let out = dispatch("library_genres", &json!({ "sort": "name" }), &Ctx::new(&m))
             .unwrap()
             .unwrap();
         let names: Vec<&str> = out["items"]
@@ -2027,9 +2053,7 @@ mod tests {
         let out = dispatch(
             "library_genres",
             &json!({ "sort": "name", "direction": "desc" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -2043,7 +2067,7 @@ mod tests {
     fn an_unknown_sort_field_is_refused() {
         let m = MockProviders::default();
         for op in ["library_genres", "library_artists", "library_albums"] {
-            let err = dispatch(op, &json!({ "sort": "nonsense" }), &m, None, None)
+            let err = dispatch(op, &json!({ "sort": "nonsense" }), &Ctx::new(&m))
                 .unwrap()
                 .unwrap_err();
             assert_eq!(err.code, ErrorCode::InvalidField, "{op}");
@@ -2057,9 +2081,7 @@ mod tests {
         let err = dispatch(
             "library_genres",
             &json!({ "sort": "name", "direction": "sideways" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -2092,9 +2114,7 @@ mod tests {
         let out = dispatch(
             "library_albums",
             &json!({ "sort": "artist" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -2128,9 +2148,7 @@ mod tests {
         let out = dispatch(
             "library_queue",
             &json!({ "artist": "Miles Davis", "query": "blue", "mode": "last" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -2145,9 +2163,7 @@ mod tests {
         let out = dispatch(
             "library_queue",
             &json!({ "artist": "Nobody", "mode": "now" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -2191,9 +2207,7 @@ mod tests {
             let out = dispatch(
                 "library_tracks",
                 &json!({ "album": "Live", "sort": sort, "direction": "desc" }),
-                &m,
-                None,
-                None,
+                &Ctx::new(&m),
             )
             .unwrap()
             .unwrap();
@@ -2220,9 +2234,7 @@ mod tests {
         dispatch(
             "library_tracks",
             &json!({ "album": "Live", "sort": "title" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -2252,9 +2264,7 @@ mod tests {
         let out = dispatch(
             "library_queue",
             &json!({ "album": "From Your Grave", "mode": "now" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -2276,9 +2286,7 @@ mod tests {
         let err = dispatch(
             "library_queue",
             &json!({ "album": "Kind of Blue", "artist": "Miles Davis" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -2293,9 +2301,7 @@ mod tests {
         let err = dispatch(
             "library_queue",
             &json!({ "artist": "Miles Davis", "mode": 3 }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -2308,9 +2314,7 @@ mod tests {
         let err = dispatch(
             "library_queue",
             &json!({ "artist": "Miles Davis", "mode": "nowish" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -2329,9 +2333,7 @@ mod tests {
         let out = dispatch(
             "library_artists",
             &json!({ "genre": "Jazz" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -2369,9 +2371,16 @@ mod tests {
             },
             ..Default::default()
         };
-        let out = dispatch("library_artists", &json!({}), &m, Some(&store), None)
-            .unwrap()
-            .unwrap();
+        let out = dispatch(
+            "library_artists",
+            &json!({}),
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
         let item = |name: &str| {
             out["items"]
                 .as_array()
@@ -2408,9 +2417,10 @@ mod tests {
         let out = dispatch(
             "library_artist_images",
             &json!({ "artists": ["gadiel", "Tico"] }),
-            &m,
-            Some(&store),
-            None,
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -2445,9 +2455,10 @@ mod tests {
         let out = dispatch(
             "library_artist_images",
             &json!({ "artists": ["Tico"] }),
-            &m,
-            Some(&store),
-            None,
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap();
@@ -2458,9 +2469,10 @@ mod tests {
         let err = dispatch(
             "library_artist_images",
             &json!({ "artists": too_many }),
-            &m,
-            Some(&store),
-            None,
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
         )
         .unwrap()
         .unwrap_err();
@@ -2494,9 +2506,16 @@ mod tests {
             },
             ..Default::default()
         };
-        let out = dispatch("library_albums", &json!({}), &m, Some(&store), None)
-            .unwrap()
-            .unwrap();
+        let out = dispatch(
+            "library_albums",
+            &json!({}),
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(out["items"][0]["cover_hash"], hash);
     }
 
@@ -2524,9 +2543,16 @@ mod tests {
             },
             ..Default::default()
         };
-        let out = dispatch("library_albums", &json!({}), &m, Some(&store), None)
-            .unwrap()
-            .unwrap();
+        let out = dispatch(
+            "library_albums",
+            &json!({}),
+            &Ctx {
+                cover_store: Some(&store),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert!(out["items"][0].get("cover_hash").is_none());
     }
 
@@ -2551,7 +2577,7 @@ mod tests {
             ..Default::default()
         };
         // No cache -> falls back to track_paths; typed fields come through track_json.
-        let out = dispatch("library_tracks", &json!({}), &m, None, None)
+        let out = dispatch("library_tracks", &json!({}), &Ctx::new(&m))
             .unwrap()
             .unwrap();
         assert_eq!(out["total"], 2);
@@ -2577,9 +2603,7 @@ mod tests {
         let out = dispatch(
             "library_tracks",
             &json!({ "album": "Some Album" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -2601,7 +2625,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let out = dispatch("library_radio", &json!({}), &m, None, None)
+        let out = dispatch("library_radio", &json!({}), &Ctx::new(&m))
             .unwrap()
             .unwrap();
         assert_eq!(out["items"][0]["name"], "Jazz FM");
@@ -2614,9 +2638,7 @@ mod tests {
         let out = dispatch(
             "library_play_all",
             &json!({ "shuffled": true }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -2630,9 +2652,7 @@ mod tests {
         let err = dispatch(
             "library_genres",
             &json!({ "offset": "nope" }),
-            &m,
-            None,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -2642,7 +2662,7 @@ mod tests {
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = MockProviders::default();
-        assert!(dispatch("player_status", &json!({}), &m, None, None).is_none());
+        assert!(dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
     }
 
     #[test]
@@ -2650,7 +2670,7 @@ mod tests {
         let m = MockProviders::default();
         for op in OPS {
             assert!(
-                dispatch(op, &json!({}), &m, None, None).is_some(),
+                dispatch(op, &json!({}), &Ctx::new(&m)).is_some(),
                 "advertised op {op} is not dispatched"
             );
         }

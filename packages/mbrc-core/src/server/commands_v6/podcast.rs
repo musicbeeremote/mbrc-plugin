@@ -21,7 +21,8 @@ use serde_json::Value;
 use mbrc_wire::v6::ErrorCode;
 
 use super::{
-    Empty, OpResult, V6Error, host_error, i32_saturating, page_args, paged, reply, req_i64, req_str,
+    Ctx, Empty, OpResult, V6Error, host_error, i32_saturating, page_args, paged, reply, req_i64,
+    req_str,
 };
 use crate::cover::store::CoverStore;
 use crate::protocol::messages::{PodcastEpisode, PodcastSubscription, QueueType};
@@ -39,12 +40,12 @@ pub const OPS: &[&str] = &[
 ];
 
 /// Dispatch a `podcast_*` op. `None` if `op` is not in this domain.
-pub fn dispatch(
-    op: &str,
-    data: &Value,
-    p: &dyn Providers,
-    store: Option<&CoverStore>,
-) -> Option<OpResult> {
+pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
+    let Ctx {
+        providers: p,
+        cover_store: store,
+        ..
+    } = *ctx;
     Some(match op {
         "podcast_subscriptions" => subscriptions(data, p, store),
         "podcast_subscription" => subscription(data, p, store),
@@ -277,7 +278,7 @@ mod tests {
     #[test]
     fn subscriptions_are_a_page_of_canonical_items() {
         let m = providers();
-        let out = dispatch("podcast_subscriptions", &json!({}), &m, None)
+        let out = dispatch("podcast_subscriptions", &json!({}), &Ctx::new(&m))
             .unwrap()
             .unwrap();
         assert_eq!(out["total"], 2);
@@ -297,8 +298,7 @@ mod tests {
         let out = dispatch(
             "podcast_episode",
             &json!({ "id": "a", "index": 1 }),
-            &m,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -320,8 +320,7 @@ mod tests {
         let err = dispatch(
             "podcast_episode",
             &json!({ "id": "a", "index": 99 }),
-            &m,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -331,9 +330,13 @@ mod tests {
     #[test]
     fn an_unknown_subscription_is_not_found() {
         let m = providers();
-        let err = dispatch("podcast_subscription", &json!({ "id": "nope" }), &m, None)
-            .unwrap()
-            .unwrap_err();
+        let err = dispatch(
+            "podcast_subscription",
+            &json!({ "id": "nope" }),
+            &Ctx::new(&m),
+        )
+        .unwrap()
+        .unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
     }
 
@@ -345,8 +348,7 @@ mod tests {
         dispatch(
             "podcast_episode_play",
             &json!({ "id": "a", "index": 1, "mode": "now" }),
-            &m,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -366,8 +368,7 @@ mod tests {
         dispatch(
             "podcast_episode_play",
             &json!({ "id": "a", "index": 0, "mode": "last" }),
-            &m,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap();
@@ -384,8 +385,7 @@ mod tests {
         let err = dispatch(
             "podcast_episode_play",
             &json!({ "id": "a", "index": 0 }),
-            &m,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -399,8 +399,7 @@ mod tests {
         let err = dispatch(
             "podcast_episode_play",
             &json!({ "id": "a", "index": 0, "mode": "someday" }),
-            &m,
-            None,
+            &Ctx::new(&m),
         )
         .unwrap()
         .unwrap_err();
@@ -410,6 +409,6 @@ mod tests {
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = MockProviders::default();
-        assert!(dispatch("player_status", &json!({}), &m, None).is_none());
+        assert!(dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
     }
 }

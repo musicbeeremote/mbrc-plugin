@@ -7,7 +7,7 @@
 //! object carrying its id. `NullProviders` makes write ops safe to send.
 
 use mbrc_core::providers::NullProviders;
-use mbrc_core::server::commands_v6::capabilities;
+use mbrc_core::server::commands_v6::{Ctx, capabilities};
 use mbrc_core::server::session_v6::V6Session;
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -85,7 +85,7 @@ fn handshaked() -> V6Session {
         "id": 0, "kind": "request", "op": "handshake",
         "data": { "protocol_version": 6, "client_id": "fuzz", "client_type": "cli" },
     });
-    let out = session.handle_frame(&hello.to_string(), &NullProviders, None, None, None, None);
+    let out = session.handle_frame(&hello.to_string(), &Ctx::new(&NullProviders), None);
     let reply: Value = serde_json::from_str(&out.replies[0]).expect("handshake reply");
     assert!(reply.get("error").is_none(), "handshake rejected: {reply}");
     session
@@ -100,7 +100,7 @@ proptest! {
     ) {
         let mut session = handshaked();
         let line = json!({ "id": id, "kind": "request", "op": op, "data": data }).to_string();
-        let out = session.handle_frame(&line, &NullProviders, None, None, None, None);
+        let out = session.handle_frame(&line, &Ctx::new(&NullProviders), None);
         let replies: Vec<Value> = out
             .replies
             .iter()
@@ -113,7 +113,7 @@ proptest! {
     #[test]
     fn a_handshaked_session_survives_any_line(line in "(?s).{0,512}") {
         let mut session = handshaked();
-        let out = session.handle_frame(&line, &NullProviders, None, None, None, None);
+        let out = session.handle_frame(&line, &Ctx::new(&NullProviders), None);
         for reply in &out.replies {
             prop_assert!(serde_json::from_str::<Value>(reply).is_ok(), "non-JSON reply {}", reply);
         }
