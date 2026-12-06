@@ -32,7 +32,7 @@ qrcodegen = "=1.8.0"
 # SIMD (SSE4.1/AVX2) image resizing - the actual downscale is the from-scratch
 # build's bottleneck, and this is several times faster than image's scalar
 # `imageops::resize`. Pure Rust with runtime CPU detection, so i686 stays clean.
-fast_image_resize = "=6.1.0"
+fast_image_resize = "=6.2.0"
 # Decodes a JPEG at 1/2 to 1/8 scale, so a large cover bound for a thumbnail
 # never exists at full size in a 32-bit process (#223).
 jpeg-decoder = { version = "=0.3.2", default-features = false }
@@ -61,7 +61,7 @@ flate2 = { version = "=1.1.11", default-features = false, features = ["rust_back
 # takes mbrc-release with `client`, which already compiles zip in. `deflate-flate2`
 # rides on the pure-Rust miniz_oxide above, so i686-msvc stays free of a C
 # toolchain.
-zip = { version = "=9.6.0", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
 # Cross-platform process RSS for the O(page) memory proof (validation plan): a
 # periodic + per-reconcile log line so a paging sweep on a huge library shows
 # resident memory staying flat. Pure bindings (GetProcessMemoryInfo on Windows),
@@ -79,14 +79,14 @@ socket2 = "=0.6.5"
 # Rust with no async-runtime dependency of its own - it runs its own daemon
 # thread - so i686-msvc stays free of a C toolchain. `logging` is left off: the
 # crate would pull in `log`, and the core's logging goes through `tracing`.
-mdns-sd = { version = "=0.21.7", default-features = false }
+mdns-sd = { version = "=0.22.0", default-features = false }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "ws", "json", "query", "matched-path"] }
 tower-http = { version = "=0.7.1", default-features = false, features = ["set-header"] }
 # Only for the SSE body's `Stream`; already in the tree under axum.
 futures-core = "=0.3.34"
 rust-embed = { version = "=8.14.0", default-features = false }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["service", "tokio"] }
-hyper = { version = "=1.12.0", default-features = false, features = ["server", "http1"] }
+hyper = { version = "=1.13.0", default-features = false, features = ["server", "http1"] }
 
 # ShellExecuteExW (the elevation prompt for the update helper) and the loader
 # calls that answer "which directory was this DLL loaded from", which is how the
