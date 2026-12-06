@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { OpError, decodeJson, parseError, parseResponse } from './parse'
-import { EventPayloadSchemas } from './responses'
+import { EventPayloadSchemas, OpResponseSchemas } from './responses'
 
 const STATUS = {
   play_state: 'playing',
@@ -132,5 +132,47 @@ describe('decoding a frame', () => {
   it('yields nothing rather than throwing on a frame that is not JSON', () => {
     expect(decodeJson('not json')).toBeNull()
     expect(decodeJson('{"a":1}')).toStrictEqual({ a: 1 })
+  })
+})
+
+/** A stream has no length; the server says so with a null duration. */
+describe('a stream playing', () => {
+  const stream = {
+    src: 'http://radio.example/live.pls',
+    artist: ['Primus'],
+    artist_display: 'Primus',
+    artist_credits: [{ name: 'Primus', role: 'artist' }],
+    title: 'Live song',
+    album: 'Station',
+    album_artist: '',
+    track_no: 0,
+    disc_no: 0,
+    genre: ['Rock'],
+    composer: [],
+    year: null,
+    original_year: null,
+    duration_ms: null,
+    rating: null,
+    date_added: null,
+  }
+
+  it('is a now-playing state with a track and no duration', () => {
+    const state = OpResponseSchemas.now_playing_state.parse({
+      track: stream,
+      list_order: 0,
+      position_ms: 14_718,
+      duration_ms: null,
+      lfm_status: 'normal',
+    })
+    expect(state.track?.title).toBe('Live song')
+    expect(state.duration_ms).toBeNull()
+  })
+
+  it('has a position with no duration', () => {
+    const position = OpResponseSchemas.now_playing_position.parse({
+      position_ms: 1000,
+      duration_ms: null,
+    })
+    expect(position.duration_ms).toBeNull()
   })
 })

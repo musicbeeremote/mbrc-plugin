@@ -106,7 +106,7 @@ export const usePlayerStore = defineStore('player', () => {
     const state = await client.call(Op.NowPlayingState, { include_list_order: true })
     track.value = state.track
     positionMs.value = state.position_ms
-    durationMs.value = state.duration_ms
+    durationMs.value = state.duration_ms ?? 0
     listOrder.value = state.list_order
     rating.value = state.track?.rating ?? null
     lastfm.value = state.lfm_status
@@ -115,7 +115,7 @@ export const usePlayerStore = defineStore('player', () => {
   async function refreshPosition() {
     const position = await client.call(Op.NowPlayingPosition)
     positionMs.value = position.position_ms
-    durationMs.value = position.duration_ms
+    durationMs.value = position.duration_ms ?? 0
   }
 
   /**
@@ -172,7 +172,7 @@ export const usePlayerStore = defineStore('player', () => {
   async function seek(ms: number) {
     const position = await client.call(Op.NowPlayingSeek, { position_ms: Math.round(ms) })
     positionMs.value = position.position_ms
-    durationMs.value = position.duration_ms
+    durationMs.value = position.duration_ms ?? 0
   }
 
   async function setRating(value: number | null) {

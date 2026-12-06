@@ -56,14 +56,16 @@ export const NowPlayingStateSchema = z.object({
   track: TrackSchema.nullable(),
   list_order: z.number().nullable(),
   position_ms: z.number(),
-  duration_ms: z.number(),
+  /** Null for a stream, which has no length. */
+  duration_ms: z.number().nullable(),
   lfm_status: LastfmStatusSchema,
 })
 export type NowPlayingState = z.infer<typeof NowPlayingStateSchema>
 
 export const PositionSchema = z.object({
   position_ms: z.number(),
-  duration_ms: z.number(),
+  /** Null for a stream, which has no length. */
+  duration_ms: z.number().nullable(),
 })
 export type Position = z.infer<typeof PositionSchema>
 
