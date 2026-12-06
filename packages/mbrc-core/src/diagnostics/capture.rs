@@ -532,8 +532,8 @@ mod tests {
     ///
     /// `STATE` is deliberately process-global - a plugin runs one capture, not
     /// one per caller - so tests that start, stop or expire a capture fight over
-    /// it when cargo runs them on separate threads. Same hazard `state.rs` notes
-    /// about its own global; it folds its cases into one test, this takes a lock
+    /// it when cargo runs them on separate threads. Same hazard `panel`'s tests note
+    /// about the core's global; they fold their cases into one test, this takes a lock
     /// so the cases keep their own names.
     static TEST_GUARD: Mutex<()> = Mutex::new(());
 

@@ -21,6 +21,7 @@ pub mod metadata_cache;
 pub mod multi_value;
 pub mod notification_queue;
 pub mod nowplaying;
+pub mod panel;
 pub mod power;
 pub mod protocol;
 pub mod providers;
@@ -182,7 +183,7 @@ pub unsafe extern "C" fn mbrc_read_settings(out_len: *mut u32) -> *mut u8 {
         // writable `u32`.
         unsafe { *out_len = 0 };
     }
-    let bytes = match std::panic::catch_unwind(state::read_settings_bytes) {
+    let bytes = match std::panic::catch_unwind(panel::settings::read_settings_bytes) {
         Ok(Some(bytes)) => bytes,
         _ => return std::ptr::null_mut(),
     };
@@ -217,7 +218,7 @@ pub unsafe extern "C" fn mbrc_write_settings(buf: *const u8, len: u32) -> c_int 
         // SAFETY: the pointer is null-checked above and the contract says it covers that
         // many readable bytes.
         let bytes = unsafe { std::slice::from_raw_parts(buf, len as usize) };
-        match state::write_settings_bytes(bytes) {
+        match panel::settings::write_settings_bytes(bytes) {
             Ok(()) => MbrcResult::Ok as c_int,
             Err(e) => {
                 tracing::error!(error = %e, "mbrc_write_settings failed");
@@ -260,7 +261,7 @@ pub unsafe extern "C" fn mbrc_query(
         // many readable bytes.
         unsafe { std::slice::from_raw_parts(params_buf, params_len as usize) }
     };
-    let call = std::panic::AssertUnwindSafe(|| state::host_query(kind, params));
+    let call = std::panic::AssertUnwindSafe(|| panel::host_query(kind, params));
     let bytes = match std::panic::catch_unwind(call) {
         Ok(Some(bytes)) => bytes,
         _ => return std::ptr::null_mut(),
@@ -302,7 +303,7 @@ pub unsafe extern "C" fn mbrc_command(
             // many readable bytes.
             unsafe { std::slice::from_raw_parts(params_buf, params_len as usize) }
         };
-        state::host_command(kind, params) as c_int
+        panel::host_command(kind, params) as c_int
     })
 }
 

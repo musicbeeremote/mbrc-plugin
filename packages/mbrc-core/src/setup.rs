@@ -65,7 +65,7 @@ pub fn complete(params: &[u8]) -> MbrcResult {
             return MbrcResult::InvalidArgument;
         }
     };
-    match crate::state::write_settings_patch(&patch) {
+    match crate::panel::settings::write_settings_patch(&patch) {
         Ok(()) => {
             COMPLETED_VERSION.store(CURRENT_SETUP_VERSION, Ordering::Relaxed);
             MbrcResult::Ok
