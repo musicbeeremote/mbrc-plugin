@@ -333,9 +333,14 @@ fn move_items(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCa
             format!("to must be 0..={room} when moving {} tracks", orders.len()),
         ));
     }
-    let moved = single_moves(len, &orders, to as usize)
-        .into_iter()
-        .try_for_each(|(from, to)| p.move_list_item(from, to));
+    let moves = single_moves(len, &orders, to as usize);
+    let moved = crate::server::shared_handlers::moves_around_playing(
+        &moves,
+        crate::server::shared_handlers::playing_index(p),
+        len as i32,
+    )
+    .into_iter()
+    .try_for_each(|(from, to)| p.move_list_item(from, to));
     bump_version(now_playing);
     moved.map_err(host_error)?;
     reply(&Empty {})
@@ -1059,5 +1064,26 @@ mod tests {
             assert_eq!(err.field.as_deref(), Some(field), "{data}");
         }
         assert!(!m.recorded().iter().any(|c| c.starts_with("move_list_item")));
+    }
+
+    /// MusicBee takes a moved track for the playing one when its move call
+    /// names the playing index, and Next then skips the track asked to play next.
+    #[test]
+    fn a_track_moved_to_play_next_reaches_the_host_without_the_playing_index() {
+        let mut m = queue_of(9);
+        m.now_playing_list_ordered = Page {
+            data: vec![npt("2.mp3", 2)],
+            ..Default::default()
+        };
+        let data = json!({ "orders": [8], "to": 3, "version": "0" });
+        dispatch("now_playing_list_move", &data, &Ctx::new(&m))
+            .unwrap()
+            .unwrap();
+        let moves: Vec<String> = m
+            .recorded()
+            .into_iter()
+            .filter(|c| c.starts_with("move_list_item"))
+            .collect();
+        assert_eq!(moves, ["move_list_item(8,4)", "move_list_item(3,4)"]);
     }
 }

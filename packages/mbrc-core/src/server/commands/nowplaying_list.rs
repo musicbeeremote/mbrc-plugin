@@ -56,7 +56,15 @@ pub fn remove(data: &Value, p: &dyn Providers) -> HandlerResult {
 pub fn move_track(data: &Value, p: &dyn Providers) -> HandlerResult {
     let from = data.get("from").and_then(as_int_lenient).unwrap_or(0) as i32;
     let to = data.get("to").and_then(as_int_lenient).unwrap_or(0) as i32;
-    p.move_list_item(from, to)?;
+    let len = p
+        .now_playing_list_paths()
+        .map_or(0, |paths| paths.len() as i32);
+    let playing = crate::server::shared_handlers::playing_index(p);
+    for (from, to) in
+        crate::server::shared_handlers::moves_around_playing(&[(from, to)], playing, len)
+    {
+        p.move_list_item(from, to)?;
+    }
     Ok(vec![(
         "nowplayinglistmove".to_string(),
         json!({ "success": true, "from": from, "to": to }),
