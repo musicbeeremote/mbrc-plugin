@@ -38,6 +38,7 @@ import {
   playlistTracksRoute,
 } from '../router/locations'
 import { useLibraryStore } from '../stores/library'
+import { usePlaylistsStore } from '../stores/playlists'
 import { usePlayerStore } from '../stores/player'
 import { usePlaylistStore } from '../stores/playlist'
 import { usePlaylistPicker } from '../stores/playlistPicker'
@@ -47,6 +48,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const library = useLibraryStore()
+const playlists = usePlaylistsStore()
 const player = usePlayerStore()
 const playlist = usePlaylistStore()
 const permissions = usePermissionsStore()
@@ -68,7 +70,7 @@ const openField = computed(() => playlistQueryFieldFromRoute(route.query))
 /** The columns a search can be pointed at, in the order the row reads them. */
 const FIELDS = [QueryField.Any, QueryField.Title, QueryField.Artist, QueryField.Album] as const
 
-const here = computed(() => browsePlaylists(library.playlists, path.value))
+const here = computed(() => browsePlaylists(playlists.playlists, path.value))
 
 const heading = computed(() =>
   openUrl.value ? playlist.name : (path.value.at(-1) ?? ''),
@@ -89,7 +91,7 @@ const { list, containerProps, wrapperProps } = useLazyRows(tracks, {
 })
 
 onMounted(() => {
-  void library.loadPlaylists()
+  void playlists.load()
 })
 
 /**
@@ -344,7 +346,7 @@ const summary = computed(() => {
           v-if="permissions.can(Capability.QueueReplace)"
           class="rounded-control p-2 text-accent transition-colors hover:bg-surface-2/60"
           :aria-label="$t('playlists.action.play', { name: playlist.name })"
-          @click="library.playPlaylist(openUrl)"
+          @click="playlists.play(openUrl)"
         >
           <IconPlay class="size-4" />
         </button>
@@ -460,7 +462,7 @@ const summary = computed(() => {
           v-if="permissions.can(Capability.QueueReplace)"
           class="mr-2 rounded-control p-2 text-accent transition-colors hover:bg-surface-2/60"
           :aria-label="$t('playlists.action.play', { name: playlistLabel(entry) })"
-          @click="library.playPlaylist(entry.playlist_id)"
+          @click="playlists.play(entry.playlist_id)"
         >
           <IconPlay class="size-4" />
         </button>
@@ -582,7 +584,7 @@ const summary = computed(() => {
 
     <EmptyState
       v-if="
-        !library.loading &&
+        !playlists.loading &&
         !openUrl &&
         here.folders.length === 0 &&
         here.playlists.length === 0

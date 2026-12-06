@@ -10,7 +10,7 @@ import { LibraryLevel, defaultSort } from '../composables/libraryLevels'
 import type { Position } from '../composables/libraryLevels'
 import { QueueMode } from '../api/types'
 import type { AlbumEntry, ArtistEntry, GenreEntry } from '../api/browse'
-import type { PlaylistEntry, Track } from '../api/types'
+import type { Track } from '../api/types'
 
 import { useArtistImagesStore } from './artistImages'
 import { PAGE_SIZE, readRows, searchArgOf } from './libraryTypes'
@@ -52,10 +52,11 @@ export const useLibraryStore = defineStore('library', () => {
   const artists = ref<ArtistEntry[]>([])
   const albums = ref<AlbumEntry[]>([])
   const tracks = ref<Track[]>([])
-  const playlists = ref<PlaylistEntry[]>([])
 
   const total = ref(0)
   const loading = ref(false)
+  /** Bumped by every read from the start, so a reply to an older one is dropped. */
+  let generation = 0
 
   /**
    * Why the level on screen is not what was asked for.
@@ -81,10 +82,8 @@ export const useLibraryStore = defineStore('library', () => {
     op: K,
     data: OpRequests[K],
     offset: number,
-  ): Promise<OpResponses[K]['items']> {
-    const result = await client.call(op, { ...data, offset, limit: PAGE_SIZE })
-    total.value = result.total
-    return result.items
+  ): Promise<OpResponses[K]> {
+    return client.call(op, { ...data, offset, limit: PAGE_SIZE })
   }
 
   /** The search and order on screen; a search with no order goes by how well rows match. */
@@ -102,11 +101,21 @@ export const useLibraryStore = defineStore('library', () => {
    *
    * `append` continues the level already on screen; without it the level is
    * replaced, which is what a tab change, a drill-down or a new search wants.
+   * A reply that lands after a newer read began, or after the rows it would
+   * extend changed, is dropped.
    */
   async function load(append = false): Promise<void> {
+    if (!append) generation += 1
+    const asked = generation
     loading.value = true
     failure.value = null
     const offset = append ? shown.value : 0
+    const current = () => asked === generation && (!append || shown.value === offset)
+    function take<T>(result: { total: number; items: T[] }): T[] | undefined {
+      if (!current()) return undefined
+      total.value = result.total
+      return result.items
+    }
     // Only the fields this level actually filters by: passing an album to a
     // genre listing would be a request the server is right to find odd.
     const { genre, artist, album } = scope.value
@@ -114,29 +123,31 @@ export const useLibraryStore = defineStore('library', () => {
     try {
       switch (level.value) {
         case LibraryLevel.Genres: {
-          const items = await page(Op.LibraryGenres, narrow, offset)
+          const items = take(await page(Op.LibraryGenres, narrow, offset))
+          if (items === undefined) break
           genres.value = append ? [...genres.value, ...items] : items
           break
         }
         case LibraryLevel.Artists: {
-          const items = await page(
-            Op.LibraryArtists,
-            { ...narrow, genre, album_artists: albumArtists.value },
-            offset,
+          const items = take(
+            await page(Op.LibraryArtists, { ...narrow, genre, album_artists: albumArtists.value }, offset),
           )
+          if (items === undefined) break
           for (const item of items) artistImages.remember(item.artist, item.image_hash)
           artists.value = append ? [...artists.value, ...items] : items
           break
         }
         case LibraryLevel.Albums: {
-          const items = await page(Op.LibraryAlbums, { ...narrow, artist }, offset)
+          const items = take(await page(Op.LibraryAlbums, { ...narrow, artist }, offset))
+          if (items === undefined) break
           albums.value = append ? [...albums.value, ...items] : items
           break
         }
         case LibraryLevel.Tracks: {
           // The artist goes with the album: a title is shared often enough
           // that without it three bands' records read as one album.
-          const items = await page(Op.LibraryTracks, { ...narrow, album, artist }, offset)
+          const items = take(await page(Op.LibraryTracks, { ...narrow, album, artist }, offset))
+          if (items === undefined) break
           tracks.value = append ? [...tracks.value, ...items] : items
           break
         }
@@ -145,9 +156,9 @@ export const useLibraryStore = defineStore('library', () => {
         }
       }
     } catch (error) {
-      failure.value = reasonOf(error)
+      if (asked === generation) failure.value = reasonOf(error)
     } finally {
-      loading.value = false
+      if (asked === generation) loading.value = false
     }
   }
 
@@ -178,30 +189,21 @@ export const useLibraryStore = defineStore('library', () => {
     const { album, artist } = scope.value
     try {
       if (position.level === LibraryLevel.Albums) {
-        const rows = await readRows(count, (at) => page(Op.LibraryAlbums, { ...args, artist }, at))
+        const rows = await readRows(count, async (at) => {
+          const read = await page(Op.LibraryAlbums, { ...args, artist }, at)
+          return read.items
+        })
         if (stillHere()) albums.value = rows
       } else if (position.level === LibraryLevel.Tracks) {
-        const rows = await readRows(count, (at) =>
-          page(Op.LibraryTracks, { ...args, album, artist }, at),
-        )
+        const rows = await readRows(count, async (at) => {
+          const read = await page(Op.LibraryTracks, { ...args, album, artist }, at)
+          return read.items
+        })
         if (stillHere()) tracks.value = rows
       }
     } catch {
       // The rows on screen are still right, only without the new covers.
     }
-  }
-
-  async function loadPlaylists() {
-    loading.value = true
-    try {
-      playlists.value = await page(Op.PlaylistList, {}, 0)
-    } finally {
-      loading.value = false
-    }
-  }
-
-  async function playPlaylist(id: string) {
-    await client.call(Op.PlaylistPlay, { playlist_id: id })
   }
 
   async function queue(srcs: string[], mode: QueueMode = QueueMode.Last) {
@@ -280,7 +282,6 @@ export const useLibraryStore = defineStore('library', () => {
     artists,
     albums,
     tracks,
-    playlists,
     total,
     loading,
     error: failure,
@@ -288,8 +289,6 @@ export const useLibraryStore = defineStore('library', () => {
     scoped,
     load,
     show,
-    loadPlaylists,
-    playPlaylist,
     queue,
     playNow,
     queueScope,

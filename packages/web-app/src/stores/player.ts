@@ -8,17 +8,8 @@ import type { TrackDetails } from '../api/responses'
 import { LastfmStatus, LyricsType, PlayState, RepeatMode, ShuffleMode } from '../api/types'
 import type { Lyrics, Track } from '../api/types'
 
-/**
- * off -> shuffle -> autodj -> off, the order MusicBee's own button cycles in.
- *
- * Auto-DJ is a shuffle mode rather than a separate toggle: it keeps feeding the
- * queue from the library instead of only reordering what is in it.
- */
-const SHUFFLE_CYCLE: Record<ShuffleMode, ShuffleMode> = {
-  [ShuffleMode.Off]: ShuffleMode.Shuffle,
-  [ShuffleMode.Shuffle]: ShuffleMode.AutoDj,
-  [ShuffleMode.AutoDj]: ShuffleMode.Off,
-}
+import { latestOnly } from './latestOnly'
+import { nextShuffle } from './shuffleCycle'
 
 /**
  * Now playing and transport state.
@@ -102,33 +93,39 @@ export const usePlayerStore = defineStore('player', () => {
     stopAfterCurrent.value = result.stop_after_current
   }
 
-  async function refreshNowPlaying() {
-    const state = await client.call(Op.NowPlayingState, { include_list_order: true })
-    track.value = state.track
-    positionMs.value = state.position_ms
-    durationMs.value = state.duration_ms ?? 0
-    listOrder.value = state.list_order
-    rating.value = state.track?.rating ?? null
-    lastfm.value = state.lfm_status
-  }
+  const refreshNowPlaying = latestOnly(
+    () => client.call(Op.NowPlayingState, { include_list_order: true }),
+    (state) => {
+      track.value = state.track
+      positionMs.value = state.position_ms
+      durationMs.value = state.duration_ms ?? 0
+      listOrder.value = state.list_order
+      rating.value = state.track?.rating ?? null
+      lastfm.value = state.lfm_status
+    },
+  )
 
-  async function refreshPosition() {
-    const position = await client.call(Op.NowPlayingPosition)
-    positionMs.value = position.position_ms
-    durationMs.value = position.duration_ms ?? 0
-  }
+  const refreshPosition = latestOnly(
+    () => client.call(Op.NowPlayingPosition),
+    (position) => {
+      positionMs.value = position.position_ms
+      durationMs.value = position.duration_ms ?? 0
+    },
+  )
 
   /**
    * The extended tag panel. Fetched on demand rather than with the track: it is
    * eighteen fields nothing shows until someone asks to see them.
    */
-  async function refreshDetails() {
-    details.value = await client.call(Op.NowPlayingDetails)
-  }
+  const refreshDetails = latestOnly(
+    () => client.call(Op.NowPlayingDetails),
+    (read) => (details.value = read),
+  )
 
-  async function refreshLyrics() {
-    lyrics.value = await client.call(Op.NowPlayingLyrics)
-  }
+  const refreshLyrics = latestOnly(
+    () => client.call(Op.NowPlayingLyrics),
+    (read) => (lyrics.value = read),
+  )
 
   async function refreshAll() {
     await Promise.all([refreshStatus(), refreshNowPlaying(), refreshLyrics()])
@@ -166,7 +163,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   /** Advances shuffle one step, so the button reaches all three modes. */
   async function cycleShuffle() {
-    await setShuffle(SHUFFLE_CYCLE[shuffle.value])
+    await setShuffle(nextShuffle(shuffle.value))
   }
 
   async function seek(ms: number) {

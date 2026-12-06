@@ -186,3 +186,29 @@ describe('search', () => {
     expect(lastCall()[1]).not.toHaveProperty('query')
   })
 })
+
+describe('replies that arrive out of order', () => {
+  function genre(name: string) {
+    return { genre: name, count: 1 }
+  }
+
+  it('keeps the newer search when an older one answers late', async () => {
+    const library = useLibraryStore()
+    let answerLate: (value: unknown) => void = () => undefined
+    call.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerLate = resolve
+      }),
+    )
+    call.mockResolvedValueOnce({ total: 1, offset: 0, items: [genre('ab')] })
+
+    const older = library.show({ level: LibraryLevel.Genres, scope: {} }, { query: 'a' })
+    await search(library, 'ab')
+    answerLate({ total: 2, offset: 0, items: [genre('a1'), genre('a2')] })
+    await older
+
+    expect(library.genres.map((g) => g.genre)).toStrictEqual(['ab'])
+    expect(library.total).toBe(1)
+    expect(library.loading).toBe(false)
+  })
+})

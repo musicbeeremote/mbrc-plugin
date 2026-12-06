@@ -39,6 +39,22 @@ describe('playlist store', () => {
     expect(store.tracks.at(-1)?.order).toBe(3)
   })
 
+  /** Rows from two versions would send an edit the server takes for the newer one. */
+  it('reads the playlist again when a later page is from another version', async () => {
+    call.mockResolvedValueOnce(page(2, 4))
+    const store = usePlaylistStore()
+    await store.load('p')
+
+    call.mockResolvedValueOnce({ ...page(2, 4, 2), version: 'moved' })
+    call.mockResolvedValueOnce({ ...page(2, 4), version: 'moved' })
+    await store.load('p', true)
+
+    expect(lastCall()[1]).toMatchObject({ offset: 0 })
+    expect(store.version).toBe('moved')
+    expect(store.tracks.map((t) => t.order)).toStrictEqual([0, 1])
+    expect(store.stale).toBe(true)
+  })
+
   /** The row's `order` is what a mutation keys on, so paging must not renumber. */
   it('keeps each row at its own place in the playlist', async () => {
     call.mockResolvedValueOnce(page(2, 4, 2))

@@ -17,7 +17,7 @@ import { OpError, reasonOf } from '../api/parse'
 import type { QueryField } from '../api/types'
 import { ErrorCode, QueryField as Field } from '../api/types'
 
-import { useLibraryStore } from './library'
+import { usePlaylistsStore } from './playlists'
 import { pagedList } from './pagedList'
 
 /** Rows per request, matching the library's own page size. */
@@ -73,14 +73,20 @@ export const usePlaylistStore = defineStore('playlist', () => {
   /**
    * Reads a playlist, or continues the one already open when appending.
    *
-   * The totals are asked for only when the list is read from the start: they
-   * describe the whole list rather than a page, so a second page would pay the
-   * server to count what the first page already reported.
+   * A page at a different version is from a playlist that moved while it was
+   * read, so the list is read again from the start rather than holding rows of
+   * two versions. The totals are asked for only from the start: a second page
+   * would pay the server to count what the first page already reported.
    */
   async function load(from: string, append = false): Promise<void> {
     reading = from
     const page = await list.load(append)
     if (page === undefined) return
+    if (append && page.version !== version.value) {
+      await load(from)
+      stale.value = true
+      return
+    }
     playlistId.value = from
     name.value = page.name
     version.value = page.version
@@ -191,8 +197,8 @@ export const usePlaylistStore = defineStore('playlist', () => {
    * reported as the change failing, which would invite making the playlist twice.
    */
   async function relist() {
-    await useLibraryStore()
-      .loadPlaylists()
+    await usePlaylistsStore()
+      .load()
       .catch(() => undefined)
   }
 

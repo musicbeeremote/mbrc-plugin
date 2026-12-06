@@ -15,6 +15,7 @@ import IconRadio from '~icons/lucide/radio'
 
 import { client } from './api/client'
 import { WireEvent } from './api/ops'
+import { mustPair, readPairStatus } from './api/pairing'
 import { Capability } from './api/permissions'
 import AddToPlaylistSheet from './components/AddToPlaylistSheet.vue'
 import NowPlayingBar from './components/NowPlayingBar.vue'
@@ -23,6 +24,7 @@ import ThemeToggle from './components/ThemeToggle.vue'
 import { linkNotice, linkState } from './composables/linkNotice'
 import { queuedNotice as queued } from './composables/queuedNotice'
 import { useAnnouncer } from './composables/useAnnouncer'
+import { usePositionClock } from './composables/usePositionClock'
 import { usePreferences } from './composables/usePreferences'
 import { useShortcuts } from './composables/useShortcuts'
 import { useUpdateWatch } from './composables/useUpdateWatch'
@@ -78,6 +80,7 @@ const ready = ref(false)
 const pairingForRole = ref(false)
 
 const player = usePlayerStore()
+usePositionClock()
 const update = useUpdateWatch()
 const queue = useQueueStore()
 const library = useLibraryStore()
@@ -223,30 +226,11 @@ watch(
   { immediate: true },
 )
 
-/**
- * Whether the server is asking browsers to pair at all.
- *
- * Read from the server rather than remembered, because the setting is toggled in
- * MusicBee while this page is open.
- */
-/**
- * Whether this browser has to pair before it can do anything.
- *
- * Asked rather than worked out: the pairing token lives in a cookie the page
- * cannot read, which is the point of it being there, so the server is the only
- * side that can say whether this browser already holds one.
- */
-async function mustPair(): Promise<boolean> {
-  const response = await fetch('/api/pair/status').catch(() => null)
-  const status = (await response?.json().catch(() => null)) as {
-    auth_required?: boolean
-    paired?: boolean
-  } | null
-  if (status === null) return false
-  return status.auth_required === true && status.paired !== true
-}
+/** Whether the stores and the app's own listeners are bound; `start` runs again after re-pairing. */
+let bound = false
 
-function start() {
+function bind() {
+  bound = true
   player.bind()
   queue.bind()
   library.bind()
@@ -260,7 +244,7 @@ function start() {
     // A refusal is only the user's to fix while pairing is enforced. With it off
     // there is no code to enter, so reconnect rather than show a screen that
     // cannot help; the client has already stopped retrying on its own.
-    if (!(await mustPair())) {
+    if (!mustPair(await readPairStatus())) {
       client.connect()
       return
     }
@@ -273,12 +257,16 @@ function start() {
     client.disconnect()
     player.connected = false
   })
+}
+
+function start() {
+  if (!bound) bind()
   client.connect()
   ready.value = true
 }
 
 onMounted(async () => {
-  needsPairing.value = await mustPair()
+  needsPairing.value = mustPair(await readPairStatus())
   if (!needsPairing.value) start()
 })
 

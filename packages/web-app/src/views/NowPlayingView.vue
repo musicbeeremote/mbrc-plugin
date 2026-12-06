@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import IconAutoDj from '~icons/lucide/audio-lines'
@@ -50,25 +50,9 @@ const player = usePlayerStore()
 const permissions = usePermissionsStore()
 const picker = usePlaylistPicker()
 
-// The server pushes no position events, so the bar is advanced locally and
-// corrected against the server twice a minute. Seeking replaces both.
-const TICK_MS = 250
-const RESYNC_MS = 30_000
-
+// The bar shows `seekValue`, which follows the position except while seeking.
 const seeking = ref(false)
 const seekValue = ref(0)
-
-const tick = window.setInterval(() => {
-  if (!seeking.value) player.advance(TICK_MS)
-}, TICK_MS)
-const resync = window.setInterval(() => {
-  if (player.connected && !seeking.value) void player.refreshPosition()
-}, RESYNC_MS)
-
-onUnmounted(() => {
-  clearInterval(tick)
-  clearInterval(resync)
-})
 
 const cover = computed(() => nowPlayingCoverUrl(player.track?.cover_hash))
 

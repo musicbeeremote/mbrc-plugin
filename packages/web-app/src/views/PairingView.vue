@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { readPairStatus } from '../api/pairing'
 import { thisBrowser } from '../composables/describeBrowser'
 
 /**
@@ -50,12 +51,8 @@ const partyMode = ref(props.optional === true)
 let recheck: number | undefined = undefined
 
 async function readStatus() {
-  const response = await fetch('/api/pair/status').catch(() => null)
-  const status = (await response?.json().catch(() => null)) as {
-    auth_required?: boolean
-    party_mode?: boolean
-  } | null
-  if (typeof status?.party_mode === 'boolean') partyMode.value = status.party_mode
+  const status = await readPairStatus()
+  if (status) partyMode.value = status.party_mode
   return status
 }
 

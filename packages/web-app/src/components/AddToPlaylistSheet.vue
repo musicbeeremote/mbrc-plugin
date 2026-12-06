@@ -10,7 +10,7 @@ import { reasonOf } from '../api/parse'
 import { playlistLabel, playlistSegments } from '../composables/playlistFolders'
 import { useAnnouncer } from '../composables/useAnnouncer'
 import { playlistTracksRoute } from '../router/locations'
-import { useLibraryStore } from '../stores/library'
+import { usePlaylistsStore } from '../stores/playlists'
 import { usePlaylistStore } from '../stores/playlist'
 import { usePlaylistPicker } from '../stores/playlistPicker'
 
@@ -20,7 +20,7 @@ const { t } = useI18n()
 const { announce } = useAnnouncer()
 const router = useRouter()
 const picker = usePlaylistPicker()
-const library = useLibraryStore()
+const playlists = usePlaylistsStore()
 const playlist = usePlaylistStore()
 
 /** Characters Windows refuses in a file name, which is what a playlist name becomes. */
@@ -43,7 +43,7 @@ const title = computed(() => {
 })
 
 /** Only lists that can take tracks: an auto playlist is a rule, not a list. */
-const targets = computed(() => library.playlists.filter((entry) => entry.editable))
+const targets = computed(() => playlists.playlists.filter((entry) => entry.editable))
 
 const trimmed = computed(() => name.value.trim())
 const nameProblem = computed(() =>
@@ -70,7 +70,7 @@ watch(
     name.value = ''
     failure.value = ''
     done.value = ''
-    if (library.playlists.length === 0) void library.loadPlaylists()
+    if (playlists.playlists.length === 0) void playlists.load()
   },
 )
 
@@ -172,7 +172,7 @@ function folderOf(entryName: string): string {
         <h3 class="mt-4 mb-1 text-2xs font-medium tracking-wide text-outline uppercase">
           {{ $t('playlists.pick.existing') }}
         </h3>
-        <p v-if="targets.length === 0 && !library.loading" class="py-3 text-sm text-outline">
+        <p v-if="targets.length === 0 && !playlists.loading" class="py-3 text-sm text-outline">
           {{ $t('playlists.pick.none') }}
         </p>
         <ul>

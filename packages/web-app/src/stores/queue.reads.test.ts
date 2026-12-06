@@ -202,3 +202,24 @@ describe('reading up to a row', () => {
     expect(call).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('a page that crosses a read from the start', () => {
+  // Switching to Up next keeps the version, so only the order of the replies
+  // tells the late page apart from one that belongs to the new list.
+  it('drops a late page rather than stitching it onto the new list', async () => {
+    const queue = useQueueStore()
+    call.mockResolvedValueOnce(page(2, 6))
+    await queue.load()
+
+    const late = held()
+    call.mockReturnValueOnce(late.promise)
+    const appending = queue.load(true)
+    call.mockResolvedValueOnce(page(3, 3))
+    await queue.setView(true)
+    late.resolve(page(2, 6, { offset: 2 }))
+    await appending
+
+    expect(queue.items.map((t) => t.order)).toStrictEqual([0, 1, 2])
+    expect(queue.total).toBe(3)
+  })
+})

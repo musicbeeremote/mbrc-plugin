@@ -42,6 +42,8 @@ export const useQueueStore = defineStore('queue', () => {
   const failedRead = ref(false)
   /** Whether a read from the start has ever landed, so an empty list means an empty queue. */
   const loaded = ref(false)
+  /** Bumped by every read from the start, so a reply to an older one is dropped. */
+  let generation = 0
 
   /**
    * Reads the queue, or continues it.
@@ -54,9 +56,13 @@ export const useQueueStore = defineStore('queue', () => {
    *
    * The run time is asked for only when the queue is read from the start: it
    * describes the whole queue rather than a page, so a second page would pay
-   * the server to sum again what the first page already reported.
+   * the server to sum again what the first page already reported. A reply
+   * that lands after a newer read from the start began, or after the rows it
+   * would extend changed, is dropped.
    */
   async function readPage(append: boolean): Promise<void> {
+    if (!append) generation += 1
+    const asked = generation
     loading.value = true
     const offset = append ? items.value.length : 0
     try {
@@ -66,6 +72,7 @@ export const useQueueStore = defineStore('queue', () => {
         up_next: upNext.value,
         ...(append ? {} : { totals: true }),
       })
+      if (asked !== generation || (append && items.value.length !== offset)) return
       if (append && page.version !== version.value) {
         loading.value = false
         await readPage(false)
@@ -84,7 +91,7 @@ export const useQueueStore = defineStore('queue', () => {
         loaded.value = true
       }
     } finally {
-      loading.value = false
+      if (asked === generation) loading.value = false
     }
   }
 
