@@ -8,7 +8,7 @@
  * is asked and hears nothing unprompted.
  */
 
-import { OpError, decodeJson, parseError, parseResponse } from './parse'
+import { OpError, TransportError, decodeJson, parseError, parseResponse } from './parse'
 import type { Op, OpRequests } from './ops'
 import type { OpResponses } from './responses'
 import { ErrorCode } from './types'
@@ -21,6 +21,8 @@ export async function callOverHttp<K extends Op>(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
+  }).catch((error: unknown) => {
+    throw new TransportError(String(error))
   })
   const body = decodeJson(await response.text())
   if (!response.ok) {

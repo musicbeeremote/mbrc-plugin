@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import IconCheck from '~icons/lucide/check'
@@ -21,6 +21,8 @@ import PlayingIndicator from '../components/PlayingIndicator.vue'
 import { heardRows } from '../composables/queueHeard'
 import { playingRow, reachedPlaying } from '../composables/queuePlaying'
 import { useQueueSelection } from '../composables/queueSelection'
+import { useArmedAction } from '../composables/useArmedAction'
+import { useEscapeToStop } from '../composables/useEscapeToStop'
 import { useRunTime } from '../composables/runTime'
 import { useAnnouncer } from '../composables/useAnnouncer'
 import { useDragSort } from '../composables/useDragSort'
@@ -113,12 +115,7 @@ function onRowPress(order: number, event: MouseEvent) {
   else if (permissions.can(Capability.Playback)) void queue.play(order)
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && selection.active.value) selection.stop()
-}
-
-onMounted(() => document.addEventListener('keydown', onKeydown))
-onUnmounted(() => document.removeEventListener('keydown', onKeydown))
+useEscapeToStop(selection)
 
 /** The playing row among those shown, or -1 until it is paged in. */
 const playing = computed(() => playingRow(rows.value, player.listOrder, player.track?.src))
@@ -185,33 +182,17 @@ onMounted(async () => {
   await showPlayingOnOpen()
 })
 
-/** How long the clear button stays armed before it forgets it was pressed. */
-const CLEAR_ARMED_MS = 4000
-
-const clearArmed = ref(false)
-let disarm: ReturnType<typeof setTimeout> | undefined = undefined
-
 /**
- * Clearing takes two presses.
- *
- * Emptying the queue cannot be undone and the button sits beside the view
- * toggles, so one misplaced tap would discard a queue with nothing to restore it
- * from. The arming lapses on its own, so a button armed by a stray press is not
- * still waiting to fire minutes later.
+ * Clearing takes two presses: emptying the queue cannot be undone, and the
+ * button sits beside the view toggles.
  */
-async function clearQueue() {
-  if (!clearArmed.value) {
-    clearArmed.value = true
-    announce(t('queue.action.clearArmed'))
-    disarm = setTimeout(() => (clearArmed.value = false), CLEAR_ARMED_MS)
-    return
-  }
-  clearTimeout(disarm)
-  clearArmed.value = false
-  if (await queue.clear()) announce(t('queue.cleared'))
-}
+const { armed: clearArmed, press: pressClear } = useArmedAction(() =>
+  announce(t('queue.action.clearArmed')),
+)
 
-onUnmounted(() => clearTimeout(disarm))
+async function clearQueue() {
+  if (pressClear() && (await queue.clear())) announce(t('queue.cleared'))
+}
 
 /**
  * What the queue holds: how many tracks, and how long they run.

@@ -17,6 +17,15 @@ export const Capability = {
 } as const
 export type Capability = (typeof Capability)[keyof typeof Capability]
 
+/** Who Party Mode takes this client to be. With Party Mode off, every client is the host. */
+export const Role = {
+  Host: 'host',
+  Dj: 'dj',
+  Guest: 'guest',
+  Listener: 'listener',
+} as const
+export type Role = (typeof Role)[keyof typeof Role]
+
 /**
  * What this client may do, from the handshake, the capabilities route and
  * `permissions_changed` alike.
@@ -27,7 +36,8 @@ export type Capability = (typeof Capability)[keyof typeof Capability]
  */
 export const PermissionsSchema = z.object({
   party_mode: z.boolean(),
-  role: z.string(),
+  /** `null` for a role this build has not heard of, which `allowed` still describes. */
+  role: z.union([z.enum(Role), z.string().transform(() => null)]),
   allowed: z.array(z.string()),
   max_tracks_per_add: z.number().optional(),
 })

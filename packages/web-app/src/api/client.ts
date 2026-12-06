@@ -16,7 +16,7 @@ import { WireEvent } from './ops'
 import type { EventName, Op, OpRequests } from './ops'
 import { EventPayloadSchemas } from './responses'
 import type { EventPayloads, OpResponses } from './responses'
-import { OpError, decodeJson, parseError, parseResponse } from './parse'
+import { OpError, TransportError, decodeJson, parseError, parseResponse } from './parse'
 import { permissionsIn } from './permissions'
 import { installId, keepIssuedToken, renewIdentity, storedClientToken } from './session'
 import { ErrorCode } from './types'
@@ -80,7 +80,7 @@ export class V6Client {
       if (this.socket !== socket) return
       this.handshaked = false
       this.keepalive.stop()
-      this.failAllPending(new Error('connection closed'))
+      this.failAllPending(new TransportError('connection closed'))
       if (this.closedDeliberately) {
         this.emitConnection(false)
         return
@@ -110,7 +110,7 @@ export class V6Client {
   reconnect(): void {
     this.disconnect()
     this.handshaked = false
-    this.failAllPending(new Error('reconnecting'))
+    this.failAllPending(new TransportError('reconnecting'))
     this.connect()
   }
 
