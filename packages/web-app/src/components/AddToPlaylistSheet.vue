@@ -8,6 +8,7 @@ import IconPlus from '~icons/lucide/plus'
 
 import { reasonOf } from '../api/parse'
 import { playlistLabel, playlistSegments } from '../composables/playlistFolders'
+import { useAnnouncer } from '../composables/useAnnouncer'
 import { playlistTracksRoute } from '../router/locations'
 import { useLibraryStore } from '../stores/library'
 import { usePlaylistStore } from '../stores/playlist'
@@ -16,6 +17,7 @@ import { usePlaylistPicker } from '../stores/playlistPicker'
 import PanelSheet from './PanelSheet.vue'
 
 const { t } = useI18n()
+const { announce } = useAnnouncer()
 const router = useRouter()
 const picker = usePlaylistPicker()
 const library = useLibraryStore()
@@ -74,6 +76,7 @@ watch(
 
 function finish(message: string) {
   done.value = message
+  announce(message)
   closing = setTimeout(() => picker.hide(), DONE_MS)
 }
 
@@ -129,7 +132,7 @@ function folderOf(entryName: string): string {
 
 <template>
   <PanelSheet :open="picker.open" :title="title" @close="picker.hide()">
-    <p v-if="done" class="py-6 text-center text-sm" role="status">{{ done }}</p>
+    <p v-if="done" class="py-6 text-center text-sm">{{ done }}</p>
 
     <template v-else>
       <form class="flex items-center gap-2" @submit.prevent="create">

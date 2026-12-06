@@ -126,6 +126,7 @@ function choose(mode: QueueMode) {
 }
 
 function choosePlaylist() {
+  trigger.value?.focus({ preventScroll: true })
   open.value = false
   emit('playlist')
 }

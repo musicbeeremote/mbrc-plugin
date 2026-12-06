@@ -176,12 +176,15 @@ async function deleteOpen() {
   if (!url) return
   if (!deleteArmed.value) {
     deleteArmed.value = true
+    announce(t('playlists.action.deleteArmed'))
     disarm = setTimeout(() => (deleteArmed.value = false), DELETE_ARMED_MS)
     return
   }
   clearTimeout(disarm)
   deleteArmed.value = false
-  if (await playlist.deletePlaylist(url)) await router.push(playlistsRoute(path.value))
+  if (!(await playlist.deletePlaylist(url))) return
+  announce(t('playlists.deleted'))
+  await router.push(playlistsRoute(path.value))
 }
 
 onUnmounted(() => clearTimeout(disarm))

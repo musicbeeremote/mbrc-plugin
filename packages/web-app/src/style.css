@@ -52,12 +52,16 @@
    The accent is stored as three numbers rather than one colour because the
    album art may replace the hue and chroma at runtime. The lightness is never
    the art's to choose: `--mbrc-accent-art-l` is the value a borrowed hue is
-   rendered at, tuned so any hue stays legible against this theme's surface. */
+   rendered at, tuned so any hue stays legible against this theme's surface.
+
+   Both lightnesses are set for text, not fills: accent text on either surface,
+   and white on an accent fill, meet AA (4.5:1) at 52%, and every borrowed hue
+   does at 50%. */
 :root {
   --mbrc-accent-h: 40.3;
   --mbrc-accent-c: 0.197;
-  --mbrc-accent-l: 63.1%;
-  --mbrc-accent-art-l: 58%;
+  --mbrc-accent-l: 52%;
+  --mbrc-accent-art-l: 50%;
   --mbrc-accent-soft-a: 14%;
   /* Chroma the surfaces borrow from the art's hue. Zero until a cover supplies
      one, so the app's own theme is exactly the Android app's greys and only a
@@ -73,7 +77,9 @@
   --mbrc-surface-2: oklch(90.5% var(--mbrc-tint-c) var(--mbrc-accent-h));
   --mbrc-ink: #1a1a1a;
   --mbrc-ink-soft: #424242;
-  --mbrc-outline: #757575;
+  /* Grey 700 rather than the app's Grey 600: secondary text has to meet AA on
+     both surfaces, and Grey 600 misses on the lighter one. */
+  --mbrc-outline: #616161;
   /* What sits on an accent or danger fill. Light fills are dark enough for white;
      the dark theme's amber is not, so it takes dark ink, as the Android app does. */
   --mbrc-on-accent: #ffffff;
@@ -229,6 +235,18 @@ html {
     white-space: nowrap;
     pointer-events: none;
     transition: opacity 120ms ease-out;
+  }
+
+  /* A chip's "something is set here" mark, so the state is not carried by
+     colour alone. In the corner, so it does not move the label. */
+  .chip-dot {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background: currentColor;
   }
 
   /* "Loading" over the foot of a list rather than under it: a row of its own

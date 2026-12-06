@@ -22,8 +22,12 @@ const emit = defineEmits<{ open: []; select: [mode: QueueMode]; playlist: [] }>(
 
 <template>
   <div>
+    <!-- The caption under it opens the same album and carries its name, so the
+         cover is one more target for a finger and none for a keyboard. -->
     <button
       class="block w-full transition-transform active:scale-[0.98]"
+      tabindex="-1"
+      aria-hidden="true"
       @click="emit('open')"
     >
       <!-- A blank tile reads as a cover still loading. The placeholder says

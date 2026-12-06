@@ -199,15 +199,16 @@ let disarm: ReturnType<typeof setTimeout> | undefined = undefined
  * from. The arming lapses on its own, so a button armed by a stray press is not
  * still waiting to fire minutes later.
  */
-function clearQueue() {
+async function clearQueue() {
   if (!clearArmed.value) {
     clearArmed.value = true
+    announce(t('queue.action.clearArmed'))
     disarm = setTimeout(() => (clearArmed.value = false), CLEAR_ARMED_MS)
     return
   }
   clearTimeout(disarm)
   clearArmed.value = false
-  void queue.clear()
+  if (await queue.clear()) announce(t('queue.cleared'))
 }
 
 onUnmounted(() => clearTimeout(disarm))

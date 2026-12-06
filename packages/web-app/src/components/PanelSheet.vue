@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 
 import IconClose from '~icons/lucide/x'
 
@@ -17,6 +17,13 @@ const props = defineProps<{ open: boolean; title: string }>()
 const emit = defineEmits<{ close: [] }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
+const titleId = useId()
+/**
+ * What had focus when the sheet opened, so closing can put it back. A menu item
+ * that opens a sheet hands focus to its menu's button first, as the item itself
+ * is gone by the time the sheet closes.
+ */
+let opener: HTMLElement | null = null
 
 /**
  * Dragging the header down closes it, which is how a sheet is dismissed on a
@@ -36,10 +43,18 @@ watch(
     if (!element) return
     // `showModal` throws if it is already open, and `close` fires the event that
     // brings us back here, so both are guarded on the element's own state.
-    if (open && !element.open) element.showModal()
-    else if (!open && element.open) element.close()
+    if (open && !element.open) {
+      opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      element.showModal()
+    } else if (!open && element.open) element.close()
   },
 )
+
+function onClose() {
+  if (opener?.isConnected) opener.focus({ preventScroll: true })
+  opener = null
+  emit('close')
+}
 
 /**
  * Closes on a tap outside the sheet.
@@ -74,7 +89,8 @@ onBeforeUnmount(() => {
   <dialog
     ref="dialog"
     class="sheet m-0 mt-auto max-h-[85dvh] w-full max-w-none rounded-t-panel border-0 bg-surface p-0 text-ink sm:m-auto sm:max-h-[80dvh] sm:w-[34rem] sm:rounded-panel"
-    @close="emit('close')"
+    :aria-labelledby="titleId"
+    @close="onClose"
     @click="onBackdropClick"
   >
     <div
@@ -88,7 +104,7 @@ onBeforeUnmount(() => {
         @pointerup="swipe.end"
         @pointercancel="swipe.end"
       >
-        <h2 class="truncate text-sm font-semibold">{{ title }}</h2>
+        <h2 :id="titleId" class="truncate text-sm font-semibold">{{ title }}</h2>
         <button
           class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
           :aria-label="$t('common.action.close')"

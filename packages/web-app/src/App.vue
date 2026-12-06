@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useMediaQuery } from '@vueuse/core'
 import type { Component } from 'vue'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 
@@ -52,6 +52,25 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const tab = computed(() => route.name as RouteName)
+
+/**
+ * The page title names the place on screen, and moving to another view puts
+ * focus on its heading, so a screen reader hears where it arrived. A change
+ * within one view (a Library level, a search) leaves focus to that view.
+ */
+const appTitle = document.title
+watch(
+  () => [route.path, route.name] as const,
+  async ([, name], previous) => {
+    await nextTick()
+    const heading = document.querySelector<HTMLElement>('#main h1')
+    const place = heading?.textContent?.trim()
+    document.title = place ? `${place} · ${appTitle}` : appTitle
+    if (!heading || previous === undefined || previous[1] === name) return
+    heading.tabIndex = -1
+    heading.focus({ preventScroll: true })
+  },
+)
 
 const needsPairing = ref(false)
 const ready = ref(false)
@@ -392,6 +411,7 @@ function onPaired() {
       <!-- Wide: now playing is always on screen, never a place you navigate to. -->
       <aside
         v-if="isWide"
+        :aria-label="$t('player.heading')"
         class="w-[clamp(20rem,30vw,32rem)] shrink-0 overflow-y-auto border-l border-surface-2"
       >
         <NowPlayingView aside />
@@ -401,21 +421,20 @@ function onPaired() {
     <!-- Narrow: a compact bar so transport is reachable from every tab. -->
     <NowPlayingBar
       v-if="!isWide && tab !== RouteName.Playing"
+      role="region"
+      :aria-label="$t('player.heading')"
       @open="router.push('/playing')"
     />
 
     <!-- Four places and More, which holds the rest and the settings. Narrower
          than 22rem, which a large text size makes a phone, the labels go and
          every item gets an equal share. -->
-    <div
+    <nav
       v-if="!isWide"
       class="@container flex border-t border-surface-2 pb-[env(safe-area-inset-bottom)]"
+      :aria-label="$t('common.nav.label')"
     >
-      <nav
-        class="flex min-w-0 flex-1"
-        :style="{ flexGrow: barTabs.length }"
-        :aria-label="$t('common.nav.label')"
-      >
+      <div class="flex min-w-0 flex-1" :style="{ flexGrow: barTabs.length }">
         <RouterLink
           v-for="entry in barTabs"
           :key="entry.id"
@@ -427,10 +446,10 @@ function onPaired() {
           <component :is="entry.icon" class="size-5" />
           <span class="max-w-full truncate @max-[22rem]:sr-only">{{ $t(entry.label) }}</span>
         </RouterLink>
-      </nav>
+      </div>
 
       <SettingsMenu variant="bar" :places="moreTabs" :current="tab" />
-    </div>
+    </nav>
 
     <AddToPlaylistSheet />
 

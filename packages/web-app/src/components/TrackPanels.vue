@@ -104,6 +104,7 @@ function togglePlayback() {
 }
 
 function openSleep() {
+  playbackTrigger.value?.focus({ preventScroll: true })
   showPlayback.value = false
   showSleep.value = true
 }
@@ -157,7 +158,8 @@ const detailRows = computed(() => {
 /** The track a sheet is about, for its title. */
 const trackTitle = computed(() => player.track?.title ?? t('player.nothingPlaying'))
 
-// A popover that survives a tap elsewhere has to be dismissed twice.
+/** Stop-after or a sleep timer is set, which the Playback chip shows while closed. */
+const playbackSet = computed(() => player.stopAfterCurrent || sleep.action !== null)
 </script>
 
 <template>
@@ -165,20 +167,23 @@ const trackTitle = computed(() => player.track?.title ?? t('player.nothingPlayin
        when even that does not fit, as at a large text size. -->
   <div class="@container w-full">
     <div class="flex flex-wrap justify-center gap-1">
+      <!-- Colour alone does not say "there are lyrics", so a dot and the name
+           say it too. -->
       <button
-        :class="[
-          CHIP,
-          hasLyrics ? 'text-accent' : 'text-outline hover:text-ink',
-        ]"
+        :class="[CHIP, 'relative', hasLyrics ? 'text-accent' : 'text-outline hover:text-ink']"
+        :aria-label="hasLyrics ? $t('player.panel.lyricsAvailable') : undefined"
+        aria-haspopup="dialog"
         @click="openLyrics"
       >
         <IconLyrics class="size-4" />
         {{ $t('player.panel.lyrics') }}
+        <span v-if="hasLyrics" class="chip-dot" aria-hidden="true"></span>
       </button>
 
       <button
         :class="CHIP"
         class="text-outline hover:text-ink"
+        aria-haspopup="dialog"
         @click="openDetails"
       >
         <IconDetails class="size-4" />
@@ -188,6 +193,7 @@ const trackTitle = computed(() => player.track?.title ?? t('player.nothingPlayin
       <button
         :class="CHIP"
         class="text-outline hover:text-ink"
+        aria-haspopup="dialog"
         @click="tags.show()"
       >
         <IconTags class="size-4" />
@@ -199,16 +205,17 @@ const trackTitle = computed(() => player.track?.title ?? t('player.nothingPlayin
           ref="playbackTrigger"
           :class="[
             CHIP,
-            showPlayback || player.stopAfterCurrent || sleep.action !== null
-              ? 'bg-accent-soft text-accent'
-              : 'text-outline hover:text-ink',
+            'relative',
+            showPlayback || playbackSet ? 'bg-accent-soft text-accent' : 'text-outline hover:text-ink',
           ]"
+          :aria-label="playbackSet ? $t('player.panel.playbackSet') : undefined"
           :aria-expanded="showPlayback"
           aria-haspopup="menu"
           @click="togglePlayback"
         >
           <IconPlayback class="size-4" />
           {{ $t('player.panel.playback') }}
+          <span v-if="playbackSet" class="chip-dot" aria-hidden="true"></span>
         </button>
 
         <div
@@ -300,7 +307,8 @@ const trackTitle = computed(() => player.track?.title ?? t('player.nothingPlayin
             v-for="device in output.outputs.devices"
             v-else
             :key="device"
-            role="menuitem"
+            role="menuitemradio"
+            :aria-checked="device === output.outputs.active"
             :class="[MENU_ROW, device === output.outputs.active ? 'text-accent' : 'text-ink-soft']"
             @click="output.setOutput(device)"
           >

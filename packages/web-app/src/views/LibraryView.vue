@@ -303,7 +303,7 @@ const onGridScroll = useGridPaging({
   <div class="relative flex h-full flex-col">
     <h1 class="sr-only">{{ $t('common.nav.library') }}</h1>
     <!-- The four levels, which are also the four tabs the Android app has. -->
-    <nav class="flex flex-wrap border-b border-surface-2" :aria-label="$t('common.nav.library')">
+    <nav class="flex flex-wrap border-b border-surface-2" :aria-label="$t('common.nav.sections')">
       <button
         v-for="entry in TABS"
         :key="entry"

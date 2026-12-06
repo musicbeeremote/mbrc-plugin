@@ -111,7 +111,7 @@ const onGridScroll = useGridPaging({
     <nav
       v-if="media.sources.length > 1"
       class="flex border-b border-surface-2"
-      :aria-label="$t('common.nav.media')"
+      :aria-label="$t('common.nav.sections')"
     >
       <button
         v-for="entry in media.sources"

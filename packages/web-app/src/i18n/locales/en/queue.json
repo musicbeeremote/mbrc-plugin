@@ -13,10 +13,12 @@
     "reorder": "Reorder {title}",
     "clear": "Clear the queue",
     "clearConfirm": "Clear it?",
+    "clearArmed": "Press again to clear the queue",
     "saveAs": "Save the queue as a playlist",
     "showPlaying": "Show the playing track"
   },
   "playing": "Now playing",
+  "cleared": "Queue cleared",
   "playingMissing": "The playing track is not in this list.",
   "emptyHint": "Play something from the library and it will appear here.",
   "found": "{shown} of {total}",

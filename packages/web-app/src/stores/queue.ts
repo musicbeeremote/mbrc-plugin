@@ -254,8 +254,9 @@ export const useQueueStore = defineStore('queue', () => {
   function move(from: number, to: number): Promise<boolean> {
     return mutate(Op.NowPlayingListMove, { orders: [from], to })
   }
-  async function clear() {
-    await mutate(Op.NowPlayingListClear, {})
+  /** Empties the queue; resolves to whether it was emptied. */
+  async function clear(): Promise<boolean> {
+    return mutate(Op.NowPlayingListClear, {})
   }
 
   function bind() {

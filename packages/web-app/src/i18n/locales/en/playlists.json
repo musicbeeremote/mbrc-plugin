@@ -1,6 +1,7 @@
 {
   "title": "Playlists",
   "empty": "No playlists.",
+  "deleted": "Playlist deleted",
   "emptyPlaylist": "This playlist has no tracks.",
   "noMatches": "Nothing in this playlist matches.",
   "trackCount": "no tracks | 1 track | {count} tracks",
@@ -14,6 +15,7 @@
     "new": "New playlist",
     "delete": "Delete this playlist",
     "deleteConfirm": "Delete it?",
+    "deleteArmed": "Press again to delete the playlist",
     "reorder": "Reorder {title}"
   },
   "select": {

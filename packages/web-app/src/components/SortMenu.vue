@@ -45,7 +45,7 @@ function choose(field: string) {
       ref="trigger"
       class="tap-target rounded-control p-2 transition-colors"
       :class="descending || toggle?.checked ? 'text-accent' : 'text-outline hover:text-ink'"
-      :aria-label="label"
+      :aria-label="`${label}: ${descending ? $t('library.sort.descending', { field: name(active) }) : name(active)}`"
       :title="label"
       :aria-expanded="open"
       aria-haspopup="menu"

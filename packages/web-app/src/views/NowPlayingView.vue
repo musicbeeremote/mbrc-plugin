@@ -23,6 +23,7 @@ import { LastfmStatus, PlayState, RepeatMode, ShuffleMode } from '../api/types'
 import ArtistLinks from '../components/ArtistLinks.vue'
 import StarRating from '../components/StarRating.vue'
 import TrackPanels from '../components/TrackPanels.vue'
+import { useAnnouncer } from '../composables/useAnnouncer'
 import { useCoverAccent } from '../composables/useCoverAccent'
 import { usePlayerStore } from '../stores/player'
 import { usePlaylistPicker } from '../stores/playlistPicker'
@@ -81,6 +82,11 @@ const isLive = computed(() => player.track !== null && player.durationMs <= 0)
 
 useCoverAccent(cover)
 
+// A track with no art closes the overlay rather than leaving it to come back on the next cover.
+watch(cover, (url) => {
+  if (!url) expanded.value = false
+})
+
 watch(
   () => player.positionMs,
   (value) => {
@@ -98,8 +104,27 @@ watch(
   { immediate: true },
 )
 
-function commitSeek() {
+/** One arrow press on the seek bar, rather than the millisecond its range is counted in. */
+const SEEK_STEP_MS = 1000
+
+/**
+ * Holds the bar still while a keyboard has it, so the value a screen reader
+ * reads does not tick away under the reader; a pointer only holds it mid-drag.
+ */
+const keyboardSeek = ref(false)
+
+function onSeekFocus(event: FocusEvent) {
+  keyboardSeek.value = (event.target as HTMLElement).matches(':focus-visible')
+  if (keyboardSeek.value) seeking.value = true
+}
+
+function onSeekBlur() {
+  keyboardSeek.value = false
   seeking.value = false
+}
+
+function commitSeek() {
+  seeking.value = keyboardSeek.value
   void player.seek(seekValue.value)
 }
 
@@ -127,9 +152,28 @@ const REPEAT_CYCLE: Record<RepeatMode, RepeatMode> = {
   [RepeatMode.One]: RepeatMode.None,
 }
 
+const { announce } = useAnnouncer()
+
+/** Which mode button was pressed last, so its new mode is read out: the label of a focused button is not re-read when it changes. */
+let pressed: 'shuffle' | 'repeat' | null = null
+watch([shuffleLabel, repeatLabel], ([shuffle, repeat]) => {
+  if (pressed) announce(pressed === 'shuffle' ? shuffle : repeat)
+  pressed = null
+})
+
+function cycleShuffle() {
+  pressed = 'shuffle'
+  void player.cycleShuffle()
+}
+
 function cycleRepeat() {
+  pressed = 'repeat'
   void player.setRepeat(REPEAT_CYCLE[player.repeat])
 }
+
+const volumeText = computed(() =>
+  player.muted ? t('player.muted') : t('player.volumePercent', { value: volumeValue.value }),
+)
 </script>
 
 <template>
@@ -223,9 +267,12 @@ function cycleRepeat() {
               :aria-valuetext="`${formatDuration(seekValue)} / ${formatDuration(player.durationMs)}`"
               min="0"
               :max="player.durationMs || 1"
+              :step="SEEK_STEP_MS"
               v-model.number="seekValue"
               :disabled="!player.durationMs || !permissions.can(Capability.Playback)"
               @pointerdown="seeking = true"
+              @focus="onSeekFocus"
+              @blur="onSeekBlur"
               @change="commitSeek"
             />
             <div class="flex justify-between text-2xs tabular-nums text-outline">
@@ -246,8 +293,7 @@ function cycleRepeat() {
   "
             :aria-label="shuffleLabel"
             :title="shuffleLabel"
-            :aria-pressed="player.shuffle !== ShuffleMode.Off"
-            @click="player.cycleShuffle()"
+            @click="cycleShuffle"
           >
             <IconAutoDj v-if="player.shuffle === ShuffleMode.AutoDj" class="size-5" />
             <IconShuffle v-else class="size-5" />
@@ -287,7 +333,6 @@ function cycleRepeat() {
   "
             :aria-label="repeatLabel"
             :title="repeatLabel"
-            :aria-pressed="player.repeat !== RepeatMode.None"
             @click="cycleRepeat"
           >
             <IconRepeatOne v-if="player.repeat === RepeatMode.One" class="size-5" />
@@ -312,6 +357,7 @@ function cycleRepeat() {
             type="range"
             class="flex-1 disabled:opacity-40"
             :aria-label="$t('player.volume')"
+            :aria-valuetext="volumeText"
             min="0"
             max="100"
             v-model.number="volumeValue"
@@ -385,6 +431,7 @@ function cycleRepeat() {
       ref="expandedArt"
       tabindex="-1"
       role="dialog"
+      aria-modal="true"
       :aria-label="$t('player.art.expanded')"
       class="fade-in fixed inset-0 z-30 flex items-center justify-center bg-surface/95 p-6 backdrop-blur-xl"
       @click="expanded = false"
