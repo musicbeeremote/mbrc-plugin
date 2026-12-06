@@ -244,7 +244,7 @@ html {
     padding: 0.25rem 0.75rem;
     font-size: var(--text-2xs);
     line-height: var(--text-2xs--line-height);
-    color: var(--mbrc-outline);
+    color: var(--mbrc-ink-soft);
     pointer-events: none;
   }
 }
