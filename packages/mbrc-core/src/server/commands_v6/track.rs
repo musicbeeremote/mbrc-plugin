@@ -540,6 +540,7 @@ mod tests {
         assert_eq!(parse_duration_ms("1:02:03"), Some(3_723_000));
         assert_eq!(parse_duration_ms("45"), Some(45_000));
         assert_eq!(parse_duration_ms(""), None);
+        assert_eq!(parse_duration_ms("0:00"), None);
         assert_eq!(parse_duration_ms("nope"), None);
 
         assert_eq!(parse_rating("3,5"), Some(3.5));
@@ -589,6 +590,7 @@ mod tests {
             ("-2", "1:-30"),
             ("4", "99999999999999999:00"),
             ("4,5", "-0:10"),
+            ("4", "0:00"),
         ] {
             let live = TrackTags {
                 src: "C:/m/odd.mp3".into(),

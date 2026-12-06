@@ -18,7 +18,9 @@ pub(crate) fn year_or_zero(raw: &str) -> i32 {
 }
 
 /// `"m:ss"`, `"h:mm:ss"` or `"ss"` to milliseconds; `None` for an empty,
-/// negative or overflowing value.
+/// zero, negative or overflowing value.
+///
+/// MusicBee reports an unknown length, such as a stream's, as zero.
 ///
 /// The one parser for a duration tag, so a cached track and a live read of it agree.
 pub(crate) fn parse_duration_ms(raw: &str) -> Option<i64> {
@@ -34,7 +36,7 @@ pub(crate) fn parse_duration_ms(raw: &str) -> Option<i64> {
         }
         total_secs = total_secs.checked_mul(60)?.checked_add(n)?;
     }
-    total_secs.checked_mul(1000)
+    total_secs.checked_mul(1000).filter(|&ms| ms > 0)
 }
 
 /// A rating tag, under either decimal separator, as 0-5; `None` when unrated.

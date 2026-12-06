@@ -167,7 +167,7 @@ fn tracks(
 ) -> OpResult {
     let url = req_str(data, "playlist_id")?;
     let (offset, limit) = page_args(data)?;
-    let needle = opt_str(data, "query")?.map(str::to_lowercase);
+    let needle = super::library::needle(data)?;
     let field = match opt_str(data, "query_field")? {
         None => QueryField::Any,
         Some(raw) => QueryField::parse(raw).ok_or_else(|| {
@@ -413,7 +413,7 @@ fn named_tracks(
     let by_scope = ["genre", "artist", "album"]
         .iter()
         .any(|f| data.get(f).is_some())
-        || opt_str(data, "query")?.is_some_and(|q| !q.trim().is_empty());
+        || super::library::needle(data)?.is_some();
     let by_queue = opt_bool(data, "now_playing")?.unwrap_or(false);
     match (by_paths, by_scope, by_queue) {
         (false, false, false) => Ok(None),
@@ -893,6 +893,36 @@ mod tests {
             out["items"][1]["position"], 1,
             "but it is the second row shown"
         );
+    }
+
+    #[test]
+    fn a_query_is_trimmed_and_a_blank_one_reads_the_whole_playlist() {
+        let cache = cache_at("mbrc-playlist-query-blank");
+        cache.put_track_tags(&[
+            CachedTags {
+                src: "/a.mp3".into(),
+                title: "Queen of Hearts".into(),
+                ..CachedTags::default()
+            },
+            CachedTags {
+                src: "/b.mp3".into(),
+                title: "Maniac".into(),
+                ..CachedTags::default()
+            },
+        ]);
+        let m = files(&["/a.mp3", "/b.mp3"]);
+        let blank = tracks_of(
+            &m,
+            json!({ "playlist_id": "p", "query": "  " }),
+            Some(&cache),
+        );
+        assert_eq!(blank["total"], 2);
+        let padded = tracks_of(
+            &m,
+            json!({ "playlist_id": "p", "query": " queen " }),
+            Some(&cache),
+        );
+        assert_eq!(padded["total"], 1);
     }
 
     /// A search matches a title, an artist or an album, and ignores case.

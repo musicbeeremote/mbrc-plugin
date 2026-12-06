@@ -66,7 +66,7 @@ impl From<&TrackTags> for CachedTags {
             original_year: parse_year(&tags.original_year).map(|y| y as i32),
             rating: parse_rating(&tags.rating),
             date_added: tags.date_added.clone(),
-            duration_ms: parse_duration_ms(&tags.duration).filter(|&ms| ms > 0),
+            duration_ms: parse_duration_ms(&tags.duration),
         }
     }
 }

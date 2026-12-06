@@ -25,8 +25,8 @@ use serde_json::Value;
 
 use super::spelling::V6Name;
 use super::{
-    Ctx, Empty, OpResult, Page, V6Error, host_error, i32_saturating, opt_bool, opt_str, page_args,
-    reply, req_i64, req_str, req_str_array, track,
+    Ctx, Empty, OpResult, Page, V6Error, host_error, opt_bool, opt_str, page_args, reply, req_i64,
+    req_str, req_str_array, track,
 };
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::MetadataCache;
@@ -253,8 +253,18 @@ fn play_ranks(order: &NowPlayingOrder) -> HashMap<i32, i64> {
 }
 
 fn play(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult {
-    let order = i32_saturating(req_i64(data, "order")?);
-    guarded(data, now_playing, || p.play_list_item(order))
+    let order = req_i64(data, "order")?;
+    check_version(data, now_playing)?;
+    let len = p.now_playing_list_paths().map_err(host_error)?.len();
+    let slot = usize::try_from(order).ok().filter(|&o| o < len);
+    let Some(slot) = slot.and_then(|o| i32::try_from(o).ok()) else {
+        return Err(V6Error::field(
+            ErrorCode::InvalidField,
+            "order",
+            format!("order {order} is outside a {len}-track queue"),
+        ));
+    };
+    guarded(data, now_playing, || p.play_list_item(slot))
 }
 
 /// Removes every slot in `orders` (#110), highest first so an earlier removal
@@ -658,6 +668,26 @@ mod tests {
             .unwrap()
             .unwrap_err();
         assert_eq!(err.code, mbrc_wire::v6::ErrorCode::MissingField);
+    }
+
+    #[test]
+    fn play_refuses_an_order_outside_the_queue_like_remove_and_move() {
+        let m = queue_of(3);
+        for order in [-1, 3, i64::from(i32::MAX) + 1] {
+            let err = dispatch(
+                "now_playing_list_play",
+                &json!({ "order": order, "version": "0" }),
+                &Ctx::new(&m),
+            )
+            .unwrap()
+            .unwrap_err();
+            assert_eq!(
+                err.code,
+                mbrc_wire::v6::ErrorCode::InvalidField,
+                "order {order}"
+            );
+        }
+        assert!(!m.recorded().iter().any(|c| c.starts_with("play_list_item")));
     }
 
     /// `add-all` is the V4 wire spelling, parsed by the V4 codec and present in
