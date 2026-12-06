@@ -32,7 +32,7 @@ use crate::cover::store::CoverStore;
 use crate::metadata_cache::MetadataCache;
 use crate::nowplaying::NowPlayingCache;
 use crate::protocol::messages::{NowPlayingOrder, QueueType};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use mbrc_wire::v6::ErrorCode;
 
 /// The op names this domain serves (advertised in the handshake capabilities).

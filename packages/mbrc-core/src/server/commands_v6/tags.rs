@@ -25,7 +25,7 @@ use super::{Ctx, OpResult, V6Error, host_error, reply, req_str};
 use crate::credits::{self, Credit, Role};
 use crate::metadata_cache::{MetadataCache, TagRows};
 use crate::multi_value;
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use crate::tag_fields::{self, DISPLAY_ARTIST, FIELDS, Form, Multi, TagField};
 
 /// The op names this domain serves (advertised in the handshake capabilities).

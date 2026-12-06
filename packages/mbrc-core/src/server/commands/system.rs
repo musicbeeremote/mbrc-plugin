@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 
 use super::{Ctx, HandlerResult, reply_dto};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// The version advertised to V4 legacy clients.
 ///

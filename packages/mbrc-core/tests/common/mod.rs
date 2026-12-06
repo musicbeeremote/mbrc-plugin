@@ -8,7 +8,8 @@
 #![allow(dead_code)]
 
 use mbrc_core::protocol::messages::*;
-use mbrc_core::providers::{HostResult, Providers};
+use mbrc_core::providers::HostResult;
+use mbrc_core::providers::prelude::*;
 
 /// A provider returning fully-populated representative data so every field of
 /// every response schema is observable.
@@ -65,7 +66,7 @@ fn fixture_field(field: i32) -> String {
     }
 }
 
-impl Providers for FixtureProviders {
+impl PlayerHost for FixtureProviders {
     fn play(&self) -> HostResult<()> {
         Ok(())
     }
@@ -76,9 +77,6 @@ impl Providers for FixtureProviders {
         Ok(())
     }
     fn stop(&self) -> HostResult<()> {
-        Ok(())
-    }
-    fn close_musicbee(&self) -> HostResult<()> {
         Ok(())
     }
     fn next(&self) -> HostResult<()> {
@@ -132,6 +130,12 @@ impl Providers for FixtureProviders {
     fn switch_output(&self, _d: &str) -> HostResult<()> {
         Ok(())
     }
+    fn has_lastfm_account(&self) -> HostResult<bool> {
+        Ok(true)
+    }
+}
+
+impl TrackHost for FixtureProviders {
     fn playback_position(&self) -> HostResult<PlaybackPositionResponse> {
         Ok(PlaybackPositionResponse {
             current: 1000,
@@ -191,12 +195,6 @@ impl Providers for FixtureProviders {
             lyrics: "la la".into(),
         })
     }
-    fn now_playing_synced_lyrics(&self) -> HostResult<Lyrics> {
-        Ok(Lyrics {
-            status: 200,
-            lyrics: "la la".into(),
-        })
-    }
     fn rating(&self) -> HostResult<String> {
         Ok("4".into())
     }
@@ -209,11 +207,14 @@ impl Providers for FixtureProviders {
     fn set_lfm_rating(&self, _s: LastfmStatus) -> HostResult<()> {
         Ok(())
     }
-    fn has_lastfm_account(&self) -> HostResult<bool> {
-        Ok(true)
-    }
     fn set_tag(&self, _t: &str, _v: &str) -> HostResult<()> {
         Ok(())
+    }
+    fn now_playing_synced_lyrics(&self) -> HostResult<Lyrics> {
+        Ok(Lyrics {
+            status: 200,
+            lyrics: "la la".into(),
+        })
     }
     fn now_playing_list(&self, o: i32, l: i32) -> HostResult<Page<NowPlayingListTrack>> {
         Ok(Page {
@@ -233,41 +234,6 @@ impl Providers for FixtureProviders {
     fn now_playing_list_ordered(&self, o: i32, l: i32) -> HostResult<Page<NowPlayingListTrack>> {
         self.now_playing_list(o, l)
     }
-    fn podcast_subscriptions(&self, o: i32, l: i32) -> HostResult<Page<PodcastSubscription>> {
-        Ok(Page {
-            offset: o,
-            limit: l,
-            total: 1,
-            data: vec![subscription()],
-        })
-    }
-    fn podcast_subscription(&self, _id: &str) -> HostResult<Vec<PodcastSubscription>> {
-        Ok(vec![subscription()])
-    }
-    fn podcast_episodes(&self, _id: &str, o: i32, l: i32) -> HostResult<Page<PodcastEpisode>> {
-        Ok(Page {
-            offset: o,
-            limit: l,
-            total: 1,
-            data: vec![episode()],
-        })
-    }
-    fn podcast_episode(&self, _id: &str, _index: i32) -> HostResult<Vec<PodcastEpisode>> {
-        Ok(vec![episode()])
-    }
-    fn podcast_artwork(&self, _id: &str) -> HostResult<String> {
-        Ok(String::new())
-    }
-    fn artist_picture_thumb(&self, _artist: &str) -> HostResult<String> {
-        Ok(String::new())
-    }
-    fn now_playing_list_order(&self) -> HostResult<NowPlayingOrder> {
-        let data = self.now_playing_list(0, 0)?.data;
-        Ok(NowPlayingOrder {
-            positions: data.iter().map(|t| t.index).collect(),
-            paths: data.into_iter().map(|t| t.path).collect(),
-        })
-    }
     fn now_playing_list_paths(&self) -> HostResult<Vec<String>> {
         Ok(self
             .now_playing_list(0, 0)?
@@ -276,23 +242,39 @@ impl Providers for FixtureProviders {
             .map(|t| t.path)
             .collect())
     }
-    fn play_list_item(&self, _i: i32) -> HostResult<()> {
-        Ok(())
+    fn now_playing_list_order(&self) -> HostResult<NowPlayingOrder> {
+        let data = self.now_playing_list(0, 0)?.data;
+        Ok(NowPlayingOrder {
+            positions: data.iter().map(|t| t.index).collect(),
+            paths: data.into_iter().map(|t| t.path).collect(),
+        })
     }
-    fn remove_list_item(&self, _i: i32) -> HostResult<()> {
-        Ok(())
+    fn now_playing_tags(&self, fields: Vec<i32>) -> HostResult<mbrc_core::ffi::dtos::PathTags> {
+        Ok(mbrc_core::ffi::dtos::PathTags {
+            path: r"C:\Music\s.mp3".into(),
+            values: fields.iter().map(|f| fixture_field(*f)).collect(),
+        })
     }
-    fn move_list_item(&self, _f: i32, _t: i32) -> HostResult<()> {
-        Ok(())
+    fn write_now_playing_tag(
+        &self,
+        path: String,
+        _field: i32,
+        read_field: i32,
+        value: String,
+    ) -> HostResult<mbrc_core::ffi::dtos::TagWriteResult> {
+        let playing = path == r"C:\Music\s.mp3";
+        Ok(mbrc_core::ffi::dtos::TagWriteResult {
+            outcome: if playing { "written" } else { "stale_track" }.into(),
+            value: if playing { value } else { String::new() },
+            previous: fixture_field(read_field),
+            reason: String::new(),
+        })
     }
-    fn search_list(&self, _q: &str) -> HostResult<()> {
-        Ok(())
-    }
-    fn clear_list(&self) -> HostResult<()> {
-        Ok(())
-    }
-    fn queue(&self, _q: QueueType, _f: Vec<String>, _p: &str) -> HostResult<()> {
-        Ok(())
+}
+
+impl LibraryHost for FixtureProviders {
+    fn artist_picture_thumb(&self, _artist: &str) -> HostResult<String> {
+        Ok(String::new())
     }
     fn browse_genres(&self, o: i32, l: i32) -> HostResult<Page<GenreData>> {
         Ok(Page {
@@ -399,9 +381,6 @@ impl Providers for FixtureProviders {
     fn cover_cache_status(&self) -> HostResult<bool> {
         Ok(false)
     }
-    fn set_background_task_message(&self, _message: &str) -> HostResult<()> {
-        Ok(())
-    }
     fn album_identifiers(&self) -> HostResult<Vec<AlbumIdentifier>> {
         Ok(vec![AlbumIdentifier {
             artist: "AlbumArtist".into(),
@@ -410,11 +389,11 @@ impl Providers for FixtureProviders {
             modified: 0,
         }])
     }
-    fn artwork_location(&self, _path: &str) -> HostResult<mbrc_core::ffi::dtos::ArtworkLocation> {
-        Ok(mbrc_core::ffi::dtos::ArtworkLocation::default())
-    }
     fn artwork_raw(&self, _path: &str) -> HostResult<Vec<u8>> {
         Ok(Vec::new())
+    }
+    fn artwork_location(&self, _path: &str) -> HostResult<mbrc_core::ffi::dtos::ArtworkLocation> {
+        Ok(mbrc_core::ffi::dtos::ArtworkLocation::default())
     }
     fn batch_metadata(&self, _paths: Vec<String>) -> HostResult<Vec<TrackMetadata>> {
         Ok(vec![TrackMetadata {
@@ -441,50 +420,6 @@ impl Providers for FixtureProviders {
     }
     fn tracks_for_paths(&self, _paths: Vec<String>) -> HostResult<Vec<Track>> {
         Ok(vec![track()])
-    }
-    fn field_names(&self, fields: Vec<i32>) -> HostResult<Vec<String>> {
-        Ok(fields
-            .iter()
-            .map(|f| match f {
-                46 => "Energy".into(),
-                47 => "Instruments".into(),
-                _ => String::new(),
-            })
-            .collect())
-    }
-    fn tags_for_paths(
-        &self,
-        fields: Vec<i32>,
-        paths: Vec<String>,
-    ) -> HostResult<Vec<mbrc_core::ffi::dtos::PathTags>> {
-        Ok(paths
-            .into_iter()
-            .map(|path| mbrc_core::ffi::dtos::PathTags {
-                path,
-                values: fields.iter().map(|f| fixture_field(*f)).collect(),
-            })
-            .collect())
-    }
-    fn now_playing_tags(&self, fields: Vec<i32>) -> HostResult<mbrc_core::ffi::dtos::PathTags> {
-        Ok(mbrc_core::ffi::dtos::PathTags {
-            path: r"C:\Music\s.mp3".into(),
-            values: fields.iter().map(|f| fixture_field(*f)).collect(),
-        })
-    }
-    fn write_now_playing_tag(
-        &self,
-        path: String,
-        _field: i32,
-        read_field: i32,
-        value: String,
-    ) -> HostResult<mbrc_core::ffi::dtos::TagWriteResult> {
-        let playing = path == r"C:\Music\s.mp3";
-        Ok(mbrc_core::ffi::dtos::TagWriteResult {
-            outcome: if playing { "written" } else { "stale_track" }.into(),
-            value: if playing { value } else { String::new() },
-            previous: fixture_field(read_field),
-            reason: String::new(),
-        })
     }
     /// One populated track per requested path, carrying the raw tag values the
     /// core parses: years inside full dates, an `m:ss` duration, a rating, and an
@@ -514,6 +449,29 @@ impl Providers for FixtureProviders {
     fn sync_delta(&self, _updated_since: i64) -> HostResult<SyncDelta> {
         Ok(SyncDelta::default())
     }
+    fn field_names(&self, fields: Vec<i32>) -> HostResult<Vec<String>> {
+        Ok(fields
+            .iter()
+            .map(|f| match f {
+                46 => "Energy".into(),
+                47 => "Instruments".into(),
+                _ => String::new(),
+            })
+            .collect())
+    }
+    fn tags_for_paths(
+        &self,
+        fields: Vec<i32>,
+        paths: Vec<String>,
+    ) -> HostResult<Vec<mbrc_core::ffi::dtos::PathTags>> {
+        Ok(paths
+            .into_iter()
+            .map(|path| mbrc_core::ffi::dtos::PathTags {
+                path,
+                values: fields.iter().map(|f| fixture_field(*f)).collect(),
+            })
+            .collect())
+    }
     fn radio_stations(&self, o: i32, l: i32) -> HostResult<Page<RadioStation>> {
         Ok(Page {
             offset: o,
@@ -524,6 +482,27 @@ impl Providers for FixtureProviders {
                 url: "http://s".into(),
             }],
         })
+    }
+}
+
+impl PlaylistHost for FixtureProviders {
+    fn play_list_item(&self, _i: i32) -> HostResult<()> {
+        Ok(())
+    }
+    fn remove_list_item(&self, _i: i32) -> HostResult<()> {
+        Ok(())
+    }
+    fn move_list_item(&self, _f: i32, _t: i32) -> HostResult<()> {
+        Ok(())
+    }
+    fn search_list(&self, _q: &str) -> HostResult<()> {
+        Ok(())
+    }
+    fn clear_list(&self) -> HostResult<()> {
+        Ok(())
+    }
+    fn queue(&self, _q: QueueType, _f: Vec<String>, _p: &str) -> HostResult<()> {
+        Ok(())
     }
     fn play_all(&self, _s: bool) -> HostResult<()> {
         Ok(())
@@ -573,7 +552,44 @@ impl Providers for FixtureProviders {
     fn set_playlist_files(&self, _u: &str, _p: Vec<String>) -> HostResult<()> {
         Ok(())
     }
+}
+
+impl PodcastHost for FixtureProviders {
+    fn podcast_subscriptions(&self, o: i32, l: i32) -> HostResult<Page<PodcastSubscription>> {
+        Ok(Page {
+            offset: o,
+            limit: l,
+            total: 1,
+            data: vec![subscription()],
+        })
+    }
+    fn podcast_subscription(&self, _id: &str) -> HostResult<Vec<PodcastSubscription>> {
+        Ok(vec![subscription()])
+    }
+    fn podcast_episodes(&self, _id: &str, o: i32, l: i32) -> HostResult<Page<PodcastEpisode>> {
+        Ok(Page {
+            offset: o,
+            limit: l,
+            total: 1,
+            data: vec![episode()],
+        })
+    }
+    fn podcast_episode(&self, _id: &str, _index: i32) -> HostResult<Vec<PodcastEpisode>> {
+        Ok(vec![episode()])
+    }
+    fn podcast_artwork(&self, _id: &str) -> HostResult<String> {
+        Ok(String::new())
+    }
+}
+
+impl SystemHost for FixtureProviders {
+    fn close_musicbee(&self) -> HostResult<()> {
+        Ok(())
+    }
     fn plugin_version(&self) -> HostResult<String> {
         Ok("1.4.0".into())
+    }
+    fn set_background_task_message(&self, _message: &str) -> HostResult<()> {
+        Ok(())
     }
 }

@@ -50,7 +50,8 @@ use crate::ffi::types::{
     HostCommandType, HostQueryType, MBRC_ABI_VERSION, MbrcCallbacks, MbrcResult, NotificationType,
     UpdateLaunch,
 };
-use crate::providers::{FfiProviders, Providers};
+use crate::providers::FfiProviders;
+use crate::providers::prelude::*;
 
 /// Reads a C string pointer into an owned `String`; null becomes empty.
 ///
@@ -449,7 +450,6 @@ mod ffi_smoke_tests {
     use crate::ffi::dtos::{PaginationParams, SetIntParams};
     use crate::ffi::types::{CommandType, QueryType};
     use crate::protocol::messages::PlaybackPositionResponse;
-    use crate::providers::Providers;
     use std::alloc::{Layout, alloc, dealloc};
     use std::cell::RefCell;
     use std::collections::HashMap;

@@ -26,7 +26,7 @@ use super::{
 };
 use crate::cover::store::CoverStore;
 use crate::protocol::messages::{PodcastEpisode, PodcastSubscription, QueueType};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use crate::server::commands_v6::spelling::V6Name;
 use crate::server::commands_v6::track::parse_duration_ms;
 

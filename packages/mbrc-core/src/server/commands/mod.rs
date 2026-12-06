@@ -22,7 +22,7 @@ use crate::protocol::messages::{
     Cover, LastfmStatus, Lyrics, PlayerState, TrackDetails, TrackInfo,
 };
 use crate::protocol::version::ProtocolVersion;
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use crate::server::path_guard::KnownServers;
 use crate::wire::WireCodec;
 

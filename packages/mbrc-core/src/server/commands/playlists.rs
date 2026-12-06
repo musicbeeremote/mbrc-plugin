@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Ctx, HandlerResult, LIST_PAGE, page_request, reply_dto};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use crate::server::path_guard;
 
 pub fn list(data: &Value, p: &dyn Providers) -> HandlerResult {

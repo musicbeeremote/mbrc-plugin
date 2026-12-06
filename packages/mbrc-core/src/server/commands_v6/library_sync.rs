@@ -15,7 +15,7 @@ use super::{OpResult, V6Error, opt_str, page_limit, reply, track};
 use crate::cover::store::CoverStore;
 use crate::library_changes::{Change, ChangePage, Continuation, Cursor, ReadFrom};
 use crate::metadata_cache::{CachedTags, MetadataCache};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 pub fn changes(
     data: &Value,

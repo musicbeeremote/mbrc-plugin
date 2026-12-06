@@ -27,7 +27,7 @@ use super::backdrops::Backdrops;
 use super::store::{CoverStore, now_unix_secs};
 use crate::connect_link::percent_encode;
 use crate::credits;
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// The width Commons is asked to render, matching the stored box.
 const COMMONS_WIDTH: u32 = super::artists::ARTIST_IMAGE_SIZE;

@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::spelling::V6Name;
 use crate::nowplaying::NowPlayingCache;
 use crate::protocol::messages::{OutputDevices, PlayerState, RepeatMode, ShuffleMode};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 use super::{Ctx, Empty, OpResult, V6Error, host_error, reply, req_bool, req_i64, req_str};
 use mbrc_wire::v6::ErrorCode;

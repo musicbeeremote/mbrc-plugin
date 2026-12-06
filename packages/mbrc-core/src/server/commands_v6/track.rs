@@ -30,7 +30,7 @@ use crate::credits::{self, Role};
 use crate::metadata_cache::{CachedTags, MetadataCache, parse_year};
 use crate::multi_value;
 use crate::protocol::messages::{NowPlayingListTrack, TrackTags};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
 pub const OPS: &[&str] = &["track_get", "cover_get"];

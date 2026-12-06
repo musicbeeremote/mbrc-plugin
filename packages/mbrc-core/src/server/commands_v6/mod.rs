@@ -27,7 +27,8 @@ use mbrc_wire::v6::ErrorCode;
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::MetadataCache;
 use crate::nowplaying::NowPlayingCache;
-use crate::providers::{HostError, Providers};
+use crate::providers::HostError;
+use crate::providers::prelude::*;
 use crate::server::path_guard;
 use crate::state::Core;
 

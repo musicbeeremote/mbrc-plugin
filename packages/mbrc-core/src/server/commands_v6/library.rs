@@ -39,7 +39,7 @@ use crate::metadata_cache::{
     AlbumYears, CachedTags, MetadataCache, SortField, TrackFilter, album_key, collate, relevance,
 };
 use crate::protocol::messages::{AlbumData, ArtistData, Page, QueueType, Track};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use crate::server::shared_handlers::{
     KEY_BROWSE_ALBUMS, KEY_BROWSE_GENRES, artist_data, genre_data, key_browse_artists,
 };

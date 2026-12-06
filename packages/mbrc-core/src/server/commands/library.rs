@@ -19,7 +19,7 @@ use crate::metadata_cache::{
     CachedTags, MetadataCache, NAV_ALBUM_TRACKS, NAV_ARTIST_ALBUMS, NAV_GENRE_ARTISTS,
 };
 use crate::protocol::messages::{AlbumCover, AlbumCoverItem, Page, Track};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use crate::server::shared_handlers::{KEY_BROWSE_ALBUMS, KEY_BROWSE_GENRES, key_browse_artists};
 
 // ── Flat browse (paginated, served from the eager metadata cache) ──

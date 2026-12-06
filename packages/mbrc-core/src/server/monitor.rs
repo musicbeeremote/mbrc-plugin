@@ -30,7 +30,7 @@ use super::notifications::frame;
 use crate::nowplaying::NowPlayingCache;
 use crate::protocol::messages::{PlayState, RepeatMode, ShuffleMode};
 use crate::protocol::version::ProtocolVersion;
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use crate::state::Core;
 
 const POLL_INTERVAL_MS: u64 = 1000;

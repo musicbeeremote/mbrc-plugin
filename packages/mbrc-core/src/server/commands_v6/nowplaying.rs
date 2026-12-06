@@ -21,7 +21,7 @@ use crate::nowplaying::NowPlayingCache;
 use crate::protocol::messages::{
     LastfmStatus, PlaybackPositionResponse, TrackDetails, TrackInfo, TrackTags,
 };
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
 pub const OPS: &[&str] = &[

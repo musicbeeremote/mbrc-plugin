@@ -10,7 +10,7 @@ use serde_json::Value;
 use mbrc_wire::v6;
 
 use super::{Ctx, OpResult, host_error, reply};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
 pub const OPS: &[&str] = &["system_info"];

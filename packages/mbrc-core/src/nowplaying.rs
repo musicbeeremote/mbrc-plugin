@@ -22,7 +22,7 @@ use std::sync::{Arc, RwLock};
 use crate::protocol::messages::{
     Cover, LastfmStatus, Lyrics, PlayerState, TrackDetails, TrackInfo,
 };
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// The cached snapshot. Every field mirrors what the shipped plugin would return
 /// for the current track / player. Position is intentionally absent.

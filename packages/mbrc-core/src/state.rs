@@ -16,7 +16,7 @@ use crate::ffi::types::{MbrcResult, NotificationType};
 use crate::metadata_cache::MetadataCache;
 use crate::notification_queue::NotificationQueue;
 use crate::nowplaying::NowPlayingCache;
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use crate::server::blocked::BlockedLog;
 use crate::server::broadcaster::Broadcaster;
 use crate::server::registry::ConnectionRegistry;

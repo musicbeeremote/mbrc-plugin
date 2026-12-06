@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::ffi::types::LibrarySource;
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// The server a path would reach over the network, lowercased; `None` if it is local.
 ///

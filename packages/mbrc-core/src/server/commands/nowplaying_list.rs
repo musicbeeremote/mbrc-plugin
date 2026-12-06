@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::{
     Ctx, HandlerResult, Platform, SHORT_PAGE, as_int_lenient, as_set_string, page_request,
 };
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use crate::server::path_guard;
 
 /// Reads an index from either a bare int (or stringified int) or an

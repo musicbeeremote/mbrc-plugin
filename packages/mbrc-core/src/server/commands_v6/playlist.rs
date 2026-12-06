@@ -29,7 +29,7 @@ use super::{
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::{CachedTags, MetadataCache, ordered_fingerprint};
 use crate::protocol::messages::PlaylistFiles;
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 use mbrc_wire::v6::ErrorCode;
 
 /// The op names this domain serves (advertised in the handshake capabilities).

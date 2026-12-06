@@ -21,7 +21,7 @@ use crate::metadata_cache::{
     AlbumYears, CachedTags, TrackFilter, album_key, collate, year_or_zero,
 };
 use crate::protocol::messages::{AlbumData, TrackTags};
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
 pub const OPS: &[&str] = &[

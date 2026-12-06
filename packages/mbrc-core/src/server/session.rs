@@ -19,7 +19,7 @@ use crate::cover::store::CoverStore;
 use crate::metadata_cache::MetadataCache;
 use crate::nowplaying::NowPlayingCache;
 use crate::protocol::version::ProtocolVersion;
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// Highest protocol version this server speaks.
 ///

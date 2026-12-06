@@ -18,7 +18,7 @@ use tokio::sync::Notify;
 use crate::ffi::types::LibrarySource;
 use crate::metadata_cache::CachedTags;
 use crate::protocol::messages::TrackTags;
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// The shortest time between two rounds of re-listing.
 pub const RELIST_EVERY: Duration = Duration::from_secs(30);

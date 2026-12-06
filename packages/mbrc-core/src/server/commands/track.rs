@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{Ctx, HandlerResult, as_int_lenient, as_set_string};
 use crate::protocol::messages::LastfmStatus;
-use crate::providers::Providers;
+use crate::providers::prelude::*;
 
 /// Serializes a DTO onto a context as its reply frame.
 fn frame_dto<T: serde::Serialize>(context: &str, dto: &T) -> HandlerResult {
