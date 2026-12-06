@@ -759,6 +759,12 @@ pub fn a() {}
     }
 
     #[test]
+    fn a_multi_line_trait_method_does_not_mark_the_next_trait_as_a_body() {
+        let src = "trait A {\n    fn a(\n        x: u8,\n    ) -> u8;\n}\n\ntrait B {\n    // one\n    // two\n    // three\n    fn b(&self);\n}\n";
+        assert!(!has(src, "mid-function-prose"));
+    }
+
+    #[test]
     fn a_module_doc_gets_a_larger_budget() {
         let src = (0..10).map(|_| "//! x\n").collect::<String>();
         assert!(!has(&src, "block-too-long"));

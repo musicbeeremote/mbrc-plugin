@@ -336,6 +336,9 @@ impl Cursor {
         if opens_fn && first_brace {
             self.pending_fn = true;
         }
+        if first_brace && ends_declaration(line) {
+            self.pending_fn = false;
+        }
         comment
     }
 }
@@ -482,6 +485,13 @@ fn declares_fn(line: &str) -> bool {
     let code = line.split("//").next().unwrap_or(line);
     code.split(|c: char| !c.is_alphanumeric() && c != '_')
         .any(|w| w == "fn")
+}
+
+/// Whether a line ends a body-less declaration, such as a trait method whose
+/// signature spans lines, so no brace after it opens that function.
+fn ends_declaration(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or(line);
+    code.trim_end().ends_with(';')
 }
 
 fn flush(pending: &mut Vec<Line>, out: &mut Scan) {
