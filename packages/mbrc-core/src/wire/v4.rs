@@ -107,8 +107,7 @@ impl WireCodec for V4Codec {
     }
 
     fn cover_notification(&self, _cover: &Cover) -> Value {
-        // V4 broadcast = bare readiness marker; the client re-requests the image.
-        json!({ "status": 1 })
+        json!({ "status": crate::protocol::messages::status::READY })
     }
 
     fn lyrics(&self, lyrics: &Lyrics) -> Value {

@@ -18,7 +18,7 @@ use crate::cover::{cover_identifier, store::CoverStore};
 use crate::metadata_cache::{
     CachedTags, MetadataCache, NAV_ALBUM_TRACKS, NAV_ARTIST_ALBUMS, NAV_GENRE_ARTISTS,
 };
-use crate::protocol::messages::{AlbumCover, AlbumCoverItem, Page, Track};
+use crate::protocol::messages::{AlbumCover, AlbumCoverItem, Page, Track, status};
 use crate::providers::prelude::*;
 use crate::server::shared_handlers::{KEY_BROWSE_ALBUMS, KEY_BROWSE_GENRES, key_browse_artists};
 
@@ -443,7 +443,7 @@ fn store_single_cover(
     client_hash: &str,
 ) -> AlbumCover {
     if album.is_empty() {
-        return status_cover(400);
+        return status_cover(status::BAD_REQUEST);
     }
     let key = cover_identifier(artist, album);
 
@@ -454,16 +454,16 @@ fn store_single_cover(
 
     // Miss: find the album's representative track and cache its cover now.
     let Some(path) = store.path_for(&key) else {
-        return status_cover(404);
+        return status_cover(status::NOT_FOUND);
     };
     let Some(raw) = fetch_raw_artwork(p, &path) else {
-        return status_cover(404);
+        return status_cover(status::NOT_FOUND);
     };
     match store.cache_cover(&key, &raw) {
         Ok(hash) => serve_cover(store, client_hash, &hash),
         Err(e) => {
             tracing::debug!(%path, error = %e, "album cover: cache failed");
-            status_cover(404)
+            status_cover(status::NOT_FOUND)
         }
     }
 }
@@ -506,7 +506,11 @@ fn store_cover_page(
             AlbumCoverItem {
                 album,
                 artist,
-                status: if cover.is_empty() { 404 } else { 200 },
+                status: if cover.is_empty() {
+                    status::NOT_FOUND
+                } else {
+                    status::OK
+                },
                 cover,
                 hash,
             }
@@ -525,14 +529,14 @@ fn store_cover_page(
 /// it (mirrors C# `GetAlbumCoverFromCache`).
 fn serve_cover(store: &CoverStore, client_hash: &str, hash: &str) -> AlbumCover {
     if hash.is_empty() {
-        return status_cover(404);
+        return status_cover(status::NOT_FOUND);
     }
     if !client_hash.is_empty() && client_hash == hash {
-        return status_cover(304);
+        return status_cover(status::NOT_MODIFIED);
     }
     AlbumCover {
         cover: store.read_cover_base64(hash).unwrap_or_default(),
-        status: 200,
+        status: status::OK,
         hash: hash.to_string(),
         ..Default::default()
     }
@@ -544,9 +548,9 @@ fn fetch_raw_artwork(p: &dyn Providers, path: &str) -> Option<Vec<u8>> {
 }
 
 /// A status-only cover reply (`{status}`), for 304/400/404.
-fn status_cover(status: i32) -> AlbumCover {
+fn status_cover(code: i32) -> AlbumCover {
     AlbumCover {
-        status,
+        status: code,
         ..Default::default()
     }
 }

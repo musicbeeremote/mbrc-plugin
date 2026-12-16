@@ -71,7 +71,7 @@ pub fn current_position(p: &dyn Providers) -> HandlerResult {
 pub fn cover(ctx: &Ctx) -> HandlerResult {
     const NOW_PLAYING_COVER_MAX: u32 = 600;
     let mut c = ctx.now_cover()?;
-    if c.status == 200 && !c.cover.is_empty() {
+    if c.status == crate::protocol::messages::status::OK && !c.cover.is_empty() {
         match crate::cover::resize_base64_jpeg(
             &c.cover,
             NOW_PLAYING_COVER_MAX,

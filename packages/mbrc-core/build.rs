@@ -24,6 +24,10 @@ use syn::{
 
 const DTO_SOURCES: &[&str] = &["src/protocol/messages.rs", "src/ffi/dtos.rs"];
 
+/// Enums a DTO names but [`DTO_SOURCES`] does not define; each serializes as
+/// a string, so its fields map to `string` like the enums found there.
+const FOREIGN_STRING_ENUMS: &[&str] = &["Role"];
+
 /// The FFI contract enums (`#[repr(i32)]` in `ffi/types.rs`) mirrored to C#.
 const ENUM_SOURCE: &str = "src/ffi/types.rs";
 
@@ -98,7 +102,7 @@ fn generate_abi_bindings() {
 fn generate_dtos() {
     // First pass across all sources: collect every canonical enum name. A field
     // of an enum type serializes as a variant-name string, so it maps to `string`.
-    let mut enums: HashSet<String> = HashSet::new();
+    let mut enums: HashSet<String> = FOREIGN_STRING_ENUMS.iter().map(|&e| e.to_owned()).collect();
     let mut files = Vec::new();
     for src in DTO_SOURCES {
         let text = std::fs::read_to_string(src).unwrap_or_else(|e| panic!("read {src}: {e}"));

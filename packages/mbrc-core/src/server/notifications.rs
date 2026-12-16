@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::ffi::types::NotificationType;
 use crate::nowplaying::NowPlaying;
-use crate::protocol::messages::{Cover, PlayState};
+use crate::protocol::messages::{Cover, PlayState, status};
 use crate::protocol::version::ProtocolVersion;
 use crate::state::Core;
 use crate::wire::WireCodec;
@@ -148,10 +148,10 @@ fn build(ntype: NotificationType, snap: &NowPlaying, position: Option<Value>) ->
 }
 
 /// Broadcasts the cover as a `{status:1}` readiness marker when artwork is
-/// present (status 200), so the client re-requests the image. No art -> no
+/// present, so the client re-requests the image. No art -> no
 /// frame (the client keeps showing nothing new), matching the shipped plugin.
 fn push_cover(out: &mut Vec<(String, Value)>, wire: &dyn WireCodec, cover: &Cover) {
-    if cover.status == 200 {
+    if cover.status == status::OK {
         out.push((
             "nowplayingcover".to_string(),
             wire.cover_notification(cover),
