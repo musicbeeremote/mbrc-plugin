@@ -4,7 +4,7 @@ use super::{
     HostError, HostResult, LibraryHost, PlayerHost, PlaylistHost, PodcastHost, SystemHost,
     TrackHost,
 };
-use crate::ffi::dtos::{ArtworkLocation, PathTags, TagWriteResult};
+use crate::ffi::dtos::{ArtworkLocation, PathTags, TagWriteOutcome, TagWriteResult};
 use crate::ffi::types::LibrarySource;
 use crate::protocol::messages::{
     AlbumCover, AlbumCoverItem, AlbumData, AlbumIdentifier, ArtistData, Cover, GenreData,
@@ -257,7 +257,7 @@ impl TrackHost for MockProviders {
         self.record(format!("write_now_playing_tag({field},{value})"));
         if path != self.track_info.path {
             return Ok(TagWriteResult {
-                outcome: "stale_track".into(),
+                outcome: TagWriteOutcome::StaleTrack,
                 ..TagWriteResult::default()
             });
         }
@@ -280,7 +280,7 @@ impl TrackHost for MockProviders {
             .or_default()
             .insert(read_field, kept.clone());
         Ok(TagWriteResult {
-            outcome: "written".into(),
+            outcome: TagWriteOutcome::Written,
             value: kept,
             previous,
             reason: String::new(),

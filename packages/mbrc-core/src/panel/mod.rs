@@ -175,7 +175,7 @@ fn with_core(action: impl FnOnce(Arc<Core>) -> MbrcResult) -> MbrcResult {
 /// A device whose identity is proven, as the settings windows list it.
 struct ProvenDevice {
     principal: crate::server::permissions::Principal,
-    kind: &'static str,
+    kind: crate::ffi::dtos::DeviceKind,
     label: String,
     /// Unix seconds.
     last_seen: i64,
@@ -191,7 +191,7 @@ fn proven_devices(core: &Core) -> Vec<ProvenDevice> {
         .into_iter()
         .map(|client| ProvenDevice {
             principal: Principal::Paired(client.id),
-            kind: "paired",
+            kind: crate::ffi::dtos::DeviceKind::Paired,
             label: client.label,
             last_seen: client.last_seen,
             address: client.address,

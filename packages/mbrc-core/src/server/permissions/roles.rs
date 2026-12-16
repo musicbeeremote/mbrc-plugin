@@ -75,6 +75,22 @@ impl Role {
     }
 }
 
+/// Serialized by [`Role::as_str`], so the panel and the wire spell a role alike.
+impl serde::Serialize for Role {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Role {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
+        Role::parse(&name).ok_or_else(|| {
+            serde::de::Error::unknown_variant(&name, &["host", "dj", "guest", "listener"])
+        })
+    }
+}
+
 /// The roles the host has assigned.
 #[derive(Default)]
 pub struct Roles {

@@ -193,14 +193,26 @@ pub struct TagWriteParams {
     pub value: String,
 }
 
+/// How a `NowPlayingTagWrite` ended, spelled in snake case across FFI.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TagWriteOutcome {
+    Written,
+    /// Another file is playing, so nothing was written.
+    StaleTrack,
+    /// The host refused or failed, saying why in `reason`; also any outcome
+    /// this build does not know, which must not read as written.
+    #[default]
+    #[serde(other)]
+    Failed,
+}
+
 /// What a `NowPlayingTagWrite` did.
 ///
-/// `outcome` is `written`, `stale_track` (another file is playing, nothing
-/// written) or `failed` with the host's `reason`. `value` is the field read
-/// back after the commit and `previous` before the write.
+/// `value` is the field read back after the commit and `previous` before the write.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TagWriteResult {
-    pub outcome: String,
+    pub outcome: TagWriteOutcome,
     pub value: String,
     pub previous: String,
     pub reason: String,
@@ -500,19 +512,29 @@ pub struct PartyModeStatus {
     pub refusals: Vec<PartyRefusal>,
 }
 
+/// How a device listed in the settings windows is known.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceKind {
+    /// A V6 app or a browser, proven by its pairing.
+    #[default]
+    Paired,
+    /// A legacy Android client, known by a plain-text id.
+    Android,
+}
+
 /// One client the host can give a role to.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartyDevice {
     /// What `SetPartyRole` names it by.
     pub key: String,
-    /// `app`, `browser` or `android`.
-    pub kind: String,
+    pub kind: DeviceKind,
     pub label: String,
     /// Unix seconds, or zero when not seen since MusicBee started.
     pub last_seen: i64,
     /// Where it was last seen from; empty when unknown.
     pub address: String,
-    pub role: String,
+    pub role: crate::server::permissions::Role,
     /// Known by a plain-text id with no token, so anyone who reads it off the
     /// network can claim its role.
     pub weaker_trust: bool,
@@ -537,8 +559,7 @@ pub struct PowerPanelStatus {
 pub struct PowerDevice {
     /// What `SetPowerAllowed` names it by.
     pub key: String,
-    /// `app` or `browser`.
-    pub kind: String,
+    pub kind: DeviceKind,
     pub label: String,
     /// Unix seconds, or zero when not seen since MusicBee started.
     pub last_seen: i64,
@@ -581,4 +602,37 @@ pub struct PartyRoleChoice {
 pub struct PartyRoleAssignment {
     pub key: String,
     pub role: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// C# fills `positions`; the Rust name says what the numbers are.
+    #[test]
+    fn the_play_order_keeps_its_ffi_key() {
+        let order = crate::protocol::messages::NowPlayingOrder {
+            slots: vec![3, 0],
+            paths: vec![],
+        };
+        let named: serde_json::Value =
+            rmp_serde::from_slice(&rmp_serde::to_vec_named(&order).unwrap()).unwrap();
+        assert_eq!(named["positions"], serde_json::json!([3, 0]));
+    }
+
+    /// C# writes the outcome as text, so the spellings are the contract.
+    #[test]
+    fn a_tag_write_outcome_reads_from_the_text_the_host_writes() {
+        let read = |text: &str| -> TagWriteOutcome {
+            rmp_serde::from_slice(&rmp_serde::to_vec(text).unwrap()).unwrap()
+        };
+        assert_eq!(read("written"), TagWriteOutcome::Written);
+        assert_eq!(read("stale_track"), TagWriteOutcome::StaleTrack);
+        assert_eq!(read("failed"), TagWriteOutcome::Failed);
+        assert_eq!(
+            read("deferred"),
+            TagWriteOutcome::Failed,
+            "an outcome this build does not know is never a write"
+        );
+    }
 }

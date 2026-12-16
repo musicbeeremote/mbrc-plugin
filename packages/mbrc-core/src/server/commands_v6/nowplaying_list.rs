@@ -94,7 +94,7 @@ fn list(
     let order = p.now_playing_list_order().map_err(host_error)?;
     let play_rank = play_ranks(&order);
     let total = if up_next {
-        order.positions.len()
+        order.slots.len()
     } else {
         page.total.max(0) as usize
     };
@@ -245,26 +245,45 @@ fn bump_version(now_playing: Option<&NowPlayingCache>) {
 /// and gets -1 at the call site.
 fn play_ranks(order: &NowPlayingOrder) -> HashMap<i32, i64> {
     order
-        .positions
+        .slots
         .iter()
         .enumerate()
         .map(|(rank, position)| (*position, rank as i64))
         .collect()
 }
 
+/// The queue's length, once the request's `version` is known to be current.
+fn current_len(
+    data: &Value,
+    p: &dyn Providers,
+    now_playing: Option<&NowPlayingCache>,
+) -> Result<usize, V6Error> {
+    check_version(data, now_playing)?;
+    Ok(p.now_playing_list_paths().map_err(host_error)?.len())
+}
+
+/// `order` as a storage slot of a `len`-track queue, or `invalid_field` on
+/// `field`; the one bounds rule play, remove and move share.
+fn slot_within(field: &str, order: i64, len: usize) -> Result<i32, V6Error> {
+    usize::try_from(order)
+        .ok()
+        .filter(|&o| o < len)
+        .and_then(|o| i32::try_from(o).ok())
+        .ok_or_else(|| {
+            V6Error::field(
+                ErrorCode::InvalidField,
+                field,
+                format!("order {order} is outside a {len}-track queue"),
+            )
+        })
+}
+
 fn play(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult {
     let order = req_i64(data, "order")?;
-    check_version(data, now_playing)?;
-    let len = p.now_playing_list_paths().map_err(host_error)?.len();
-    let slot = usize::try_from(order).ok().filter(|&o| o < len);
-    let Some(slot) = slot.and_then(|o| i32::try_from(o).ok()) else {
-        return Err(V6Error::field(
-            ErrorCode::InvalidField,
-            "order",
-            format!("order {order} is outside a {len}-track queue"),
-        ));
-    };
-    guarded(data, now_playing, || p.play_list_item(slot))
+    let slot = slot_within("order", order, current_len(data, p, now_playing)?)?;
+    p.play_list_item(slot).map_err(host_error)?;
+    bump_version(now_playing);
+    reply(&Empty {})
 }
 
 /// Removes every slot in `orders` (#110), highest first so an earlier removal
@@ -274,15 +293,11 @@ fn play(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>) 
 /// way through still moves the version: some slots may already be gone.
 fn remove(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult {
     let orders = orders_highest_first(data, "orders")?;
-    check_version(data, now_playing)?;
-    let len = p.now_playing_list_paths().map_err(host_error)?.len();
-    if orders[0] as usize >= len {
-        return Err(V6Error::field(
-            ErrorCode::InvalidField,
-            "orders",
-            format!("order {} is past the end of a {len}-track queue", orders[0]),
-        ));
-    }
+    slot_within(
+        "orders",
+        orders[0].into(),
+        current_len(data, p, now_playing)?,
+    )?;
     let removed = orders.iter().try_for_each(|&o| p.remove_list_item(o));
     bump_version(now_playing);
     removed.map_err(host_error)?;
@@ -325,16 +340,8 @@ fn move_items(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCa
     let mut orders = orders_highest_first(data, "orders")?;
     orders.reverse();
     let to = req_i64(data, "to")?;
-    check_version(data, now_playing)?;
-    let len = p.now_playing_list_paths().map_err(host_error)?.len();
-    let highest = orders[orders.len() - 1];
-    if highest as usize >= len {
-        return Err(V6Error::field(
-            ErrorCode::InvalidField,
-            "orders",
-            format!("order {highest} is past the end of a {len}-track queue"),
-        ));
-    }
+    let len = current_len(data, p, now_playing)?;
+    slot_within("orders", orders[orders.len() - 1].into(), len)?;
     let room = len - orders.len();
     if !(0..=room as i64).contains(&to) {
         return Err(V6Error::field(
@@ -423,7 +430,7 @@ mod tests {
     /// The play order as the host reports it: storage index and path per step.
     fn order(steps: &[(&str, i32)]) -> NowPlayingOrder {
         NowPlayingOrder {
-            positions: steps.iter().map(|(_, i)| *i).collect(),
+            slots: steps.iter().map(|(_, i)| *i).collect(),
             paths: steps.iter().map(|(p, _)| (*p).to_string()).collect(),
         }
     }
