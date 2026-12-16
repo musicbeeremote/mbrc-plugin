@@ -260,8 +260,12 @@ fn the_party_mode_panel_round_trips_through_host_calls() {
         .find(|d| d.key == "v4:phone")
         .expect("a promoted Android device is listed");
     assert_eq!(
-        (phone.kind.as_str(), phone.role.as_str()),
-        ("android", "dj")
+        (
+            serde_json::to_value(phone.kind).unwrap(),
+            serde_json::to_value(phone.role).unwrap()
+        ),
+        (serde_json::json!("android"), serde_json::json!("dj")),
+        "spelled as the settings windows match them"
     );
     assert!(phone.weaker_trust);
     assert_eq!(set_role("v4:phone", "guest"), MbrcResult::Ok);

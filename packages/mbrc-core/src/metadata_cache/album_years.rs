@@ -8,38 +8,36 @@ use serde::{Deserialize, Serialize};
 use super::MetadataCache;
 
 /// [`METADATA_CACHE`](crate::store::METADATA_CACHE) key holding the derived album -> years map.
-pub(super) const KEY_ALBUM_YEARS: &str = "album_years";
+///
+/// The key names the stored shape: a map written in another shape is never
+/// read, so it counts as missing and the scanner derives it again.
+pub(super) const KEY_ALBUM_YEARS: &str = "album_years.optional";
 
-/// An album's years, derived from its tracks. Zero is undated.
+/// An album's years, derived from its tracks; `None` is undated.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlbumYears {
-    pub year: i32,
-    pub original_year: i32,
+    pub year: Option<i32>,
+    pub original_year: Option<i32>,
 }
 
 impl AlbumYears {
-    /// Takes one track's years in. Each stays the earliest non-zero one seen,
-    /// because a reissued track stamped with the reissue year should not
-    /// redate the record.
-    pub fn absorb(&mut self, year: i32, original_year: i32) {
+    /// Takes one track's years in. Each stays the earliest one seen, because a
+    /// reissued track stamped with the reissue year should not redate the record.
+    pub fn absorb(&mut self, year: Option<i32>, original_year: Option<i32>) {
         earliest(&mut self.year, year);
         earliest(&mut self.original_year, original_year);
     }
 
     /// The original year, else the year, as
     /// [`CachedTags::release_year`](super::CachedTags::release_year).
-    pub fn release_year(&self) -> i32 {
-        if self.original_year > 0 {
-            self.original_year
-        } else {
-            self.year
-        }
+    pub fn release_year(&self) -> Option<i32> {
+        self.original_year.or(self.year)
     }
 }
 
-fn earliest(kept: &mut i32, seen: i32) {
-    if seen > 0 && (*kept == 0 || seen < *kept) {
-        *kept = seen;
+fn earliest(kept: &mut Option<i32>, seen: Option<i32>) {
+    if let Some(seen) = seen {
+        *kept = Some(kept.map_or(seen, |k| k.min(seen)));
     }
 }
 
@@ -74,7 +72,7 @@ impl MetadataCache {
             years
                 .entry(key)
                 .or_default()
-                .absorb(tags.year.unwrap_or(0), tags.original_year.unwrap_or(0));
+                .absorb(tags.year, tags.original_year);
         }
         let dated = years.len();
         self.put(KEY_ALBUM_YEARS, &years);
@@ -141,8 +139,8 @@ mod tests {
                 .album_years()
                 .get(&album_key("Artist", "Artist", "Album")),
             Some(&AlbumYears {
-                year: 2012,
-                original_year: 0
+                year: Some(2012),
+                original_year: None
             })
         );
     }
@@ -170,8 +168,8 @@ mod tests {
                 .album_years()
                 .get(&album_key("Artist", "Artist", "Album")),
             Some(&AlbumYears {
-                year: 2017,
-                original_year: 1998
+                year: Some(2017),
+                original_year: Some(1998)
             })
         );
     }
@@ -192,7 +190,7 @@ mod tests {
                 .album_years()
                 .get(&album_key("Artist", "Artist", "Album"))
                 .map(|y| (y.year, y.original_year)),
-            Some((0, 1971))
+            Some((None, Some(1971)))
         );
     }
 }

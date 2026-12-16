@@ -17,9 +17,7 @@ use super::library::{QueueRequest, albums_page, descending, needle, slice, sort_
 use super::{Ctx, OpResult, V6Error, host_error, opt_str, page_args, paged, reply, req_str, track};
 use crate::cover::store::CoverStore;
 use crate::media::{MediaLibrary, MediaSource, MediaTags, album_cover_key};
-use crate::metadata_cache::{
-    AlbumYears, CachedTags, TrackFilter, album_key, collate, year_or_zero,
-};
+use crate::metadata_cache::{AlbumYears, CachedTags, TrackFilter, album_key, collate, parse_year};
 use crate::protocol::messages::{AlbumData, TrackTags};
 use crate::providers::prelude::*;
 
@@ -135,7 +133,7 @@ fn albums(
         });
         let (album, years) = &mut grouped[at];
         album.count += 1;
-        years.absorb(year_or_zero(&t.year), year_or_zero(&t.original_year));
+        years.absorb(parse_year(&t.year), parse_year(&t.original_year));
     }
 
     let covers = track::Covers::new(store, p);

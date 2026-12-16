@@ -15,7 +15,7 @@ fn power_status(core: &Core) -> crate::ffi::dtos::PowerPanelStatus {
         .map(|d| crate::ffi::dtos::PowerDevice {
             key: d.principal.key().unwrap_or_default(),
             allowed: core.power.grants.allows(&d.principal),
-            kind: d.kind.to_owned(),
+            kind: d.kind,
             label: d.label,
             last_seen: d.last_seen,
             address: d.address,

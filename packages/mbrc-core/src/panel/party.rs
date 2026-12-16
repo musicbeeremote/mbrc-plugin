@@ -65,18 +65,18 @@ pub(super) fn party_mode_status_bytes() -> Option<Vec<u8>> {
 
 /// Everything the panel's Party Mode group renders.
 fn party_mode_status(core: &Core) -> crate::ffi::dtos::PartyModeStatus {
-    use crate::ffi::dtos::{PartyDevice, PartyModeStatus, PartyRefusal};
+    use crate::ffi::dtos::{DeviceKind, PartyDevice, PartyModeStatus, PartyRefusal};
     use crate::server::permissions::Principal;
 
     let gate = &core.party_mode;
     let device =
-        |principal: Principal, kind: &str, label: String, seen: (i64, String)| PartyDevice {
+        |principal: Principal, kind: DeviceKind, label: String, seen: (i64, String)| PartyDevice {
             key: principal.key().unwrap_or_default(),
-            kind: kind.to_owned(),
+            kind,
             label,
             last_seen: seen.0,
             address: seen.1,
-            role: gate.role_of(&principal).as_str().to_owned(),
+            role: gate.role_of(&principal),
             weaker_trust: matches!(principal, Principal::LegacyDevice(_)),
         };
     let short = |id: &str| id.chars().take(8).collect::<String>();
@@ -90,7 +90,7 @@ fn party_mode_status(core: &Core) -> crate::ffi::dtos::PartyModeStatus {
         let from = seen.from.map(|a| a.to_string()).unwrap_or_default();
         device(
             Principal::LegacyDevice(id),
-            "android",
+            DeviceKind::Android,
             label,
             (seen.at, from),
         )

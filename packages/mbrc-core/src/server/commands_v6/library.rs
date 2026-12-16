@@ -276,8 +276,8 @@ fn albums(
 /// Searches, sorts and pages a list of albums, each with its years.
 ///
 /// The artist is shown beside the album, so it is part of what a search of
-/// this level searches, and of what makes a hit a good one. Zero years mean
-/// undated, which sorts before every real year.
+/// this level searches, and of what makes a hit a good one. An undated album
+/// sorts before every real year.
 pub(super) fn albums_page(
     data: &Value,
     offset: i64,
@@ -322,8 +322,8 @@ pub(super) fn albums_page(
             album: al.album,
             artist: al.artist,
             count: al.count,
-            year: (dated.year > 0).then_some(dated.year),
-            original_year: (dated.original_year > 0).then_some(dated.original_year),
+            year: dated.year,
+            original_year: dated.original_year,
         })
         .collect();
     paged(total, offset, items)
@@ -337,12 +337,12 @@ fn by_release_year(
     descending: bool,
 ) -> Ordering {
     let key = |(al, d): &(AlbumData, AlbumYears)| (d.release_year(), d.year, collate(&al.album));
-    match (a.1.release_year() == 0, b.1.release_year() == 0) {
-        (true, false) => Ordering::Greater,
-        (false, true) => Ordering::Less,
-        (true, true) => collate(&a.0.album).cmp(&collate(&b.0.album)),
-        (false, false) if descending => key(b).cmp(&key(a)),
-        (false, false) => key(a).cmp(&key(b)),
+    match (a.1.release_year(), b.1.release_year()) {
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (None, None) => collate(&a.0.album).cmp(&collate(&b.0.album)),
+        (Some(_), Some(_)) if descending => key(b).cmp(&key(a)),
+        (Some(_), Some(_)) => key(a).cmp(&key(b)),
     }
 }
 

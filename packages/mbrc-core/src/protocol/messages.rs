@@ -542,9 +542,10 @@ pub struct PodcastEpisode {
 /// of them costs a walk that reads tags it will not use.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NowPlayingOrder {
-    /// Storage index per step, in play order (`positions[0]` is the current track).
-    #[serde(default)]
-    pub positions: Vec<i32>,
+    /// Storage slot per step, in play order (`slots[0]` is the current track).
+    /// Named `positions` across FFI.
+    #[serde(default, rename = "positions")]
+    pub slots: Vec<i32>,
     #[serde(default)]
     pub paths: Vec<String>,
 }

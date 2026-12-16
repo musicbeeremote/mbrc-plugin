@@ -23,6 +23,7 @@ use mbrc_wire::v6::ErrorCode;
 
 use super::{Ctx, OpResult, V6Error, host_error, reply, req_str};
 use crate::credits::{self, Credit, Role};
+use crate::ffi::dtos::TagWriteOutcome;
 use crate::metadata_cache::{MetadataCache, TagRows};
 use crate::multi_value;
 use crate::providers::prelude::*;
@@ -192,15 +193,15 @@ fn set_tag(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> Op
     let result = p
         .write_now_playing_tag(path.to_owned(), field.field, field.read, stored.clone())
         .map_err(host_error)?;
-    match result.outcome.as_str() {
-        "written" => {}
-        "stale_track" => {
+    match result.outcome {
+        TagWriteOutcome::Written => {}
+        TagWriteOutcome::StaleTrack => {
             return Err(V6Error::new(
                 ErrorCode::StaleTrack,
                 format!("{path} is no longer the playing track; nothing was written"),
             ));
         }
-        _ => {
+        TagWriteOutcome::Failed => {
             return Err(V6Error::new(ErrorCode::PreconditionFailed, result.reason));
         }
     }

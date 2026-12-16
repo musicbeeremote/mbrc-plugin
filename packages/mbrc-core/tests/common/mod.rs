@@ -245,7 +245,7 @@ impl TrackHost for FixtureProviders {
     fn now_playing_list_order(&self) -> HostResult<NowPlayingOrder> {
         let data = self.now_playing_list(0, 0)?.data;
         Ok(NowPlayingOrder {
-            positions: data.iter().map(|t| t.index).collect(),
+            slots: data.iter().map(|t| t.index).collect(),
             paths: data.into_iter().map(|t| t.path).collect(),
         })
     }
@@ -264,7 +264,11 @@ impl TrackHost for FixtureProviders {
     ) -> HostResult<mbrc_core::ffi::dtos::TagWriteResult> {
         let playing = path == r"C:\Music\s.mp3";
         Ok(mbrc_core::ffi::dtos::TagWriteResult {
-            outcome: if playing { "written" } else { "stale_track" }.into(),
+            outcome: if playing {
+                mbrc_core::ffi::dtos::TagWriteOutcome::Written
+            } else {
+                mbrc_core::ffi::dtos::TagWriteOutcome::StaleTrack
+            },
             value: if playing { value } else { String::new() },
             previous: fixture_field(read_field),
             reason: String::new(),

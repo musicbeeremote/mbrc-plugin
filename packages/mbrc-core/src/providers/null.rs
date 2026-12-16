@@ -3,7 +3,7 @@
 use super::{
     HostResult, LibraryHost, PlayerHost, PlaylistHost, PodcastHost, SystemHost, TrackHost,
 };
-use crate::ffi::dtos::{ArtworkLocation, PathTags, TagWriteResult};
+use crate::ffi::dtos::{ArtworkLocation, PathTags, TagWriteOutcome, TagWriteResult};
 use crate::ffi::types::LibrarySource;
 use crate::protocol::messages::{
     AlbumCover, AlbumCoverItem, AlbumData, AlbumIdentifier, ArtistData, Cover, GenreData,
@@ -137,7 +137,7 @@ impl TrackHost for NullProviders {
         _value: String,
     ) -> HostResult<TagWriteResult> {
         Ok(TagWriteResult {
-            outcome: "failed".into(),
+            outcome: TagWriteOutcome::Failed,
             reason: "no host".into(),
             ..TagWriteResult::default()
         })

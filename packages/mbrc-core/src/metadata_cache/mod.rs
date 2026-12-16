@@ -42,7 +42,7 @@ use browse::GenreRows;
 use filter::SearchRow;
 pub use filter::{TrackFilter, relevance};
 pub use nav::{NAV_ALBUM_TRACKS, NAV_ARTIST_ALBUMS, NAV_GENRE_ARTISTS};
-pub(crate) use parse::{parse_duration_ms, parse_rating, parse_year, year_or_zero};
+pub(crate) use parse::{parse_duration_ms, parse_rating, parse_year};
 use sort::SortCounts;
 pub use sort::{SortField, collate};
 pub use stamps::{fingerprint, ordered_fingerprint};

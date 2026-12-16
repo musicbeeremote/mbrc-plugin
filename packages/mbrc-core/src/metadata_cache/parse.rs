@@ -5,16 +5,11 @@
 ///
 /// The one parser for every year tag, so a track reads the same from the cache
 /// as from the host.
-pub(crate) fn parse_year(raw: &str) -> Option<i64> {
+pub(crate) fn parse_year(raw: &str) -> Option<i32> {
     raw.split(|c: char| !c.is_ascii_digit())
         .filter(|t| t.len() == 4)
-        .filter_map(|t| t.parse::<i64>().ok())
+        .filter_map(|t| t.parse::<i32>().ok())
         .find(|y| (1000..=9999).contains(y))
-}
-
-/// [`parse_year`] as the cache stores it: zero when the tag says nothing.
-pub(crate) fn year_or_zero(raw: &str) -> i32 {
-    parse_year(raw).map_or(0, |y| y as i32)
 }
 
 /// `"m:ss"`, `"h:mm:ss"` or `"ss"` to milliseconds; `None` for an empty,
@@ -59,10 +54,10 @@ mod tests {
         assert_eq!(parse_year("[1998]"), Some(1998));
         assert_eq!(parse_year("1998;2001"), Some(1998));
         // Nothing four-digit to take, so the album is undated rather than wrong.
-        assert_eq!(year_or_zero(""), 0);
-        assert_eq!(year_or_zero("07"), 0);
-        assert_eq!(year_or_zero("12345"), 0);
-        assert_eq!(year_or_zero("unknown"), 0);
+        assert_eq!(parse_year(""), None);
+        assert_eq!(parse_year("07"), None);
+        assert_eq!(parse_year("12345"), None);
+        assert_eq!(parse_year("unknown"), None);
     }
 
     /// MusicBee reports a rating in the running culture, so half a star arrives
