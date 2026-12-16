@@ -20,6 +20,7 @@ use super::commands_v6::spelling::V6Name;
 use super::commands_v6::track;
 use crate::ffi::types::NotificationType;
 use crate::nowplaying::NowPlaying;
+use crate::protocol::messages::status;
 
 /// Builds the V6 event frames for `ntype` from a cache snapshot.
 ///
@@ -58,7 +59,7 @@ pub fn build(ntype: NotificationType, snap: &NowPlaying) -> Vec<String> {
         }
         // A stream's artwork arrives after the track changes, so this is the
         // only signal that `cover_hash` now has something to say.
-        NotificationType::NowPlayingArtworkReady if snap.cover.status == 200 => {
+        NotificationType::NowPlayingArtworkReady if snap.cover.status == status::OK => {
             vec![crate::server::commands_v6::Event::NowPlayingCoverChanged.frame(json!({}))]
         }
         // `library_changed` and `cover_cache_changed` are emitted imperatively,

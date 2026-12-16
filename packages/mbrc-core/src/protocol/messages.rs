@@ -171,8 +171,19 @@ pub struct TrackDetails {
     pub last_played_utc: String,
 }
 
+/// The HTTP-style `status` codes cover and lyrics payloads carry.
+pub mod status {
+    /// The V4 broadcast marker: a cover is ready for the client to request.
+    pub const READY: i32 = 1;
+    pub const OK: i32 = 200;
+    /// The client's hash still matches, so the cover is not sent again.
+    pub const NOT_MODIFIED: i32 = 304;
+    pub const BAD_REQUEST: i32 = 400;
+    pub const NOT_FOUND: i32 = 404;
+}
+
 /// Cover payload (FFI query `CoverData`). `cover` is omitted on the wire when
-/// empty (status 1 = building, 404 = not found).
+/// empty, with a [`status`] saying why.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Cover {
     #[serde(default)]
