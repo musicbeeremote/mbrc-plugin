@@ -106,22 +106,22 @@ mod tests {
 
     #[test]
     fn the_folder_sits_in_musicbees_internal_cache_beside_the_plugin_storage() {
-        let backdrops = Backdrops::beside(Path::new(r"C:\MusicBee\AppData\mb_remote"));
+        let backdrops = Backdrops::beside(Path::new("C:/MusicBee/AppData/mb_remote"));
         assert_eq!(
             *backdrops.lock_dir(),
             Some(PathBuf::from(
-                r"C:\MusicBee\AppData\InternalCache\ArtistBackdrops"
+                "C:/MusicBee/AppData/InternalCache/ArtistBackdrops"
             ))
         );
     }
 
     #[test]
     fn a_thumbnail_path_names_the_folder_musicbee_really_uses() {
-        let backdrops = Backdrops::beside(Path::new(r"C:\MusicBee\AppData\mb_remote"));
-        backdrops.learn_from_thumb(Path::new(r"D:\Cache\InternalCache\ArtistThumbs\Adele.png"));
-        let learned = Some(PathBuf::from(r"D:\Cache\InternalCache\ArtistBackdrops"));
+        let backdrops = Backdrops::beside(Path::new("C:/MusicBee/AppData/mb_remote"));
+        backdrops.learn_from_thumb(Path::new("D:/Cache/InternalCache/ArtistThumbs/Adele.png"));
+        let learned = Some(PathBuf::from("D:/Cache/InternalCache/ArtistBackdrops"));
         assert_eq!(*backdrops.lock_dir(), learned);
-        backdrops.learn_from_thumb(Path::new(r"E:\Elsewhere\Adele.png"));
+        backdrops.learn_from_thumb(Path::new("E:/Elsewhere/Adele.png"));
         assert_eq!(
             *backdrops.lock_dir(),
             learned,
