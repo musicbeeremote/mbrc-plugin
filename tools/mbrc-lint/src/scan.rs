@@ -170,6 +170,7 @@ pub struct Scan {
     pub lang: Lang,
     /// Where each function body starts, keyed by the id its comments carry.
     pub fn_starts: std::collections::BTreeMap<usize, usize>,
+    pub commented: Vec<usize>,
     pub blocks: Vec<Block>,
     pub trailing: Vec<Line>,
     pub allows: Vec<Allow>,
@@ -201,6 +202,7 @@ impl Default for Scan {
         Self {
             lang: Lang::Rust,
             fn_starts: std::collections::BTreeMap::new(),
+            commented: Vec::new(),
             blocks: Vec::new(),
             trailing: Vec::new(),
             allows: Vec::new(),
@@ -215,6 +217,7 @@ impl Default for Scan {
 struct Cursor {
     in_string: Option<StringKind>,
     block_depth: usize,
+    commented: bool,
     /// One entry per open brace: the id of the function that opened it, if a
     /// function did. A closure inside a function keeps the enclosing id, which
     /// is what "mid-function" should mean.
@@ -229,6 +232,7 @@ impl Cursor {
         Self {
             in_string: None,
             block_depth: 0,
+            commented: false,
             fn_braces: Vec::new(),
             trait_braces: Vec::new(),
             pending_fn: false,
@@ -257,6 +261,7 @@ impl Cursor {
     ) -> Option<(String, bool)> {
         let bytes: Vec<char> = line.chars().collect();
         let mut i = 0usize;
+        self.commented = self.block_depth > 0;
         let mut saw_code = false;
         let mut comment = None;
         // `fn` before the first brace on this line, so a multi-line signature
@@ -288,6 +293,7 @@ impl Cursor {
                     break;
                 }
                 '/' if bytes.get(i + 1) == Some(&'*') => {
+                    self.commented = true;
                     self.block_depth += 1;
                     saw_code = true;
                     i += 2;
@@ -357,6 +363,9 @@ pub fn scan(source: &str, lang: Lang) -> Scan {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         let comment = cursor.walk(line, number, &mut out.fn_starts);
 
+        if cursor.commented || comment.is_some() {
+            out.commented.push(number);
+        }
         let Some((rest, trailing)) = comment else {
             flush(&mut pending, &mut out);
             if !line.trim().is_empty() {
