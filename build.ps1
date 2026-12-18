@@ -97,11 +97,11 @@ if ($buildRust) {
     # set of compiled artifacts and one output directory. `panic = "unwind"`
     # exists for the cdylib's FFI catch_unwind and is simply inert in an exe.
     if ($Configuration -eq "Release") {
-        cargo build -p mbrc-core -p mbrc-helper --target $target --profile plugin
+        cargo build --locked -p mbrc-core -p mbrc-helper --target $target --profile plugin
         $profileDir = "plugin"
     }
     else {
-        cargo build -p mbrc-core -p mbrc-helper --target $target
+        cargo build --locked -p mbrc-core -p mbrc-helper --target $target
         $profileDir = "debug"
     }
     if ($LASTEXITCODE -ne 0) { Write-Error "Rust build failed"; exit $LASTEXITCODE }
