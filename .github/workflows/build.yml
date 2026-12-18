@@ -47,8 +47,34 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: check plugin inputs
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.diff.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - id: diff
+        shell: bash
+        run: |
+          if git diff --quiet --no-renames HEAD^1 HEAD -- . \
+            ':(exclude)docs/**' ':(exclude,top,glob)*.md' \
+            ':(exclude)tools/api-debugger/**' ':(exclude)tools/mbrc-cli/**' \
+            ':(exclude)tools/mbrc-lint/**' ':(exclude)tools/hooks/**'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: build & test
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip != 'true') }}
+    timeout-minutes: 25
     runs-on: windows-latest
     outputs:
       version: ${{ steps.version.outputs.VERSION }}
@@ -64,7 +90,11 @@ jobs:
       - name: setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.x'  # kept in sync with global.json
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            packages/plugin/packages.lock.json
+            tests/csharp/packages.lock.json
 
       - name: setup NuGet
         uses: nuget/setup-nuget@fd55a6f3b34392fa83fde1454582407d8c714123 # v4.0
@@ -156,6 +186,9 @@ jobs:
           echo "🔍 Building with strict static analysis (warnings as errors)..."
           msbuild MBRC.sln /p:Configuration="Release" /p:MSBuildCI="true" /p:Version=$env:VERSION /m /v:M /fl /nr:false
 
+      - name: generated C# matches the Rust contract
+        run: git diff --exit-code -- packages/plugin/Ffi/Generated packages/plugin/Models/DomainEnums.Generated.cs
+
       - name: run tests with coverage
         if: inputs.run-tests
         run: |
@@ -222,3 +255,4 @@ jobs:
         with:
           name: ${{ inputs.artifact-name }}
           path: build/dist
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 0 }}
