@@ -25,5 +25,5 @@ allowBuilds:
   esbuild: true
 
 overrides:
-  "js-beautify@2.0.3>glob": 14.0.6
-  "editorconfig@3.0.2>minimatch": 11.0.10
+  "js-beautify@2.0.3>glob": 14.0.9
+  "editorconfig@3.0.2>minimatch": 11.0.12
