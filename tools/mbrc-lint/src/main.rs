@@ -1,13 +1,6 @@
-//! `mbrc-lint` - the comment rules from CLAUDE.md, enforced.
-//!
-//! Runs over the staged change (pre-commit), a diff range (CI), or the whole
-//! tree (cleanup). Diff modes report only findings that touch changed lines, so
-//! the rules can land without first cleaning every file in the repo.
-//!
-//! Usage: `mbrc-lint --staged | --diff <range> | --all | <path>...`
-
 #![forbid(unsafe_code)]
 
+mod policy;
 mod rules;
 mod scan;
 
@@ -43,8 +36,12 @@ fn main() -> ExitCode {
 
     let mut findings = 0usize;
     for (path, ranges) in files {
-        let Ok(source) = std::fs::read_to_string(&path) else {
-            continue;
+        let source = match read_source(&args, &path) {
+            Ok(source) => source,
+            Err(error) => {
+                eprintln!("{}: {error}", path.display());
+                return ExitCode::from(2);
+            }
         };
         let lang = if path.extension().and_then(|e| e.to_str()) == Some("cs") {
             scan::Lang::CSharp
@@ -53,6 +50,9 @@ fn main() -> ExitCode {
         };
         let scanned = scan::scan(&source, lang);
         let mut found = rules::check(&scanned);
+        if args[0] != "--all" {
+            found.extend(policy::check(&scanned));
+        }
         found.extend(rules::check_paths(&scanned, &repo));
         found.sort_by_key(|f| (f.line, f.rule));
         for f in found {
@@ -68,10 +68,23 @@ fn main() -> ExitCode {
 
     if findings > 0 {
         println!("\n{findings} finding(s). Every rule here fails the build.");
-        println!("See the \"Comments and documentation\" section of CLAUDE.md.");
+        println!("See the Comments and documentation section of AGENTS.md.");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+fn read_source(args: &[String], path: &Path) -> Result<String, String> {
+    let revision = match args[0].as_str() {
+        "--staged" => "",
+        "--diff" if args[1].contains("..") => args[1]
+            .rsplit("..")
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("HEAD"),
+        _ => return std::fs::read_to_string(path).map_err(|e| e.to_string()),
+    };
+    git(&["show".into(), format!("{revision}:{}", path.display())])
 }
 
 type Selection = Vec<(PathBuf, Option<Vec<(usize, usize)>>)>;
@@ -89,6 +102,9 @@ fn select(args: &[String]) -> Result<Selection, String> {
         Some("--staged") => from_git(&["diff", "--cached"], None),
         Some("--diff") => {
             let range = args.get(1).ok_or("--diff needs a range")?;
+            if range.starts_with('-') {
+                return Err("--diff expects a revision or range".into());
+            }
             from_git(&["diff"], Some(range))
         }
         Some(_) => Ok(args
@@ -103,7 +119,7 @@ fn select(args: &[String]) -> Result<Selection, String> {
 /// Changed source files plus the added-line ranges within them.
 fn from_git(base: &[&str], range: Option<&String>) -> Result<Selection, String> {
     let mut names: Vec<String> = base.iter().map(|s| (*s).to_string()).collect();
-    names.push("--name-only".into());
+    names.extend(["--name-only".into(), "-z".into(), "--no-renames".into()]);
     names.push("--diff-filter=ACM".into());
     if let Some(r) = range {
         names.push(r.clone());
@@ -111,13 +127,13 @@ fn from_git(base: &[&str], range: Option<&String>) -> Result<Selection, String> 
     let listed = git(&names)?;
 
     let mut out = Selection::new();
-    for name in listed.lines().filter(|l| !l.trim().is_empty()) {
+    for name in listed.split_terminator('\0') {
         let path = PathBuf::from(name);
         if !is_source(&path) || skipped(&path) {
             continue;
         }
         let mut hunk: Vec<String> = base.iter().map(|s| (*s).to_string()).collect();
-        hunk.push("--unified=0".into());
+        hunk.extend(["--unified=0".into(), "--no-renames".into()]);
         if let Some(r) = range {
             hunk.push(r.clone());
         }

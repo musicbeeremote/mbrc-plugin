@@ -1,15 +1,5 @@
 name: comments
 
-# The comment rules from CLAUDE.md, over the whole tree.
-#
-# Its own workflow rather than a step in rust.yml because the rules cover C# as
-# well as Rust, and rust.yml is behind a path filter that a C#-only change does
-# not match.
-#
-# Whole-tree rather than diff-scoped: the tree is clean, so anything this finds
-# is new, and a rule that only looked at changed lines would let a file drift
-# the moment nobody touched it. It runs `tools/mbrc-lint` - the same tool the
-# pre-commit hook runs - so a local pass and a remote pass cannot disagree.
 on:
   pull_request:
 
@@ -33,10 +23,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: cache Rust build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Reject new comments
+        run: cargo run -q -p mbrc-lint --locked -- --diff HEAD^1..HEAD
 
       - name: comment rules
         run: cargo run -q -p mbrc-lint --locked -- --all

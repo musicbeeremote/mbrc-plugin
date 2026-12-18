@@ -33,8 +33,6 @@ authors = ["Konstantinos Paparas"]
 # express, so the file is the licence rather than an expression naming it.
 license-file = "LICENSE"
 
-# A doc comment opens with a summary, not a paragraph of rationale. See the
-# "Comments and documentation" section of CLAUDE.md.
 [workspace.lints.clippy]
 too_long_first_doc_paragraph = "warn"
 # Every unsafe block states why it is sound. The FFI boundary is most of the

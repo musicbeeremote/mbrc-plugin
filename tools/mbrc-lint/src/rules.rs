@@ -1,9 +1,3 @@
-//! The comment rules, and what each one is for.
-//!
-//! Every rule here is mechanical on purpose. "This doc restates the signature"
-//! needs judgement and is left to review; what is left is countable, so it can
-//! fail a build without argument. Thresholds come from CLAUDE.md.
-
 use crate::scan::{Kind, Lang, Scan};
 
 #[derive(Debug, Clone)]
@@ -166,7 +160,8 @@ pub fn check(scan: &Scan) -> Vec<Finding> {
                 line: start,
                 end: start + block.lines.len() - 1,
                 rule: "prefer-rustdoc",
-                message: "a comment on an item belongs in its rustdoc: use `///`".to_string(),
+                message: "Move the explanation to Markdown or express it in types, names, or tests"
+                    .to_string(),
             });
         }
 
@@ -196,7 +191,7 @@ pub fn check(scan: &Scan) -> Vec<Finding> {
                 end: start + block.lines.len() - 1,
                 rule: "mid-function-prose",
                 message: format!(
-                    "{measured} lines of prose inside a function. Name it, test it, or move it to the item doc"
+                    "{measured} lines of prose inside a function. Name it, test it, or move it to Markdown"
                 ),
             });
         }
@@ -206,7 +201,7 @@ pub fn check(scan: &Scan) -> Vec<Finding> {
                 end: start + block.lines.len() - 1,
                 rule: "block-too-long",
                 message: format!(
-                    "{} is {} lines, cap is {}. Cut it, or justify it with `// mbrc-lint: allow block-too-long`",
+                    "{} is {} lines, cap is {}. Keep required safety contracts concise and move other prose to Markdown",
                     block.kind.label(),
                     measured,
                     block.kind.cap()
@@ -340,7 +335,7 @@ fn content_rules(
                 end,
                 rule: "dated-anecdote",
                 message: format!(
-                    "dated anecdote ({hit}). Keep the finding, move the measurement to the commit message"
+                    "dated anecdote ({hit}). Record the finding in a test and the measurement in the commit message"
                 ),
             });
     }
