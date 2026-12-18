@@ -15,7 +15,6 @@ publish = false
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "api_debugger_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 # Dependencies are pinned to exact versions (supply-chain hardening). Version
 # bumps are handled by Renovate, which waits 7 days after a release
@@ -41,6 +40,9 @@ mbrc-capture = { path = "../../../packages/mbrc-capture" }
 # Marks this crate as its own workspace root, independent of the repo-root
 # Cargo.toml. Keeps the Tauri/webview dependency graph out of the root workspace.
 [workspace]
+
+[profile.dev]
+debug = "line-tables-only"
 
 # Mirrors the root workspace: a doc comment opens with a summary, not a
 # paragraph of rationale. This crate is its own workspace, so it cannot inherit.
