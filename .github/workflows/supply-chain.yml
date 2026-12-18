@@ -39,9 +39,9 @@ jobs:
             manifest: tools/api-debugger/src-tauri/Cargo.toml
     env:
       # renovate: datasource=github-releases depName=EmbarkStudios/cargo-deny
-      DENY_VERSION: 0.22.2
+      DENY_VERSION: 0.22.3
       # The archive's digest for that version: a bump changes both.
-      DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+      DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
