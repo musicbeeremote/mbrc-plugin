@@ -1,27 +1,8 @@
 name: rust-workspace
 
-# CI for the root Rust workspace: the plugin core (packages/mbrc-core), the
-# shared crates (packages/mbrc-*), and the headless CLI (tools/mbrc-cli). The
-# Tauri api-debugger has its own workflow (api-debugger.yml) and is excluded
-# from this workspace, so it isn't built here. mbrc-core additionally gets an
-# i686 cross-build (its ship target as the plugin's native cdylib) and the
-# workspace runs its suite once, instrumented, on that same i686 target.
 on:
   push:
     branches: [ main ]
-    paths:
-      - 'packages/mbrc-core/**'
-      - 'packages/mbrc-wire/**'
-      - 'packages/mbrc-capture/**'
-      - 'packages/mbrc-discovery/**'
-      - 'packages/mbrc-release/**'
-      - 'packages/mbrc-helper/**'
-      - 'packages/mbrc-buildinfo/**'
-      - 'tools/mbrc-cli/**'
-      - 'tools/mbrc-lint/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '.github/workflows/rust.yml'
   pull_request:
     branches: [ main ]
     paths:
@@ -37,6 +18,14 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/rust.yml'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'clippy.toml'
+      - 'rustfmt.toml'
+      - '.rustfmt.toml'
+      - 'tests/golden/**'
+      - 'packages/plugin/Ffi/Generated/**'
+      - 'packages/plugin/Models/DomainEnums.Generated.cs'
 
 permissions:
   contents: read

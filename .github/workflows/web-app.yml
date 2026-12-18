@@ -1,15 +1,8 @@
 name: web-app
 
-# The browser client (packages/web-app). Its bundle is embedded in mbrc_core.dll,
-# so `build.yml` already builds it on every run; this workflow is the part that
-# build does not do - lint, typecheck and the unit tests - and it runs only when
-# the app itself changes.
 on:
   push:
     branches: [ main ]
-    paths:
-      - 'packages/web-app/**'
-      - '.github/workflows/web-app.yml'
   pull_request:
     branches: [ main ]
     paths:
