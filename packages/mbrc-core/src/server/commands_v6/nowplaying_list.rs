@@ -281,9 +281,7 @@ fn slot_within(field: &str, order: i64, len: usize) -> Result<i32, V6Error> {
 fn play(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult {
     let order = req_i64(data, "order")?;
     let slot = slot_within("order", order, current_len(data, p, now_playing)?)?;
-    p.play_list_item(slot).map_err(host_error)?;
-    bump_version(now_playing);
-    reply(&Empty {})
+    guarded(data, now_playing, || p.play_list_item(slot))
 }
 
 /// Removes every slot in `orders` (#110), highest first so an earlier removal
@@ -847,6 +845,21 @@ mod tests {
                 .iter()
                 .any(|c| c.starts_with("remove_list_item"))
         );
+    }
+
+    #[test]
+    fn play_rejects_a_queue_changed_during_lookup() {
+        use std::sync::Arc;
+
+        let cache = Arc::new(NowPlayingCache::new(Arc::new(MockProviders::default())));
+        let changed = Arc::clone(&cache);
+        let mut m = queue_of(2);
+        m.on_list_paths = Some(Box::new(move || changed.bump_list_version()));
+
+        let data = json!({ "order": 1, "version": cache.list_token() });
+        let err = play(&data, &m, Some(&cache)).unwrap_err();
+        assert_eq!(err.code, ErrorCode::StaleList);
+        assert_eq!(m.recorded(), ["now_playing_list_paths"]);
     }
 
     #[test]

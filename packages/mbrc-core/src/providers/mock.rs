@@ -31,6 +31,7 @@ pub struct MockProviders {
     pub now_playing_list: Page<NowPlayingListTrack>,
     pub now_playing_list_ordered: Page<NowPlayingListTrack>,
     pub now_playing_list_paths: Vec<String>,
+    pub on_list_paths: Option<Box<dyn Fn() + Send + Sync>>,
     pub now_playing_list_order: NowPlayingOrder,
     /// The storage index whose removal the host refuses, if any.
     pub refuse_remove_at: Option<i32>,
@@ -230,6 +231,9 @@ impl TrackHost for MockProviders {
     }
     fn now_playing_list_paths(&self) -> HostResult<Vec<String>> {
         self.record("now_playing_list_paths");
+        if let Some(on_read) = &self.on_list_paths {
+            on_read();
+        }
         Ok(self.now_playing_list_paths.clone())
     }
     fn now_playing_list_order(&self) -> HostResult<NowPlayingOrder> {
