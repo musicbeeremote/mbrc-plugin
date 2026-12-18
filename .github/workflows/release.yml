@@ -177,24 +177,12 @@ jobs:
           name: mbrc-plugin-signed
           path: build/dist
 
-      - name: create GitHub release
-        # zizmor: ignore[superfluous-actions] — kept intentionally: the action bundles
-        # release-notes generation + multi-asset upload that a raw `gh release` step would reimplement.
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          files: |
-            build/dist/musicbee_remote_${{ needs.build.outputs.version }}.exe
-            build/dist/musicbee_remote_${{ needs.build.outputs.version }}.exe.sha512
-            build/dist/musicbee_remote_${{ needs.build.outputs.version }}.zip
-            build/dist/musicbee_remote_${{ needs.build.outputs.version }}.zip.sha512
-            build/dist/manifest.json
-            build/dist/manifest.json.minisig
-          generate_release_notes: true
-          # Marks it as a pre-release on GitHub, which is what keeps it out of
-          # `releases/latest` - the endpoint the stable channel follows. The
-          # testing channel lists releases instead and so still finds it.
-          prerelease: ${{ contains(needs.build.outputs.version, '-') }}
-          body: |
+      - name: Publish signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          NOTES: |
             See the [CHANGELOG](https://github.com/musicbeeremote/mbrc-plugin/blob/main/CHANGELOG.md) for details.
 
             ## MusicBee Microsoft Store version
@@ -241,3 +229,38 @@ jobs:
             then check that the `sha512` values in `manifest.json` match the files you
             downloaded. All release public keys are committed at
             [`packages/mbrc-release/keys/`](https://github.com/musicbeeremote/mbrc-plugin/tree/main/packages/mbrc-release/keys).
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          [[ "$tag" == "$GITHUB_REF_NAME" ]]
+          base="build/dist/musicbee_remote_$VERSION"
+          assets=(
+            "$base.exe" "$base.exe.sha512"
+            "$base.zip" "$base.zip.sha512"
+            build/dist/manifest.json build/dist/manifest.json.minisig
+          )
+          for asset in "${assets[@]}"; do
+            if [[ ! -s "$asset" ]]; then
+              echo "::error::Missing or empty release asset: $asset"
+              exit 1
+            fi
+          done
+
+          flags=(--prerelease=false)
+          if [[ "$VERSION" == *-* ]]; then
+            flags=(--prerelease --latest=false)
+          fi
+          draft=$(gh release list --limit 100 --json tagName,isDraft |
+            jq -r --arg tag "$tag" '.[] | select(.tagName == $tag) | .isDraft')
+          if [[ -n "$draft" ]]; then
+            if [[ "$draft" != true ]]; then
+              echo "::error::Release $tag is already published. Refusing to replace signed assets."
+              exit 1
+            fi
+            gh release upload "$tag" "${assets[@]}" --clobber
+            gh release edit "$tag" --tag "$tag" --verify-tag --draft=false "${flags[@]}"
+          else
+            gh release create "$tag" --verify-tag --generate-notes --notes "$NOTES" \
+              "${flags[@]}" "${assets[@]}"
+          fi
