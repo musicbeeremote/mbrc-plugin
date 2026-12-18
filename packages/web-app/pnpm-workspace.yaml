@@ -23,3 +23,7 @@ trustPolicy: no-downgrade
 # The only dependency permitted to run its install script.
 allowBuilds:
   esbuild: true
+
+overrides:
+  "js-beautify@2.0.3>glob": 14.0.6
+  "editorconfig@3.0.2>minimatch": 11.0.10
