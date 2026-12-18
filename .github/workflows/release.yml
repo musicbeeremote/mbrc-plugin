@@ -16,7 +16,7 @@ permissions:
 
 # Let a tag run finish rather than cancelling it mid-publish.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -33,10 +33,11 @@ jobs:
     name: package
     needs: build
     runs-on: windows-latest
-    permissions:
-      contents: read
-      id-token: write      # OIDC token used to sign the build provenance attestation
-      attestations: write  # publish the provenance attestation
+    timeout-minutes: 15
+    outputs:
+      installer: ${{ steps.package.outputs.installer }}
+      zip: ${{ steps.package.outputs.zip }}
+      manifest: ${{ steps.package.outputs.manifest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,31 +51,57 @@ jobs:
           name: mbrc-plugin-release
           path: build/dist
 
-      # A version with a prerelease suffix (v1.6.0-rc.1) is a testing release.
-      # Everything else about it is identical to a stable one - same build, same
-      # provenance attestation, same signed manifest - because it is a real
-      # published release that people install; only the channel recorded in the
-      # manifest and the pre-release flag on the GitHub release differ.
       - name: package
+        id: package
         uses: ./.github/actions/package
         with:
           version: ${{ needs.build.outputs.version }}
           channel: ${{ contains(needs.build.outputs.version, '-') && 'testing' || 'stable' }}
-          attest: 'true'
+
+      - name: validate manifest against the parser
+        run: cargo run --locked -p mbrc-release --example validate-manifest -- build/dist/manifest.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mbrc-plugin-packaged
           path: build/dist
 
-  # Signing is deliberately its own job, on Linux, gated on the `release`
-  # environment. It is the only job that ever sees the private key, and it does
-  # nothing but read one JSON file and emit a signature: the packaging job runs
-  # Chocolatey and NSIS, and third-party installers have no business sharing a
-  # runner with a release signing key.
+  attest:
+    name: attest release artifacts
+    needs: package
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: mbrc-plugin-packaged
+          path: build/dist
+      - name: check release files
+        env:
+          INSTALLER: ${{ needs.package.outputs.installer }}
+          ZIP: ${{ needs.package.outputs.zip }}
+          MANIFEST: ${{ needs.package.outputs.manifest }}
+        run: |
+          test -s "$INSTALLER"
+          test -s "$ZIP"
+          test -s "$MANIFEST"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: |
+            ${{ needs.package.outputs.installer }}
+            ${{ needs.package.outputs.zip }}
+            ${{ needs.package.outputs.manifest }}
+
   sign:
     name: sign manifest
-    needs: [ build, package ]
+    needs: [ build, attest ]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     environment: release
     steps:
@@ -92,13 +119,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y minisign
-
-      # Parse the generated manifest with the same code the plugin uses, before
-      # signing it. A drift between the PowerShell generator and the Rust parser
-      # then fails the release instead of shipping a manifest no installed
-      # plugin can read.
-      - name: validate manifest against the parser
-        run: cargo run -p mbrc-release --example validate-manifest -- build/dist/manifest.json
 
       - name: sign manifest
         env:
@@ -145,8 +165,8 @@ jobs:
   publish:
     name: publish
     needs: [ build, sign ]
-    # Dry runs (workflow_dispatch) build, package, sign and attest, but never publish.
-    if: startsWith(github.ref, 'refs/tags/v')
+    timeout-minutes: 10
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write  # create the GitHub release and upload its assets

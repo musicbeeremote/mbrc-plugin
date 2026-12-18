@@ -24,58 +24,36 @@ jobs:
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
       version: ${{ steps.check.outputs.version }}
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Check if nightly needed
+      - name: Check last packaged nightly
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Get last successful nightly workflow run
-          LAST_RUN=$(gh run list --workflow=nightly.yml --status=success --limit=1 --json createdAt,headSha -q '.[0]')
-
-          if [ -z "$LAST_RUN" ] || [ "$LAST_RUN" = "null" ]; then
-            echo "No previous successful nightly found, should build"
+          set -euo pipefail
+          echo "version=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
-            echo "version=$(date +%Y%m%d)" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          LAST_RUN_DATE=$(echo "$LAST_RUN" | jq -r '.createdAt')
-          LAST_RUN_SHA=$(echo "$LAST_RUN" | jq -r '.headSha')
-
-          echo "Last successful nightly: $LAST_RUN_DATE (SHA: $LAST_RUN_SHA)"
-
-          # Check if last run is older than 7 days
-          LAST_RUN_EPOCH=$(date -d "$LAST_RUN_DATE" +%s)
-          CURRENT_EPOCH=$(date +%s)
-          SEVEN_DAYS=$((7 * 24 * 60 * 60))
-          DAYS_AGO=$(( (CURRENT_EPOCH - LAST_RUN_EPOCH) / 86400 ))
-
-          echo "Last nightly was $DAYS_AGO days ago"
-
-          if [ $((CURRENT_EPOCH - LAST_RUN_EPOCH)) -lt $SEVEN_DAYS ]; then
-            echo "Last nightly is less than 7 days old, skipping"
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Check if there are new commits since last run
-          COMMITS_SINCE=$(git rev-list --count "$LAST_RUN_SHA"..HEAD 2>/dev/null || echo "999")
-
-          if [ "$COMMITS_SINCE" -eq 0 ]; then
-            echo "No new commits since last nightly, skipping"
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "Nightly needed: $COMMITS_SINCE new commits, last nightly is $DAYS_AGO days old"
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml \
+            --branch "$GITHUB_REF_NAME" --status success --limit 100 \
+            --json databaseId,headSha --jq '.[] | [.databaseId, .headSha] | @tsv')
+          while read -r id sha; do
+            [[ -n "$id" ]] || continue
+            packaged=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json jobs \
+              --jq '.jobs[] | select(.name == "package nightly" and .conclusion == "success") | .completedAt')
+            [[ -n "$packaged" ]] || continue
+            completed=$(date -d "$packaged" +%s)
+            if [[ "$sha" == "$GITHUB_SHA" ]] || (( $(date +%s) - completed < 604800 )); then
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            break
+          done <<< "$runs"
           echo "should_build=true" >> "$GITHUB_OUTPUT"
-          echo "version=$(date +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
   build:
     name: build nightly
@@ -90,6 +68,7 @@ jobs:
     name: package nightly
     needs: [ check, build ]
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,19 +80,11 @@ jobs:
           name: nightly-dist-${{ needs.check.outputs.version }}
           path: build/dist
 
-      # This job publishes a 7-day workflow artifact, not a release: there is
-      # nothing distributable to attest, and nothing that could verify it later.
-      # Attestation belongs to the path that cuts a real `testing` pre-release
-      # (#148), which should mirror release.yml - package with attest: 'true',
-      # sign the manifest, publish with --prerelease. A testing release must be
-      # signed regardless: the updater refuses a manifest it cannot verify, so an
-      # unsigned pre-release is invisible to the channel that is meant to find it.
       - name: package
         uses: ./.github/actions/package
         with:
           version: ${{ needs.build.outputs.version }}
           channel: testing
-          attest: 'false'
 
       - name: upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

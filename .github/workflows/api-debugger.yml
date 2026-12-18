@@ -1,20 +1,8 @@
 name: api-debugger
 
-# Standalone dev tool (tools/api-debugger) - a Tauri 2 + Vue 3 app used only for
-# manual protocol debugging. It's decoupled from the plugin build, so this
-# workflow runs *only* when the tool itself changes (path filter below) rather
-# than on every push/PR to the repo.
 on:
   push:
     branches: [ main ]
-    paths:
-      - 'tools/api-debugger/**'
-      # src-tauri path-depends on these shared crates, so changes there can
-      # break the debugger build/tests - retrigger this workflow when they move.
-      - 'packages/mbrc-wire/**'
-      - 'packages/mbrc-capture/**'
-      - 'packages/mbrc-discovery/**'
-      - '.github/workflows/api-debugger.yml'
   pull_request:
     branches: [ main ]
     paths:
@@ -23,6 +11,13 @@ on:
       - 'packages/mbrc-capture/**'
       - 'packages/mbrc-discovery/**'
       - '.github/workflows/api-debugger.yml'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'clippy.toml'
+      - 'rustfmt.toml'
+      - '.rustfmt.toml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
 
 permissions:
   contents: read
