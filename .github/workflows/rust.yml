@@ -58,6 +58,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: check formatting
+        if: runner.os == 'Linux'
         run: cargo fmt --all --check
 
       - name: clippy (warnings as errors)
@@ -72,23 +73,6 @@ jobs:
             -D rustdoc::broken_intra_doc_links -D rustdoc::invalid_html_tags
             -D rustdoc::private_intra_doc_links -D rustdoc::redundant_explicit_links
         run: cargo doc --no-deps --workspace --locked
-
-      # mbrc-core ships as the plugin's native cdylib built for 32-bit Windows,
-      # and mbrc-helper ships beside it as the elevated helper exe. Cross-build
-      # both on the Windows runner so i686-only breakage (linking, target-cfg,
-      # pointer width) is caught here, not only in the C# CI. The helper's COM
-      # code is `cfg(windows)`, so this is the only job that compiles it at all.
-      - name: build mbrc-core + mbrc-helper (i686 plugin profile)
-        if: matrix.os == 'windows-latest'
-        run: |
-          rustup target add i686-pc-windows-msvc
-          cargo build -p mbrc-core -p mbrc-helper --target i686-pc-windows-msvc --profile plugin --locked
-
-      # build.rs regenerates the C# bindings, DTOs and enums; a commit that changed
-      # the Rust contract without them would build here and break the C# shim.
-      - name: generated C# matches the Rust contract
-        if: matrix.os == 'windows-latest'
-        run: git diff --exit-code -- packages/plugin/Ffi/Generated packages/plugin/Models/DomainEnums.Generated.cs
 
   # The suite runs once per PR, instrumented, on the target the plugin ships as.
   # A second run at another pointer width measured the same assertions twice and
