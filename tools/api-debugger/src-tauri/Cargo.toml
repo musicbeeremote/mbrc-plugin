@@ -21,12 +21,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # bumps are handled by Renovate, which waits 7 days after a release
 # (minimumReleaseAge) before opening an update PR.
 [build-dependencies]
-tauri-build = { version = "=2.7.4", features = [] }
+tauri-build = { version = "=2.8.0", features = [] }
 
 [dependencies]
-tauri = { version = "=2.12.5", features = [] }
+tauri = { version = "=2.13.0", features = [] }
 tauri-plugin-opener = "=2.7.3"
-tauri-plugin-dialog = "=2.8.4"
+tauri-plugin-dialog = "=2.9.0"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 tokio = { version = "=1.54.1", features = ["net", "io-util", "sync", "rt", "rt-multi-thread", "macros", "fs"] }
