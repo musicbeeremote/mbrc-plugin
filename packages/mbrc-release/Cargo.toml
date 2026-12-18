@@ -20,8 +20,8 @@ serde.workspace = true
 serde_json.workspace = true
 # Zero-dependency Ed25519 minisign verification. The signing half never lives
 # here: releases are signed in CI with the `minisign` CLI.
-minisign-verify = "=0.3.0"
-sha2 = "=0.11.1"
+minisign-verify = "=0.3.2"
+sha2 = "=0.11.3"
 hex = "=0.4.3"
 
 # Version comparison. Zero dependencies (std only, serde opted out), and it is
@@ -57,7 +57,7 @@ windows-sys = { version = "=0.61.2", features = [
 [dev-dependencies]
 time = { workspace = true, features = ["parsing"] }
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
-sha2 = "=0.11.1"
+sha2 = "=0.11.3"
 hex = "=0.4.3"
 
 [lints]
