@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{Ctx, HandlerResult, as_bool_lenient, as_int_lenient};
 use crate::protocol::messages::{RepeatMode, ShuffleMode};
-use crate::server::shared_handlers::switch_output_to;
+use crate::server::shared_handlers::{apply_shuffle, switch_output_to};
 
 /// One reply on the same context, echoing `true` for a fire-and-forget action.
 fn ack(context: &str) -> HandlerResult {
@@ -94,19 +94,9 @@ pub fn shuffle(data: &Value, ctx: &Ctx) -> HandlerResult {
             ShuffleMode::Shuffle => p.set_auto_dj(true)?,
             ShuffleMode::AutoDj => p.set_auto_dj(false)?,
         },
-        // Explicit target states mirror C# SetAutoDjState.
-        Some("autodj") => {
-            p.set_shuffle(true)?;
-            p.set_auto_dj(true)?;
-        }
-        Some("shuffle") => {
-            p.set_auto_dj(false)?;
-            p.set_shuffle(true)?;
-        }
-        Some("off") => {
-            p.set_shuffle(false)?;
-            p.set_auto_dj(false)?;
-        }
+        Some("autodj") => apply_shuffle(p, ShuffleMode::AutoDj)?,
+        Some("shuffle") => apply_shuffle(p, ShuffleMode::Shuffle)?,
+        Some("off") => apply_shuffle(p, ShuffleMode::Off)?,
         _ => {}
     }
     let shuffle = p.player_state()?.shuffle;
@@ -264,23 +254,31 @@ mod tests {
 
     #[test]
     fn shuffle_toggle_cycles_off_shuffle_autodj() {
-        // Off -> turn shuffle on.
-        let mut m = mock();
-        m.player_state.shuffle = ShuffleMode::Off;
-        shuffle(&json!("toggle"), &ctx(&m)).unwrap();
-        assert!(m.recorded().contains(&"set_shuffle(true)".to_string()));
+        for (initial, setter, reply) in [
+            (ShuffleMode::Off, "set_shuffle(true)", "off"),
+            (ShuffleMode::Shuffle, "set_auto_dj(true)", "shuffle"),
+            (ShuffleMode::AutoDj, "set_auto_dj(false)", "autodj"),
+        ] {
+            let mut m = mock();
+            m.player_state.shuffle = initial;
+            let out = shuffle(&json!("toggle"), &ctx(&m)).unwrap();
+            assert_eq!(m.recorded(), ["player_state", setter, "player_state"]);
+            assert_eq!(out[0].1, json!(reply));
+        }
+    }
 
-        // Shuffle -> turn AutoDJ on.
-        let mut m = mock();
-        m.player_state.shuffle = ShuffleMode::Shuffle;
-        shuffle(&json!("toggle"), &ctx(&m)).unwrap();
-        assert!(m.recorded().contains(&"set_auto_dj(true)".to_string()));
-
-        // AutoDj -> turn AutoDJ off.
-        let mut m = mock();
-        m.player_state.shuffle = ShuffleMode::AutoDj;
-        shuffle(&json!("toggle"), &ctx(&m)).unwrap();
-        assert!(m.recorded().contains(&"set_auto_dj(false)".to_string()));
+    #[test]
+    fn explicit_shuffle_preserves_host_order_and_reads_back_the_reply() {
+        for (target, first, second) in [
+            ("off", "set_shuffle(false)", "set_auto_dj(false)"),
+            ("shuffle", "set_auto_dj(false)", "set_shuffle(true)"),
+            ("autodj", "set_shuffle(true)", "set_auto_dj(true)"),
+        ] {
+            let m = mock();
+            let out = shuffle(&json!(target), &ctx(&m)).unwrap();
+            assert_eq!(m.recorded(), [first, second, "player_state"]);
+            assert_eq!(out[0].1, json!("off"));
+        }
     }
 
     #[test]
