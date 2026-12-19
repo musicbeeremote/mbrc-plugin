@@ -13,6 +13,7 @@
 //! pairing token's job. The store is bounded on both axes (`IDENTITY_TTL_MS`, `MAX_IDENTITIES`)
 //! because any peer can invent ids to put in it.
 
+use crate::timestamp::UnixMillis;
 use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
@@ -54,8 +55,8 @@ pub enum Identity {
 #[derive(Debug, Serialize, Deserialize)]
 struct Record {
     token_hash: String,
-    first_seen_ms: i64,
-    last_seen_ms: i64,
+    first_seen_ms: UnixMillis,
+    last_seen_ms: UnixMillis,
     /// What the app calls its device, from the handshake's `client_name`.
     #[serde(default)]
     name: String,
@@ -85,7 +86,7 @@ pub struct KnownApp {
     pub client_type: String,
     /// Empty when unknown.
     pub address: String,
-    pub last_seen_ms: i64,
+    pub last_seen_ms: UnixMillis,
 }
 
 /// Longest device name kept; it is a display string in a narrow column.
@@ -117,7 +118,7 @@ impl ClientIdentities {
         if !self.db.is_active() {
             return Identity::Known;
         }
-        let now = now_ms();
+        let now = UnixMillis::now();
         let existing = self.db.read(|txn| {
             let table = match txn.open_table(CLIENT_IDENTITIES) {
                 Ok(table) => table,
@@ -160,12 +161,12 @@ impl ClientIdentities {
         }
     }
 
-    fn touch(&self, client_id: &str, mut record: Record, now: i64) {
+    fn touch(&self, client_id: &str, mut record: Record, now: UnixMillis) {
         record.last_seen_ms = now;
         self.store(client_id, &record, now);
     }
 
-    fn store(&self, client_id: &str, record: &Record, now: i64) {
+    fn store(&self, client_id: &str, record: &Record, now: UnixMillis) {
         let Ok(bytes) = rmp_serde::to_vec_named(record) else {
             return;
         };
@@ -221,15 +222,15 @@ impl ClientIdentities {
 /// Runs inside the write that added an entry, so the bound is enforced at the
 /// only moment the table can grow - no background sweep, and no window in which
 /// an unbounded table exists.
-fn prune(txn: &redb::WriteTransaction, now: i64) -> Result<(), redb::Error> {
+fn prune(txn: &redb::WriteTransaction, now: UnixMillis) -> Result<(), redb::Error> {
     let mut table = txn.open_table(CLIENT_IDENTITIES)?;
-    let mut live: Vec<(String, i64)> = Vec::new();
+    let mut live: Vec<(String, UnixMillis)> = Vec::new();
     let mut expired: Vec<String> = Vec::new();
     for entry in table.range::<&str>(..)? {
         let (id, value) = entry?;
         let id = id.value().to_owned();
         match rmp_serde::from_slice::<Record>(value.value()) {
-            Ok(record) if now.saturating_sub(record.last_seen_ms) < IDENTITY_TTL_MS => {
+            Ok(record) if now.since(record.last_seen_ms) < IDENTITY_TTL_MS => {
                 live.push((id, record.last_seen_ms));
             }
             // Aged out, or a record this build cannot read: either way it is not
@@ -277,13 +278,6 @@ fn hash(token: &str) -> String {
 /// Lowercase hex of `bytes`.
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

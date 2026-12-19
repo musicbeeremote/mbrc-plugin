@@ -18,12 +18,13 @@
 //! (`i64`), not display strings, so the core needs no date parser - the C# leaf
 //! provider does the conversion.
 
+use crate::timestamp::UnixSecs;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Condvar, Mutex, RwLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use redb::{Durability, ReadableTable};
 
@@ -123,7 +124,7 @@ impl From<Option<Vec<u8>>> for Artwork {
 pub struct AlbumIdentity {
     pub key: String,
     pub path: String,
-    pub modified: i64,
+    pub modified: UnixSecs,
 }
 
 /// Per-cover timing breakdown for a from-scratch build, so the fetch (FFI round
@@ -176,9 +177,9 @@ pub struct ItemCover {
     pub hash: Option<String>,
     /// The source's modified time when it was read, in unix seconds: a cover
     /// read before the file last changed is stale.
-    pub modified: i64,
+    pub modified: UnixSecs,
     /// When it was read, in unix seconds.
-    pub checked: i64,
+    pub checked: UnixSecs,
 }
 
 impl ItemCover {
@@ -186,9 +187,9 @@ impl ItemCover {
     ///
     /// "No artwork" expires like an album's does: a folder image added beside
     /// the file does not change it, so only asking again would find it.
-    pub fn is_current(&self, modified: i64) -> bool {
+    pub fn is_current(&self, modified: UnixSecs) -> bool {
         self.modified == modified
-            && (self.hash.is_some() || now_unix_secs() - self.checked < NO_ART_RETRY_SECS)
+            && (self.hash.is_some() || UnixSecs::now().since(self.checked) < NO_ART_RETRY_SECS)
     }
 }
 
@@ -209,7 +210,7 @@ pub struct CoverStore {
     /// `warm_up`; never persisted (rebuilt from the host's album list).
     paths: RwLock<HashMap<String, String>>,
     /// album_key -> when it was found to have no artwork (unix seconds).
-    no_art: RwLock<HashMap<String, i64>>,
+    no_art: RwLock<HashMap<String, UnixSecs>>,
     /// item key -> its cover, loaded once and written through to redb.
     items: RwLock<HashMap<String, ItemCover>>,
     /// item key -> when its source file was last found unchanged; memory only,
@@ -375,7 +376,7 @@ impl CoverStore {
         &self,
         key: &str,
         raw: Option<&[u8]>,
-        modified: i64,
+        modified: UnixSecs,
     ) -> Result<Option<String>, String> {
         let hash = raw
             .map(|raw| self.store_cover(raw))
@@ -384,12 +385,12 @@ impl CoverStore {
         let cover = ItemCover {
             hash: hash.clone(),
             modified,
-            checked: now_unix_secs(),
+            checked: UnixSecs::now(),
         };
         self.db.write(Durability::Immediate, |txn| {
             let mut table = txn.open_table(COVER_ITEMS)?;
             let hash = cover.hash.as_deref().unwrap_or("");
-            table.insert(key, (hash, modified, cover.checked))?;
+            table.insert(key, (hash, modified.get(), cover.checked.get()))?;
             Ok(())
         });
         self.items
@@ -423,17 +424,19 @@ impl CoverStore {
         *self.write_paths() = path_map;
 
         let (persisted, last_check) = self.load_state();
-        let now = now_unix_secs();
-        let modified: HashMap<&str, i64> = albums
+        let now = UnixSecs::now();
+        let modified: HashMap<&str, UnixSecs> = albums
             .iter()
             .map(|a| (a.key.as_str(), a.modified))
             .collect();
-        let no_art: HashMap<String, i64> = self
+        let no_art: HashMap<String, UnixSecs> = self
             .load_no_art()
             .into_iter()
             .filter(|(key, at)| {
-                now - at < NO_ART_RETRY_SECS
-                    && modified.get(key.as_str()).is_some_and(|m| *m < last_check)
+                now.since(*at) < NO_ART_RETRY_SECS
+                    && modified
+                        .get(key.as_str())
+                        .is_some_and(|m| last_check.is_some_and(|last| *m < last))
             })
             .collect();
         *self.no_art.write().unwrap_or_else(|e| e.into_inner()) = no_art;
@@ -452,7 +455,7 @@ impl CoverStore {
         for a in albums {
             if let Some(hash) = persisted.get(&a.key) {
                 // Keep only if the track predates the last cache check.
-                if a.modified < last_check {
+                if last_check.is_some_and(|last| a.modified < last) {
                     covers.insert(a.key.clone(), hash.clone());
                 }
             }
@@ -615,7 +618,7 @@ impl CoverStore {
             ..BuildStats::default()
         };
         // Stale entries leave the table now, so a checkpoint cannot make them look valid.
-        self.persist_at(now_unix_secs());
+        self.persist_at(UnixSecs::now());
         let shared = Shared::default();
         let mut parity = Parity::new();
 
@@ -950,10 +953,7 @@ impl CoverStore {
         }
     }
 
-    /// Loads the persisted album_key -> content_hash index and last-check time
-    /// from redb. A missing table (fresh store) or disabled `Db` yields an empty
-    /// map and a zero timestamp.
-    fn load_state(&self) -> (HashMap<String, String>, i64) {
+    fn load_state(&self) -> (HashMap<String, String>, Option<UnixSecs>) {
         let covers = self
             .db
             .read(|txn| {
@@ -977,7 +977,7 @@ impl CoverStore {
                 Ok(table.get(LAST_CHECK)?.map(|g| g.value()).unwrap_or(0))
             })
             .unwrap_or(0);
-        (covers, last_check)
+        (covers, UnixSecs::from_nonzero(last_check))
     }
 
     /// Persists the in-memory covers map + LastCheck=now to redb in one durable
@@ -985,11 +985,11 @@ impl CoverStore {
     /// keys dropped by warm-up/prune don't linger - the same whole-map semantics
     /// the old `state.json` rewrite had, but crash-safe via redb's commit.
     fn persist(&self) {
-        self.persist_at(now_unix_secs());
+        self.persist_at(UnixSecs::now());
     }
 
     /// As [`Self::persist`], recording `last` as the last check.
-    fn persist_at(&self, last: i64) {
+    fn persist_at(&self, last: UnixSecs) {
         let covers = self.read_covers().clone();
         let no_art = self
             .no_art
@@ -1008,12 +1008,12 @@ impl CoverStore {
             {
                 let mut table = txn.open_table(COVER_NO_ART)?;
                 for (key, at) in &no_art {
-                    table.insert(key.as_str(), *at)?;
+                    table.insert(key.as_str(), at.get())?;
                 }
             }
             {
                 let mut meta = txn.open_table(COVER_META)?;
-                meta.insert(LAST_CHECK, last)?;
+                meta.insert(LAST_CHECK, last.get())?;
             }
             Ok(())
         });
@@ -1021,7 +1021,7 @@ impl CoverStore {
 
     /// Records an album with no artwork, in memory and at the next checkpoint.
     fn remember_no_art(&self, pending: &Mutex<Pending>, key: String) {
-        let now = now_unix_secs();
+        let now = UnixSecs::now();
         self.no_art
             .write()
             .unwrap_or_else(|e| e.into_inner())
@@ -1049,14 +1049,14 @@ impl CoverStore {
             }
             let mut no_art = txn.open_table(COVER_NO_ART)?;
             for (key, at) in &batch.no_art {
-                no_art.insert(key.as_str(), *at)?;
+                no_art.insert(key.as_str(), at.get())?;
             }
             Ok(())
         });
     }
 
     /// The albums found to have no artwork, with when, as persisted.
-    fn load_no_art(&self) -> HashMap<String, i64> {
+    fn load_no_art(&self) -> HashMap<String, UnixSecs> {
         self.db
             .read(|txn| {
                 let Some(table) = crate::store::open_if_present(txn, COVER_NO_ART)? else {
@@ -1065,7 +1065,7 @@ impl CoverStore {
                 let mut map = HashMap::new();
                 for entry in table.iter()? {
                     let (k, v) = entry?;
-                    map.insert(k.value().to_string(), v.value());
+                    map.insert(k.value().to_string(), UnixSecs::new(v.value()));
                 }
                 Ok(map)
             })
@@ -1086,8 +1086,8 @@ impl CoverStore {
     }
 
     #[cfg(test)]
-    fn state_last_check(&self) -> i64 {
-        self.load_state().1
+    fn state_last_check(&self) -> UnixSecs {
+        self.load_state().1.unwrap()
     }
 }
 
@@ -1157,8 +1157,8 @@ fn load_items(db: &Db) -> HashMap<String, ItemCover> {
             let hash = (!hash.is_empty()).then(|| hash.to_owned());
             let cover = ItemCover {
                 hash,
-                modified,
-                checked,
+                modified: UnixSecs::new(modified),
+                checked: UnixSecs::new(checked),
             };
             map.insert(key.value().to_owned(), cover);
         }
@@ -1260,7 +1260,7 @@ struct Shared {
 #[derive(Default)]
 struct Pending {
     covers: Vec<(String, String)>,
-    no_art: Vec<(String, i64)>,
+    no_art: Vec<(String, UnixSecs)>,
 }
 
 impl Pending {
@@ -1372,13 +1372,6 @@ pub(super) fn below_normal_priority() {
     }
 }
 
-pub(crate) fn now_unix_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::AtomicUsize;
@@ -1416,12 +1409,12 @@ mod tests {
             AlbumIdentity {
                 key: "alb1".into(),
                 path: "/a.mp3".into(),
-                modified: 0,
+                modified: UnixSecs::new(0),
             },
             AlbumIdentity {
                 key: "alb2".into(),
                 path: "/b.mp3".into(),
-                modified: 0,
+                modified: UnixSecs::new(0),
             },
         ]);
 
@@ -1446,7 +1439,10 @@ mod tests {
         let h1 = store.hash_for("alb1").expect("alb1 cached");
         assert_eq!(h1.len(), 40);
         assert!(store.read_cover_bytes(&h1).is_some());
-        assert!(store.state_last_check() > 0, "LastCheck persisted to redb");
+        assert!(
+            store.state_last_check().get() > 0,
+            "LastCheck persisted to redb"
+        );
         assert!(!store.is_building());
 
         // A fresh store warmed from the same identities reuses the cached hash
@@ -1455,7 +1451,7 @@ mod tests {
         store2.warm_up(&[AlbumIdentity {
             key: "alb1".into(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         }]);
         assert_eq!(store2.hash_for("alb1"), Some(h1));
     }
@@ -1468,7 +1464,7 @@ mod tests {
         store.warm_up(&[AlbumIdentity {
             key: "alb1".into(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         }]);
 
         let art = jpeg_bytes(200, 200);
@@ -1487,7 +1483,7 @@ mod tests {
         store2.warm_up(&[AlbumIdentity {
             key: "alb1".into(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         }]);
         let second = store2.build(|_| Some(art.clone()), false);
         assert_eq!(second.attempted, 1, "missing file should be re-attempted");
@@ -1502,7 +1498,7 @@ mod tests {
         store.warm_up(&[AlbumIdentity {
             key: "alb1".into(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         }]);
         let art = jpeg_bytes(200, 200);
         store.build(|_| Some(art.clone()), false);
@@ -1514,7 +1510,7 @@ mod tests {
         store2.warm_up(&[AlbumIdentity {
             key: "alb1".into(),
             path: "/a.mp3".into(),
-            modified: last_check + 1000,
+            modified: last_check.offset(1000),
         }]);
         assert_eq!(store2.hash_for("alb1"), None);
     }
@@ -1527,7 +1523,11 @@ mod tests {
         let (dir, db) = temp_storage("items-survive");
         let store = CoverStore::new(db.clone(), &dir);
         let hash = store
-            .cache_item_cover("track:/single.mp3", Some(&jpeg_bytes(300, 300)), 7)
+            .cache_item_cover(
+                "track:/single.mp3",
+                Some(&jpeg_bytes(300, 300)),
+                UnixSecs::new(7),
+            )
             .unwrap()
             .unwrap();
         store.warm_up(&albums(1, 0));
@@ -1537,9 +1537,9 @@ mod tests {
         let kept = restarted.item_cover("track:/single.mp3").unwrap();
         assert_eq!(
             (kept.hash.as_deref(), kept.modified),
-            (Some(hash.as_str()), 7)
+            (Some(hash.as_str()), UnixSecs::new(7))
         );
-        assert!(kept.is_current(7));
+        assert!(kept.is_current(UnixSecs::new(7)));
         assert!(
             restarted.read_cover_bytes(&hash).is_some(),
             "the build's prune keeps a file only an item references"
@@ -1550,18 +1550,24 @@ mod tests {
     fn an_items_missing_artwork_is_asked_again_after_a_week() {
         let missing = |checked| ItemCover {
             hash: None,
-            modified: 5,
+            modified: UnixSecs::new(5),
             checked,
         };
-        let now = now_unix_secs();
-        assert!(missing(now - 60).is_current(5));
-        assert!(!missing(now - NO_ART_RETRY_SECS - 1).is_current(5));
-        assert!(!missing(now).is_current(6), "the file changed");
+        let now = UnixSecs::now();
+        assert!(missing(now.offset(-60)).is_current(UnixSecs::new(5)));
+        assert!(!missing(now.offset(-NO_ART_RETRY_SECS - 1)).is_current(UnixSecs::new(5)));
+        assert!(
+            !missing(now).is_current(UnixSecs::new(6)),
+            "the file changed"
+        );
         let found = ItemCover {
             hash: Some("abc".into()),
-            ..missing(now - NO_ART_RETRY_SECS - 1)
+            ..missing(now.offset(-NO_ART_RETRY_SECS - 1))
         };
-        assert!(found.is_current(5), "artwork found does not expire");
+        assert!(
+            found.is_current(UnixSecs::new(5)),
+            "artwork found does not expire"
+        );
     }
 
     #[test]
@@ -1574,7 +1580,7 @@ mod tests {
             .cache_item_cover(
                 &track_cover_key("/single.mp3"),
                 Some(&jpeg_bytes(300, 300)),
-                1,
+                UnixSecs::new(1),
             )
             .unwrap();
 
@@ -1594,9 +1600,15 @@ mod tests {
     fn a_manual_rebuild_asks_again_for_items_that_had_no_artwork() {
         let (dir, db) = temp_storage("items-no-art");
         let store = CoverStore::new(db.clone(), &dir);
-        store.cache_item_cover("track:/bare.mp3", None, 1).unwrap();
         store
-            .cache_item_cover("track:/art.mp3", Some(&jpeg_bytes(300, 300)), 1)
+            .cache_item_cover("track:/bare.mp3", None, UnixSecs::new(1))
+            .unwrap();
+        store
+            .cache_item_cover(
+                "track:/art.mp3",
+                Some(&jpeg_bytes(300, 300)),
+                UnixSecs::new(1),
+            )
             .unwrap();
 
         store.forget_missing_art();
@@ -1613,7 +1625,7 @@ mod tests {
         let album = AlbumIdentity {
             key: "alb1".into(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         };
         store.warm_up(std::slice::from_ref(&album));
         store.build(|_| Some(jpeg_bytes(400, 400)), false);
@@ -1635,7 +1647,11 @@ mod tests {
         });
         let resized = CoverStore::new(db.clone(), &dir);
         resized
-            .cache_item_cover("track:/single.mp3", Some(&jpeg_bytes(300, 300)), 0)
+            .cache_item_cover(
+                "track:/single.mp3",
+                Some(&jpeg_bytes(300, 300)),
+                UnixSecs::new(0),
+            )
             .unwrap();
         resized.warm_up(std::slice::from_ref(&album));
         assert_eq!(resized.item_cover("track:/single.mp3"), None);
@@ -1651,7 +1667,7 @@ mod tests {
             .map(|n| AlbumIdentity {
                 key: format!("alb{n}"),
                 path: format!("/{n}.mp3"),
-                modified,
+                modified: UnixSecs::new(modified),
             })
             .collect()
     }
@@ -1712,7 +1728,7 @@ mod tests {
 
         // alb0's track changes, so warm-up drops its cover...
         let mut changed = albums(2, 0);
-        changed[0].modified = now_unix_secs() + 60;
+        changed[0].modified = UnixSecs::now().offset(60);
         store.warm_up(&changed);
         let table_at_first_fetch = Mutex::new(None);
         store.build(
@@ -1803,12 +1819,12 @@ mod tests {
         // alb0 was found bare more than a week ago...
         db.write(Durability::Immediate, |txn| {
             txn.open_table(COVER_NO_ART)?
-                .insert("alb0", now_unix_secs() - NO_ART_RETRY_SECS - 1)?;
+                .insert("alb0", UnixSecs::now().offset(-NO_ART_RETRY_SECS - 1).get())?;
             Ok(())
         });
         // ...and alb1's track has changed since.
         let mut changed = albums(3, 0);
-        changed[1].modified = now_unix_secs() + 60;
+        changed[1].modified = UnixSecs::now().offset(60);
         store.warm_up(&changed);
         assert_eq!(build_counting(&store, || Artwork::Missing), 2);
 
@@ -1955,17 +1971,17 @@ mod tests {
             AlbumIdentity {
                 key: "alb1".into(),
                 path: "/a.mp3".into(),
-                modified: 0,
+                modified: UnixSecs::new(0),
             },
             AlbumIdentity {
                 key: "alb2".into(),
                 path: "/b.mp3".into(),
-                modified: 0,
+                modified: UnixSecs::new(0),
             },
             AlbumIdentity {
                 key: "alb3".into(),
                 path: "/c.mp3".into(),
-                modified: 0,
+                modified: UnixSecs::new(0),
             },
         ]);
 
@@ -2002,7 +2018,7 @@ mod tests {
         store.warm_up(&[AlbumIdentity {
             key: "alb1".into(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         }]);
         store.build(|_| Some(jpeg_bytes(150, 150)), false);
 
@@ -2025,7 +2041,7 @@ mod tests {
         store.warm_up(&[AlbumIdentity {
             key: "alb1".into(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         }]);
         store.build(|_| Some(jpeg_bytes(150, 150)), false);
         assert!(store.read_cover_bytes(&hash).is_some());
@@ -2066,7 +2082,7 @@ mod tests {
         store.warm_up(&[AlbumIdentity {
             key: "alb1".into(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         }]);
         store.build(|_| Some(art.clone()), false);
         let hash = store
@@ -2096,12 +2112,12 @@ mod tests {
             AlbumIdentity {
                 key: "alb1".into(),
                 path: "/a.mp3".into(),
-                modified: 0,
+                modified: UnixSecs::new(0),
             },
             AlbumIdentity {
                 key: "alb2".into(),
                 path: "/b.mp3".into(),
-                modified: 0,
+                modified: UnixSecs::new(0),
             },
         ]);
         store.build(|_| Some(art.clone()), false);
@@ -2121,7 +2137,7 @@ mod tests {
         store.warm_up(&[AlbumIdentity {
             key: "alb1".into(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         }]);
         store.build(|_| Some(art.clone()), false);
         assert_eq!(store.hash_for("alb2"), None, "deleted album key dropped");

@@ -222,7 +222,9 @@ mod tests {
         };
         let video = album_cover_key(MediaSource::Videos, &album_key("X", "X", "Clip"));
         for key in [book("Dune"), book("Emma"), video.clone()] {
-            core.cover_store.cache_item_cover(&key, None, 0).unwrap();
+            core.cover_store
+                .cache_item_cover(&key, None, crate::timestamp::UnixSecs::new(0))
+                .unwrap();
         }
 
         check(

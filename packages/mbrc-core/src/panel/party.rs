@@ -3,6 +3,7 @@
 use super::{proven_devices, with_core};
 use crate::ffi::types::MbrcResult;
 use crate::state::{Core, core_handle};
+use crate::timestamp::UnixSecs;
 
 /// The role a `GenerateWebPairingCode` asks for: Host for empty params.
 pub(super) fn code_role(params: &[u8]) -> Option<crate::server::permissions::Role> {
@@ -69,16 +70,18 @@ fn party_mode_status(core: &Core) -> crate::ffi::dtos::PartyModeStatus {
     use crate::server::permissions::Principal;
 
     let gate = &core.party_mode;
-    let device =
-        |principal: Principal, kind: DeviceKind, label: String, seen: (i64, String)| PartyDevice {
-            key: principal.key().unwrap_or_default(),
-            kind,
-            label,
-            last_seen: seen.0,
-            address: seen.1,
-            role: gate.role_of(&principal),
-            weaker_trust: matches!(principal, Principal::LegacyDevice(_)),
-        };
+    let device = |principal: Principal,
+                  kind: DeviceKind,
+                  label: String,
+                  seen: (Option<UnixSecs>, String)| PartyDevice {
+        key: principal.key().unwrap_or_default(),
+        kind,
+        label,
+        last_seen: UnixSecs::or_zero(seen.0),
+        address: seen.1,
+        role: gate.role_of(&principal),
+        weaker_trust: matches!(principal, Principal::LegacyDevice(_)),
+    };
     let short = |id: &str| id.chars().take(8).collect::<String>();
 
     let mut devices: Vec<PartyDevice> = proven_devices(core)
@@ -102,7 +105,7 @@ fn party_mode_status(core: &Core) -> crate::ffi::dtos::PartyModeStatus {
         .recent_refusals()
         .into_iter()
         .map(|refusal| PartyRefusal {
-            unix_ms: refusal.unix_ms,
+            unix_ms: refusal.unix_ms.get(),
             client: refusal.client,
             op: refusal.op,
             capability: refusal

@@ -4,6 +4,7 @@
 //! Nothing here is new state - it is the values the settings panel, update flow
 //! and caches already hold, gathered so a maintainer never has to ask for them.
 
+use crate::timestamp::UnixMillis;
 use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -16,7 +17,7 @@ use crate::state::Core;
 /// Takes `&Core` rather than the global state so it stays testable and the
 /// caller keeps control of the lock - none of these reads should happen with
 /// the core mutex held.
-pub fn build(core: &Core, host_env: &[CaptureEnvEntry], started_unix_ms: i64) -> Value {
+pub fn build(core: &Core, host_env: &[CaptureEnvEntry], started_unix_ms: UnixMillis) -> Value {
     json!({
         "generated_at": now_rfc3339(),
         "capture": {

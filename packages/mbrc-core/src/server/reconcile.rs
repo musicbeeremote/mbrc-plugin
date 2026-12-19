@@ -1,6 +1,7 @@
 //! The library reconcile and the album cover cache built after it: a scan on
 //! networking start or a library switch, and the delta a track change asks for.
 
+use crate::timestamp::UnixSecs;
 use std::sync::Arc;
 
 use super::{commands, notifications};
@@ -85,7 +86,7 @@ fn run_reconcile(core: &Core, scope: RebuildScope) {
                     // Identity lives in one place: the core hashes artist+album.
                     key: cover_identifier(&a.artist, &a.album),
                     path: a.path.clone(),
-                    modified: a.modified,
+                    modified: UnixSecs::new(a.modified),
                 })
                 .collect();
 
@@ -324,7 +325,7 @@ pub(crate) fn refresh_covers_delta(core: &Arc<Core>, changed: &[String]) {
             .map(|a| AlbumIdentity {
                 key: cover_identifier(&a.artist, &a.album),
                 path: a.path,
-                modified: a.modified,
+                modified: UnixSecs::new(a.modified),
             })
             .collect(),
         Err(e) => {

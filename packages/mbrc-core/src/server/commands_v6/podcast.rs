@@ -15,6 +15,7 @@
 //! The host enumerates a subscription's episodes in one call and reads metadata
 //! for the served window alone, so a feed of hundreds costs a page.
 
+use crate::timestamp::UnixSecs;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -145,7 +146,10 @@ fn artwork_hash(p: &dyn Providers, store: Option<&CoverStore>, id: &str) -> Opti
         return None;
     }
     let bytes = crate::cover::from_base64(&raw)?;
-    store.cache_item_cover(&key, Some(&bytes), 0).ok().flatten()
+    store
+        .cache_item_cover(&key, Some(&bytes), UnixSecs::new(0))
+        .ok()
+        .flatten()
 }
 
 /// The store key a subscription's artwork lives under.

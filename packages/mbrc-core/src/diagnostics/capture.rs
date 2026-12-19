@@ -19,10 +19,11 @@
 //! because "it breaks on startup" is exactly the bug that most needs capturing
 //! and the log file is appended across restarts rather than truncated.
 
+use crate::timestamp::UnixMillis;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -62,7 +63,7 @@ struct Session {
     /// Distinguishes this capture from any later one, so a watchdog thread whose
     /// capture already ended does nothing when it wakes.
     generation: u64,
-    started_unix_ms: i64,
+    started_unix_ms: UnixMillis,
     /// Monotonic start, for the auto-stop. Separate from `started_unix_ms`
     /// because a wall-clock jump must not shorten or extend a capture.
     started: Instant,
@@ -98,7 +99,7 @@ fn lock() -> MutexGuard<'static, State> {
 /// reconstruct: the wall-clock start, the offset, and what the host told us.
 #[derive(Serialize, Deserialize)]
 struct Persisted {
-    started_unix_ms: i64,
+    started_unix_ms: UnixMillis,
     log_offset: u64,
     #[serde(default)]
     host_environment: Vec<CaptureEnvEntry>,
@@ -114,7 +115,7 @@ pub fn start(core: &Core, request: CaptureRequest) -> MbrcResult {
 
     let session = Session {
         generation: GENERATION.fetch_add(1, Ordering::AcqRel) + 1,
-        started_unix_ms: now_unix_ms(),
+        started_unix_ms: UnixMillis::now(),
         started: Instant::now(),
         log_offset: log_len(&storage),
         host_environment: request.host_environment,
@@ -218,7 +219,7 @@ pub fn status() -> CaptureStatus {
     match &guard.session {
         Some(session) => CaptureStatus {
             state: CAPTURE_CAPTURING.to_owned(),
-            started_unix_ms: session.started_unix_ms,
+            started_unix_ms: session.started_unix_ms.get(),
             seconds_remaining: MAX_CAPTURE
                 .saturating_sub(session.started.elapsed())
                 .as_secs() as i32,
@@ -262,9 +263,7 @@ pub fn resume_after_restart(core: &Core) {
     let Some(persisted) = read_persisted(storage) else {
         return;
     };
-    let age_ms = now_unix_ms()
-        .saturating_sub(persisted.started_unix_ms)
-        .max(0);
+    let age_ms = UnixMillis::now().since(persisted.started_unix_ms).max(0);
     let remaining = MAX_CAPTURE.saturating_sub(Duration::from_millis(age_ms as u64));
     if remaining.is_zero() {
         tracing::info!("dropping a diagnostics capture that outlived its window");
@@ -517,13 +516,6 @@ fn clear_persisted(storage: &str) {
     let _ = std::fs::remove_file(capture_file(storage));
 }
 
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -628,7 +620,7 @@ mod tests {
         let mut guard = lock();
         guard.session = Some(Session {
             generation: 42,
-            started_unix_ms: now_unix_ms(),
+            started_unix_ms: UnixMillis::now(),
             started: Instant::now(),
             log_offset: 0,
             host_environment: Vec::new(),
@@ -649,7 +641,7 @@ mod tests {
 
         let session = Session {
             generation: 1,
-            started_unix_ms: 1_700_000_000_000,
+            started_unix_ms: UnixMillis::new(1_700_000_000_000),
             started: Instant::now(),
             log_offset: 4096,
             host_environment: vec![CaptureEnvEntry {
@@ -660,7 +652,7 @@ mod tests {
         persist(storage, &session);
 
         let back = read_persisted(storage).expect("record reads back");
-        assert_eq!(back.started_unix_ms, 1_700_000_000_000);
+        assert_eq!(back.started_unix_ms.get(), 1_700_000_000_000);
         assert_eq!(back.log_offset, 4096);
         assert_eq!(back.host_environment[0].value, "Windows 11");
 
@@ -762,7 +754,7 @@ mod tests {
         // building, so drive the work half directly.
         let session = Session {
             generation: 0,
-            started_unix_ms: started,
+            started_unix_ms: UnixMillis::new(started),
             started: Instant::now(),
             log_offset: offset,
             host_environment: host_environment(),
