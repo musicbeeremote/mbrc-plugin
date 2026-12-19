@@ -1,13 +1,9 @@
 //! V6 op -> [`Action`] map.
 
-use serde_json::Value;
-
 use super::{Action, Capability};
-use crate::protocol::messages::QueueType;
-use crate::server::commands_v6::spelling::V6Name;
 
 /// The action a V6 request performs. `None` for an op the map does not know.
-pub fn action(op: &str, data: &Value) -> Option<Action> {
+pub fn action(op: &str) -> Option<Action> {
     use Capability::*;
     let change = Action::Change;
     Some(match op {
@@ -20,12 +16,6 @@ pub fn action(op: &str, data: &Value) -> Option<Action> {
         | "now_playing_seek"
         | "now_playing_list_play"
         | "now_playing_list_play_match" => change(Playback),
-        "now_playing_queue" => queueing(
-            data,
-            data.get("srcs").and_then(Value::as_array).map(Vec::len),
-        ),
-        "library_queue" | "media_queue" => queueing(data, None),
-        "podcast_episode_play" => queueing(data, Some(1)),
         "library_play_all" | "playlist_play" => change(QueueReplace),
         "now_playing_list_remove" | "now_playing_list_move" | "now_playing_list_clear" => {
             change(QueueEdit)
@@ -45,12 +35,6 @@ pub fn action(op: &str, data: &Value) -> Option<Action> {
         | "playlist_move_tracks"
         | "playlist_set_tracks" => change(PlaylistEdit),
         "player_set_output" => change(Output),
-        // `Power::handle` checks cancel and the three power actions against the
-        // device permission, and asks this gate about a stop timer it cancels.
-        "system_set_auto_shutdown" => match data.get("action").and_then(Value::as_str) {
-            Some("close" | "sleep" | "shutdown" | "cancel") => Action::Read,
-            _ => change(Playback),
-        },
         "handshake"
         | "ping"
         | "pair"
@@ -88,44 +72,34 @@ pub fn action(op: &str, data: &Value) -> Option<Action> {
     })
 }
 
-/// What a queueing request needs, `tracks` of them at most when it names a count.
-///
-/// One with no `mode` is [`Action::Missing`], answered `missing_field`, which
-/// tells the client what it left out where `forbidden` would send it looking
-/// for a missing permission.
-fn queueing(data: &Value, tracks: Option<usize>) -> Action {
-    if data.get("mode").is_none() {
-        return Action::Missing("mode");
-    }
-    Action::queue(placement(data), tracks)
-}
-
-/// Where a queueing request puts its tracks.
-///
-/// A `mode` the handler would reject counts as replacing the queue, the most
-/// privileged placement, so a malformed request never passes as an append.
-fn placement(data: &Value) -> QueueType {
-    data.get("mode")
-        .and_then(Value::as_str)
-        .and_then(|mode| QueueType::from_v6(mode).ok())
-        .unwrap_or(QueueType::PlayNow)
-}
-
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
-    use super::*;
-    use crate::server::commands_v6::capabilities;
+    use super::Action;
+    use crate::protocol::messages::QueueType;
+    use crate::server::commands_v6::{Request, capabilities};
     use crate::server::permissions::Role;
+    use serde_json::{Value, json};
+
+    fn action(op: &str, data: &Value) -> Option<Action> {
+        Request::parse(op, data).ok()?.action()
+    }
 
     #[test]
-    fn every_advertised_op_has_a_place_in_the_map() {
+    fn every_advertised_op_has_a_permission_or_a_dedicated_power_handler() {
         let caps = capabilities();
+        let data = json!({"mode":"last", "srcs":["a"], "source":"audiobooks", "id":"p", "index":0});
         for op in caps["ops"].as_array().unwrap() {
             let op = op.as_str().unwrap();
-            assert!(action(op, &json!({})).is_some(), "{op} has no capability");
+            assert!(
+                action(op, &data).is_some() || crate::power::OPS.contains(&op),
+                "{op}"
+            );
         }
+    }
+
+    #[test]
+    fn setting_a_timer_is_never_a_read_only_operation() {
+        assert_eq!(super::action("system_set_auto_shutdown"), None);
     }
 
     #[test]
@@ -146,30 +120,34 @@ mod tests {
     }
 
     #[test]
-    fn a_queueing_op_without_a_mode_is_missing_it() {
-        for (op, data) in [
-            ("now_playing_queue", json!({ "srcs": ["a"] })),
-            ("library_queue", json!({ "artist": "x" })),
-            ("media_queue", json!({ "source": "audiobooks" })),
-            ("podcast_episode_play", json!({ "id": "p", "index": 0 })),
-        ] {
-            assert_eq!(action(op, &data), Some(Action::Missing("mode")), "{op}");
+    fn scope_queue_permissions_use_the_parsed_placement() {
+        for op in ["library_queue", "media_queue"] {
+            for (name, mode) in [
+                ("last", QueueType::Last),
+                ("next", QueueType::Next),
+                ("now", QueueType::PlayNow),
+                ("add_all", QueueType::AddAndPlay),
+            ] {
+                assert_eq!(
+                    action(op, &json!({"mode":name,"source":"audiobooks"})),
+                    Some(Action::queue(mode, None))
+                );
+            }
         }
-        assert_eq!(
-            action("now_playing_queue", &json!({ "srcs": ["a"], "mode": 5 })),
-            Some(Action::queue(QueueType::PlayNow, Some(1)))
-        );
     }
 
     #[test]
-    fn a_malformed_mode_counts_as_replacing_the_queue() {
-        for mode in [json!("sideways"), json!(3), json!(["last"])] {
-            let got = action("now_playing_queue", &json!({ "srcs": ["a"], "mode": mode }));
-            assert_eq!(
-                got,
-                Some(Action::queue(QueueType::PlayNow, Some(1))),
-                "{mode}"
-            );
+    fn malformed_modes_fail_before_authorization() {
+        for op in [
+            "now_playing_queue",
+            "library_queue",
+            "media_queue",
+            "podcast_episode_play",
+        ] {
+            for data in [json!({}), json!({"mode":"bad"}), json!({"mode":3})] {
+                let error = Request::parse(op, &data).err().unwrap();
+                assert_eq!(error.field.as_deref(), Some("mode"));
+            }
         }
     }
 
@@ -188,7 +166,7 @@ mod tests {
             "now_playing_queue",
             json!({ "srcs": ["a", "b"], "mode": "last" })
         ));
-        assert!(!guest("now_playing_queue", json!({ "mode": "last" })));
+        assert!(action("now_playing_queue", &json!({ "mode": "last" })).is_none());
         assert!(!guest(
             "library_queue",
             json!({ "album": "x", "mode": "last" })

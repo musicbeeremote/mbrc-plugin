@@ -6,6 +6,8 @@
 //! [`V6Session`](super::session_v6::V6Session) frames the envelope around the
 //! returned value.
 
+mod request;
+pub(crate) use request::Request;
 pub mod library;
 pub mod library_sync;
 pub mod media;
@@ -297,9 +299,16 @@ impl<'a> Ctx<'a> {
 /// Dispatch a V6 op to its domain handler. `None` = unknown op (the session
 /// replies `unknown_op`). New domains chain here with `.or_else(...)`.
 pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
-    if let Err(refused) = refuse_guarded_paths(data, ctx.providers, ctx.metadata_cache) {
-        return Some(Err(refused));
+    if let Err(error) = refuse_guarded_paths(data, ctx.providers, ctx.metadata_cache) {
+        return Some(Err(error));
     }
+    match Request::parse(op, data) {
+        Ok(request) => request.execute(ctx),
+        Err(error) => Some(Err(error)),
+    }
+}
+
+fn dispatch_domain(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
     player::dispatch(op, data, ctx)
         .or_else(|| system::dispatch(op, data, ctx))
         .or_else(|| track::dispatch(op, data, ctx))

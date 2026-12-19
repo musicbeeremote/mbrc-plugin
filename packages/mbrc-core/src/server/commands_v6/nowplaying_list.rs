@@ -23,15 +23,14 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::spelling::V6Name;
 use super::{
-    Ctx, Empty, OpResult, Page, V6Error, host_error, opt_bool, opt_str, page_args, reply, req_i64,
-    req_str, req_str_array, track,
+    Ctx, Empty, OpResult, Page, V6Error, host_error, opt_bool, page_args, reply, req_i64, req_str,
+    track,
 };
 use crate::cover::store::CoverStore;
 use crate::metadata_cache::MetadataCache;
 use crate::nowplaying::NowPlayingCache;
-use crate::protocol::messages::{NowPlayingOrder, QueueType};
+use crate::protocol::messages::NowPlayingOrder;
 use crate::providers::prelude::*;
 use mbrc_wire::v6::ErrorCode;
 
@@ -62,7 +61,6 @@ pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
         "now_playing_list_move" => move_items(data, p, now_playing),
         "now_playing_list_clear" => clear(data, p, now_playing),
         "now_playing_list_play_match" => play_match(data, p),
-        "now_playing_queue" => queue(data, p),
         _ => return None,
     })
 }
@@ -406,17 +404,11 @@ fn play_match(data: &Value, p: &dyn Providers) -> OpResult {
     reply(&Empty {})
 }
 
-fn queue(data: &Value, p: &dyn Providers) -> OpResult {
-    let srcs = req_str_array(data, "srcs")?;
-    let mode = req_str(data, "mode")?;
-    let play = opt_str(data, "play")?.unwrap_or("");
-    p.queue(QueueType::from_v6(mode)?, srcs, play)
-        .map_err(host_error)?;
-    reply(&Empty {})
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::dispatch;
+    use super::super::spelling::V6Name;
+    use crate::protocol::messages::QueueType;
     use serde_json::json;
 
     use super::*;
@@ -1046,7 +1038,7 @@ mod tests {
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = MockProviders::default();
-        assert!(dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
+        assert!(super::dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
     }
 
     #[test]

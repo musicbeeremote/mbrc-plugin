@@ -219,11 +219,6 @@ impl PartyMode {
 
     /// Whether `principal` may carry out `op`, which the map classified as `action`.
     ///
-    /// Everything passes while Party Mode is off. The role is looked up on every
-    /// call, so a role the host changes applies to the next request. An op the
-    /// map does not know passes only for the host. A refusal is logged and recorded,
-    /// except for a request missing the field that classifies it, which is malformed
-    /// rather than refused.
     pub fn check(
         &self,
         principal: &Principal,
@@ -233,15 +228,6 @@ impl PartyMode {
     ) -> Result<(), Refusal> {
         if !self.is_enabled() {
             return Ok(());
-        }
-        if let Some(Action::Missing(field)) = action {
-            return Err(Refusal {
-                unix_ms: now_unix_ms(),
-                client: client.to_owned(),
-                op: op.to_owned(),
-                capability: None,
-                message: format!("missing required field: {field}"),
-            });
         }
         let role = self.roles.role_of(principal);
         let (permitted, capability) = match action {
@@ -376,21 +362,6 @@ mod tests {
             "{}",
             refusal.message
         );
-    }
-
-    #[test]
-    fn a_request_missing_its_deciding_field_is_turned_away_unrecorded() {
-        let gate = on();
-        let refusal = gate
-            .check(
-                &Principal::Anonymous,
-                "media_queue",
-                Some(Action::Missing("mode")),
-                "c",
-            )
-            .unwrap_err();
-        assert_eq!(refusal.message, "missing required field: mode");
-        assert!(gate.recent_refusals().is_empty());
     }
 
     #[test]
