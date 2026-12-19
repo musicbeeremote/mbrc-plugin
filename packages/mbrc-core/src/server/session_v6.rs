@@ -912,7 +912,7 @@ mod tests {
         assert_eq!(set_timer(&mut s, "shutdown")["error"]["code"], "forbidden");
 
         gate.assign_role(&me, permissions::Role::Listener);
-        power.grants.grant(&me, 1);
+        power.grants.grant(&me, crate::timestamp::UnixSecs::new(1));
         assert_eq!(set_timer(&mut s, "shutdown")["data"]["action"], "shutdown");
         assert_eq!(
             set_timer(&mut s, "stop")["error"]["code"],
@@ -928,7 +928,7 @@ mod tests {
             "a Host without the tick may not cancel a shutdown"
         );
         gate.assign_role(&me, permissions::Role::Listener);
-        power.grants.grant(&me, 1);
+        power.grants.grant(&me, crate::timestamp::UnixSecs::new(1));
         assert_eq!(set_timer(&mut s, "cancel")["data"]["active"], false);
     }
 

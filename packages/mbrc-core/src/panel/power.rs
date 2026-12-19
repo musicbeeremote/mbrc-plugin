@@ -3,6 +3,7 @@
 use super::{proven_devices, with_core};
 use crate::ffi::types::MbrcResult;
 use crate::state::{Core, core_handle};
+use crate::timestamp::UnixSecs;
 
 pub(super) fn power_status_bytes() -> Option<Vec<u8>> {
     let core = core_handle()?;
@@ -17,7 +18,7 @@ fn power_status(core: &Core) -> crate::ffi::dtos::PowerPanelStatus {
             allowed: core.power.grants.allows(&d.principal),
             kind: d.kind,
             label: d.label,
-            last_seen: d.last_seen,
+            last_seen: UnixSecs::or_zero(d.last_seen),
             address: d.address,
         })
         .collect();
@@ -49,11 +50,7 @@ pub(super) fn set_power_allowed(params: &[u8]) -> MbrcResult {
         if !permission.allowed {
             core.power.revoke(&principal);
             MbrcResult::Ok
-        } else if core
-            .power
-            .grants
-            .grant(&principal, crate::cover::store::now_unix_secs())
-        {
+        } else if core.power.grants.grant(&principal, UnixSecs::now()) {
             MbrcResult::Ok
         } else {
             MbrcResult::InvalidArgument

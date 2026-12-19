@@ -1,6 +1,7 @@
 //! The per-track tag rows: [`CachedTags`], read and written by path in
 //! `TRACK_TAGS`, and the schema version a stored row was written under.
 
+use crate::timestamp::UnixSecs;
 use redb::{Durability, ReadableTable};
 use serde::{Deserialize, Serialize};
 
@@ -180,26 +181,26 @@ impl MetadataCache {
         });
     }
 
-    /// The tracks-cache sync watermark (unix seconds). Zero when never synced.
-    pub fn tracks_synced_at(&self) -> i64 {
+    pub fn tracks_synced_at(&self) -> Option<UnixSecs> {
         self.db
             .read(|txn| {
                 let Some(table) = crate::store::open_if_present(txn, META)? else {
-                    return Ok(0);
+                    return Ok(None);
                 };
                 Ok(table
                     .get(TRACKS_SYNCED_AT)?
                     .and_then(|g| <[u8; 8]>::try_from(g.value()).ok().map(i64::from_le_bytes))
-                    .unwrap_or(0))
+                    .filter(|ts| *ts > 0)
+                    .map(UnixSecs::new))
             })
-            .unwrap_or(0)
+            .unwrap_or_default()
     }
 
     /// Records the tracks-cache sync watermark (unix seconds).
-    pub fn set_tracks_synced_at(&self, ts: i64) {
+    pub fn set_tracks_synced_at(&self, ts: UnixSecs) {
         self.db.write(Durability::Immediate, |txn| {
             let mut table = txn.open_table(META)?;
-            table.insert(TRACKS_SYNCED_AT, ts.to_le_bytes().as_slice())?;
+            table.insert(TRACKS_SYNCED_AT, ts.get().to_le_bytes().as_slice())?;
             Ok(())
         });
     }
@@ -339,9 +340,9 @@ mod tests {
     fn synced_at_round_trips_and_clear_keeps_it() {
         let cache = temp_cache("synced");
         cache.reconcile(&[], 1);
-        assert_eq!(cache.tracks_synced_at(), 0);
-        cache.set_tracks_synced_at(12345);
-        assert_eq!(cache.tracks_synced_at(), 12345);
+        assert_eq!(cache.tracks_synced_at(), None);
+        cache.set_tracks_synced_at(crate::timestamp::UnixSecs::new(12345));
+        assert_eq!(cache.tracks_synced_at(), Some(UnixSecs::new(12345)));
 
         cache.replace_track_index(&["/x.mp3".into()]);
         cache.put_track_tags(&[CachedTags {
@@ -356,7 +357,7 @@ mod tests {
         assert!(cache.track_tags("/x.mp3").is_none());
         assert_eq!(
             cache.tracks_synced_at(),
-            12345,
+            Some(UnixSecs::new(12345)),
             "a rebuild keeps the watermark, so edits since it are still found"
         );
     }

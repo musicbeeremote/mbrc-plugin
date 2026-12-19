@@ -12,6 +12,7 @@ mod party;
 mod power;
 mod status;
 
+use crate::timestamp::UnixSecs;
 use std::sync::Arc;
 
 use crate::ffi::types::{HostCommandType, HostQueryType, MbrcResult};
@@ -178,7 +179,7 @@ struct ProvenDevice {
     kind: crate::ffi::dtos::DeviceKind,
     label: String,
     /// Unix seconds.
-    last_seen: i64,
+    last_seen: Option<UnixSecs>,
     address: String,
 }
 

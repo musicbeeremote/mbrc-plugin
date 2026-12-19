@@ -140,7 +140,7 @@ fn assert_golden_covered(golden_path: &str, client_type_hint: &str) {
             .warm_up(&[mbrc_core::cover::store::AlbumIdentity {
                 key: mbrc_core::cover::cover_identifier("AlbumArtist", "Album"),
                 path: "C:\\Music\\s.mp3".into(),
-                modified: 0,
+                modified: mbrc_core::timestamp::UnixSecs::new(0),
             }]);
         core
     });

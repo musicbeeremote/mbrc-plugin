@@ -32,6 +32,7 @@ pub mod setup;
 pub mod state;
 pub mod store;
 pub mod tag_fields;
+pub mod timestamp;
 pub mod updates;
 pub mod web;
 pub mod wire;

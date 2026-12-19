@@ -7,10 +7,10 @@
 //! connection reject sites (`server::accept_loop`, `connection::run`) and read
 //! back over FFI via `HostQueryType::RecentBlocked`.
 
+use crate::timestamp::UnixMillis;
 use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::ffi::dtos::BlockedConnection;
 
@@ -53,7 +53,7 @@ impl BlockedLog {
     /// evicted once the buffer is full.
     pub fn record(&self, ip: IpAddr, port: u16, reason: BlockReason) {
         let entry = BlockedConnection {
-            unix_ms: now_unix_ms(),
+            unix_ms: UnixMillis::now().get(),
             ip: ip.to_string(),
             port,
             reason: reason.as_str().to_string(),
@@ -82,15 +82,6 @@ impl BlockedLog {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
-}
-
-/// Current time as Unix epoch milliseconds (UTC). Zero if the clock is before
-/// the epoch (not reachable in practice).
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

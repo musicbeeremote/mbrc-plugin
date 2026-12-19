@@ -4,6 +4,7 @@
 //!
 //! Response DTOs match the wire shapes, so handlers just serialize.
 
+use crate::timestamp::UnixSecs;
 use std::collections::HashMap;
 
 use serde::Serialize;
@@ -186,15 +187,14 @@ pub fn build_track_index(cache: &MetadataCache, p: &dyn Providers) -> usize {
     match p.track_paths() {
         Ok(paths) => {
             let count = paths.len();
-            let since = cache.tracks_synced_at();
-            let edited = if since > 0 {
+            let edited = if let Some(since) = cache.tracks_synced_at() {
                 edited_since(cache, p, since)
             } else {
                 Vec::new()
             };
             cache.replace_track_index(&paths);
             cache.record_changes(Some(&paths), &edited);
-            cache.set_tracks_synced_at(now_unix_seconds());
+            cache.set_tracks_synced_at(UnixSecs::now());
             count
         }
         Err(e) => {
@@ -228,7 +228,7 @@ pub fn relist_library(cache: &MetadataCache, p: &dyn Providers, edited: &[String
         }
     };
     prewarm_browse_lists(cache, p);
-    cache.set_tracks_synced_at(now_unix_seconds());
+    cache.set_tracks_synced_at(UnixSecs::now());
     filed
 }
 
@@ -242,7 +242,7 @@ pub fn file_reported_edits(cache: &MetadataCache, paths: &[String]) -> Option<u6
     }
     cache.drop_track_tags(paths);
     let filed = cache.record_changes(None, paths);
-    cache.set_tracks_synced_at(now_unix_seconds());
+    cache.set_tracks_synced_at(UnixSecs::now());
     filed
 }
 
@@ -254,8 +254,8 @@ pub fn file_reported_edits(cache: &MetadataCache, paths: &[String]) -> Option<u6
 ///
 /// Only `updated` and `deleted` count: `added` is asked for with no cached file
 /// list, which MusicBee answers with the whole library.
-fn edited_since(cache: &MetadataCache, p: &dyn Providers, since: i64) -> Vec<String> {
-    match p.sync_delta(since) {
+fn edited_since(cache: &MetadataCache, p: &dyn Providers, since: UnixSecs) -> Vec<String> {
+    match p.sync_delta(since.get()) {
         Ok(delta) => {
             let mut changed = delta.updated;
             changed.extend(delta.deleted);
@@ -267,14 +267,6 @@ fn edited_since(cache: &MetadataCache, p: &dyn Providers, since: i64) -> Vec<Str
             Vec::new()
         }
     }
-}
-
-/// Current unix time in seconds (0 if the clock is before the epoch).
-fn now_unix_seconds() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 /// The current track count (from the ordinal index), for the settings cache line.
@@ -770,7 +762,10 @@ mod tests {
             vec!["/a.mp3".to_string(), "/b.mp3".to_string()],
             "index is in the provider's browse order"
         );
-        assert!(cache.tracks_synced_at() > 0, "watermark stamped to now");
+        assert!(
+            cache.tracks_synced_at().is_some(),
+            "watermark stamped to now"
+        );
         assert!(m.recorded().contains(&"track_paths".to_string()));
         // The full-tag browse provider is never called - no eager tag prewarm.
         assert!(!m.recorded().iter().any(|c| c == "browse_tracks"));
@@ -817,7 +812,7 @@ mod tests {
     #[test]
     fn relisting_rebuilds_the_index_and_drops_only_the_edited_tags() {
         let cache = validated_cache("relist");
-        cache.set_tracks_synced_at(100);
+        cache.set_tracks_synced_at(UnixSecs::new(100));
         let m = MockProviders {
             track_paths: vec!["/b.mp3".into(), "/a.mp3".into(), "/c.mp3".into()],
             ..Default::default()
@@ -836,7 +831,10 @@ mod tests {
             "edited track's tags dropped"
         );
         assert_eq!(cache.track_tags("/b.mp3").unwrap().title, "B");
-        assert!(cache.tracks_synced_at() > 100, "watermark advanced");
+        assert!(
+            cache.tracks_synced_at().is_some_and(|at| at.get() > 100),
+            "watermark advanced"
+        );
         assert!(
             !m.recorded().iter().any(|c| c.starts_with("sync_delta")),
             "the host is not asked for a delta while it reports changes itself"
@@ -852,7 +850,7 @@ mod tests {
         use crate::protocol::messages::SyncDelta;
 
         let cache = validated_cache("delta-all-new");
-        cache.set_tracks_synced_at(100);
+        cache.set_tracks_synced_at(UnixSecs::new(100));
         let m = MockProviders {
             track_paths: vec!["/a.mp3".into(), "/b.mp3".into()],
             sync_delta: SyncDelta {
@@ -879,7 +877,7 @@ mod tests {
         let library = vec!["/a.mp3".to_string(), "/b.mp3".to_string()];
         cache.record_changes(Some(&library), &[]);
         let cursor = cache.changes().head().unwrap();
-        cache.set_tracks_synced_at(100);
+        cache.set_tracks_synced_at(UnixSecs::new(100));
         let m = MockProviders {
             track_paths: library,
             sync_delta: SyncDelta {
@@ -1015,7 +1013,7 @@ mod tests {
         store.warm_up(&[AlbumIdentity {
             key: key.clone(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         }]);
         // The host returns this track's raw artwork as base64.
         let m = MockProviders {
@@ -1055,7 +1053,7 @@ mod tests {
         store.warm_up(&[AlbumIdentity {
             key: key.clone(),
             path: "/a.mp3".into(),
-            modified: 0,
+            modified: UnixSecs::new(0),
         }]);
         store.cache_cover(&key, &test_jpeg_bytes(200, 200)).unwrap();
 
@@ -1084,7 +1082,7 @@ mod tests {
             .map(|i| AlbumIdentity {
                 key: cover_identifier("Artist", &format!("Album {i}")),
                 path: format!("/{i}.mp3"),
-                modified: 0,
+                modified: UnixSecs::new(0),
             })
             .collect();
         store.warm_up(&albums);

@@ -14,6 +14,7 @@
 //! about a second and 70 KB when it has to download one. Its full picture call
 //! downloads a backdrop of up to 2 MB and is never used.
 
+use crate::timestamp::UnixSecs;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -23,7 +24,7 @@ use std::time::{Duration, Instant};
 use redb::{Durability, ReadableTable};
 use serde::{Deserialize, Serialize};
 
-use super::store::{CoverStore, now_unix_secs, write_cover};
+use super::store::{CoverStore, write_cover};
 use crate::credits;
 use crate::store::{ARTIST_CREDIT, ARTIST_IMAGE, ARTIST_LOOKUP, Db};
 
@@ -95,7 +96,7 @@ pub struct Lookup {
     pub source: String,
     pub status: Status,
     /// Unix seconds before which the artist is not fetched again.
-    pub retry_after: i64,
+    pub retry_after: Option<UnixSecs>,
     /// Consecutive [`Status::Error`] results, which set the backoff.
     pub errors: u32,
 }
@@ -618,7 +619,7 @@ impl ArtistImages {
     /// [`Self::is_accepting`]), it has one, or no source is due (see
     /// [`Self::is_due`]). Returns whether it is waiting now.
     pub fn request(&self, name: &str) -> bool {
-        if !self.is_accepting() || !self.is_due(name, now_unix_secs()) {
+        if !self.is_accepting() || !self.is_due(name, UnixSecs::now()) {
             return false;
         }
         self.queue.push(Queued {
@@ -635,7 +636,7 @@ impl ArtistImages {
 
     /// Whether `name` has no picture and a source is due to be asked: MusicBee
     /// an hour after it last had none, the web once a miss expires.
-    pub fn is_due(&self, name: &str, now: i64) -> bool {
+    pub fn is_due(&self, name: &str, now: UnixSecs) -> bool {
         self.lacks_picture(name) && (self.musicbee_due(name) || self.web_due(name, now))
     }
 
@@ -655,7 +656,7 @@ impl ArtistImages {
     }
 
     /// Whether `name` has no picture and its web lookup is due at `now`.
-    pub fn web_due(&self, name: &str, now: i64) -> bool {
+    pub fn web_due(&self, name: &str, now: UnixSecs) -> bool {
         let key = picture_key(name);
         self.sources().web
             && !key.is_empty()
@@ -665,7 +666,9 @@ impl ArtistImages {
                 .read()
                 .unwrap_or_else(|e| e.into_inner())
                 .get(&key)
-                .is_none_or(|l| l.status == Status::Found || l.retry_after <= now)
+                .is_none_or(|l| {
+                    l.status == Status::Found || l.retry_after.is_none_or(|at| at <= now)
+                })
     }
 
     /// The next queued name, without waiting.
@@ -694,7 +697,7 @@ impl ArtistImages {
             mbid: mbid.to_owned(),
             source: source.as_str().to_owned(),
             status: Status::Found,
-            retry_after: 0,
+            retry_after: None,
             errors: 0,
         };
         let credit_bytes = match &source {
@@ -738,7 +741,7 @@ impl ArtistImages {
     /// again: 30 days for a miss, a doubling backoff from one day for an error.
     pub fn record_miss(&self, name: &str, status: Status, mbid: &str) {
         let key = picture_key(name);
-        let now = now_unix_secs();
+        let now = UnixSecs::now();
         let previous_errors = self
             .lookups
             .read()
@@ -748,15 +751,15 @@ impl ArtistImages {
         let (retry_after, errors) = match status {
             Status::Error => {
                 let errors = previous_errors.saturating_add(1);
-                (now + error_backoff_secs(errors), errors)
+                (now.offset(error_backoff_secs(errors)), errors)
             }
-            _ => (now + MISS_RETRY_SECS, 0),
+            _ => (now.offset(MISS_RETRY_SECS), 0),
         };
         let lookup = Lookup {
             mbid: mbid.to_owned(),
             source: String::new(),
             status,
-            retry_after,
+            retry_after: Some(retry_after),
             errors,
         };
         self.db.write(Durability::Immediate, |txn| {
@@ -844,7 +847,7 @@ fn insert_lookup(txn: &redb::WriteTransaction, key: &str, l: &Lookup) -> Result<
             l.mbid.as_str(),
             l.source.as_str(),
             l.status.as_str(),
-            l.retry_after,
+            UnixSecs::or_zero(l.retry_after),
             l.errors,
         ),
     )?;
@@ -901,7 +904,7 @@ fn load_lookups(db: &Db) -> HashMap<String, Lookup> {
                     mbid: mbid.to_owned(),
                     source: source.to_owned(),
                     status,
-                    retry_after,
+                    retry_after: UnixSecs::from_nonzero(retry_after),
                     errors,
                 },
             );
@@ -995,7 +998,7 @@ mod tests {
 
         let reopened = ArtistImages::new(db, covers);
         assert_eq!(reopened.hash_for("Eluveitie"), None);
-        assert!(reopened.web_due("Eluveitie", now_unix_secs()));
+        assert!(reopened.web_due("Eluveitie", UnixSecs::now()));
     }
 
     #[test]
@@ -1038,7 +1041,7 @@ mod tests {
         std::fs::remove_file(covers.join(hash)).unwrap();
         let reopened = ArtistImages::new(db, covers);
         assert_eq!(reopened.hash_for("A"), None);
-        assert!(reopened.web_due("A", now_unix_secs()));
+        assert!(reopened.web_due("A", UnixSecs::now()));
     }
 
     #[test]
@@ -1074,18 +1077,18 @@ mod tests {
     #[test]
     fn a_miss_waits_30_days_and_an_error_backs_off_from_one_day() {
         let (_dir, store, _db, _) = temp_store("retry");
-        let now = now_unix_secs();
+        let now = UnixSecs::now();
         store.record_miss("Unknown", Status::NotFound, "");
         store.record_miss("Twins", Status::Ambiguous, "");
-        assert!(!store.web_due("Unknown", now + 29 * DAY_SECS));
-        assert!(store.web_due("Unknown", now + 31 * DAY_SECS));
-        assert!(store.web_due("Twins", now + 31 * DAY_SECS));
+        assert!(!store.web_due("Unknown", now.offset(29 * DAY_SECS)));
+        assert!(store.web_due("Unknown", now.offset(31 * DAY_SECS)));
+        assert!(store.web_due("Twins", now.offset(31 * DAY_SECS)));
 
         store.record_miss("Flaky", Status::Error, "");
-        assert!(store.web_due("Flaky", now + DAY_SECS + 5));
+        assert!(store.web_due("Flaky", now.offset(DAY_SECS + 5)));
         store.record_miss("Flaky", Status::Error, "");
-        assert!(!store.web_due("Flaky", now + DAY_SECS + 5));
-        assert!(store.web_due("Flaky", now + 2 * DAY_SECS + 5));
+        assert!(!store.web_due("Flaky", now.offset(DAY_SECS + 5)));
+        assert!(store.web_due("Flaky", now.offset(2 * DAY_SECS + 5)));
         assert_eq!(store.lookup("Flaky").unwrap().errors, 2);
         assert_eq!(error_backoff_secs(30), MISS_RETRY_SECS);
     }
@@ -1172,7 +1175,7 @@ mod tests {
         assert!(!store.request("A"));
         assert!(!store.request("  "));
         assert!(store.request("B"), "MusicBee may have one since");
-        assert!(!store.web_due("B", now_unix_secs()), "the web waits");
+        assert!(!store.web_due("B", UnixSecs::now()), "the web waits");
     }
 
     #[test]
