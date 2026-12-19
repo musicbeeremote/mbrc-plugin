@@ -15,7 +15,7 @@
 //! Best-effort: if the socket can't bind (port busy, no multicast) the
 //! responder logs and exits without affecting the TCP server.
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -27,8 +27,8 @@ const MULTICAST_ADDR: Ipv4Addr = Ipv4Addr::new(239, 1, 5, 10);
 const DISCOVERY_PORT: u16 = 45345;
 
 /// Answers discovery probes until `shutdown` is signalled.
-pub async fn run(tcp_port: u16, shutdown: Arc<Notify>) {
-    let socket = match bind() {
+pub async fn run(bind_ip: IpAddr, tcp_port: u16, shutdown: Arc<Notify>) {
+    let socket = match bind(bind_ip) {
         Ok(socket) => socket,
         Err(e) => {
             tracing::warn!(error = %e, "discovery responder disabled (bind failed)");
@@ -43,7 +43,7 @@ pub async fn run(tcp_port: u16, shutdown: Arc<Notify>) {
         tokio::select! {
             _ = shutdown.notified() => return,
             result = socket.recv_from(&mut buf) => match result {
-                Ok((len, src)) => respond(&socket, src, &buf[..len], tcp_port, &name).await,
+                Ok((len, src)) => respond(bind_ip,&socket, src, &buf[..len], tcp_port, &name).await,
                 Err(e) => tracing::debug!(error = %e, "discovery recv error"),
             }
         }
@@ -64,7 +64,7 @@ pub(crate) fn hostname() -> String {
         .unwrap_or_else(|| "MusicBee".to_string())
 }
 
-fn bind() -> std::io::Result<UdpSocket> {
+fn bind(bind_ip: IpAddr) -> std::io::Result<UdpSocket> {
     let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     socket.set_reuse_address(true)?;
     let addr: SocketAddr = (Ipv4Addr::UNSPECIFIED, DISCOVERY_PORT).into();
@@ -73,7 +73,7 @@ fn bind() -> std::io::Result<UdpSocket> {
     // Every usable interface, not just the one INADDR_ANY picks: on this kind
     // of host that is often a virtual adapter.
     let mut joined = 0usize;
-    for (ip, _netmask) in usable_ipv4_ifaces() {
+    for (ip, _netmask) in usable_ipv4_ifaces(bind_ip) {
         match socket.join_multicast_v4(&MULTICAST_ADDR, &ip) {
             Ok(()) => {
                 joined += 1;
@@ -82,7 +82,7 @@ fn bind() -> std::io::Result<UdpSocket> {
             Err(e) => tracing::debug!(interface = %ip, error = %e, "multicast join failed"),
         }
     }
-    if joined == 0 {
+    if joined == 0 && bind_ip.is_unspecified() {
         // Nothing usable enumerated (or every join failed): fall back to letting
         // the OS choose, so discovery still has a chance of working.
         socket.join_multicast_v4(&MULTICAST_ADDR, &Ipv4Addr::UNSPECIFIED)?;
@@ -93,7 +93,14 @@ fn bind() -> std::io::Result<UdpSocket> {
     UdpSocket::from_std(socket.into())
 }
 
-async fn respond(socket: &UdpSocket, src: SocketAddr, req: &[u8], tcp_port: u16, name: &str) {
+async fn respond(
+    bind_ip: IpAddr,
+    socket: &UdpSocket,
+    src: SocketAddr,
+    req: &[u8],
+    tcp_port: u16,
+    name: &str,
+) {
     let probe = Probe::parse(req);
     // Prefer the address the probe carries, falling back to the UDP source so
     // a malformed probe still gets a usable reply.
@@ -102,7 +109,7 @@ async fn respond(socket: &UdpSocket, src: SocketAddr, req: &[u8], tcp_port: u16,
         _ => None,
     });
 
-    let address = advertise_ip(client_ip)
+    let address = advertise_ip(bind_ip, client_ip)
         .map(|ip| ip.to_string())
         .unwrap_or_default();
 
@@ -171,8 +178,8 @@ fn notify(address: &str, name: &str, tcp_port: u16, with_protocols: bool) -> Val
 /// multi-NIC host hands back the address the client can actually reach. Falls
 /// back to a best-guess private address when there is no client hint or no
 /// subnet match.
-fn advertise_ip(client_ip: Option<Ipv4Addr>) -> Option<Ipv4Addr> {
-    let ifaces = usable_ipv4_ifaces();
+fn advertise_ip(bind_ip: IpAddr, client_ip: Option<Ipv4Addr>) -> Option<Ipv4Addr> {
+    let ifaces = usable_ipv4_ifaces(bind_ip);
     if let Some(client) = client_ip
         && let Some((ip, _)) = ifaces
             .iter()
@@ -197,19 +204,22 @@ fn same_subnet(a: Ipv4Addr, b: Ipv4Addr, mask: Ipv4Addr) -> bool {
 /// Also the source for the settings panel's "reachable at" list (via
 /// `HostQueryType::ListeningAddresses`): the same set the discovery responder
 /// would advertise is exactly what the user should point a client at.
-pub(crate) fn usable_ipv4_ifaces() -> Vec<(Ipv4Addr, Ipv4Addr)> {
+pub(crate) fn usable_ipv4_ifaces(bind_ip: IpAddr) -> Vec<(Ipv4Addr, Ipv4Addr)> {
     if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
         .filter_map(|iface| match iface.addr {
-            if_addrs::IfAddr::V4(v4)
-                if !v4.ip.is_loopback() && !v4.ip.is_unspecified() && !v4.ip.is_link_local() =>
-            {
-                Some((v4.ip, v4.netmask))
-            }
+            if_addrs::IfAddr::V4(v4) if advertises(bind_ip, v4.ip) => Some((v4.ip, v4.netmask)),
             _ => None,
         })
         .collect()
+}
+
+fn advertises(bind_ip: IpAddr, candidate: Ipv4Addr) -> bool {
+    !candidate.is_loopback()
+        && !candidate.is_unspecified()
+        && !candidate.is_link_local()
+        && (bind_ip.is_unspecified() || bind_ip.to_canonical() == IpAddr::V4(candidate))
 }
 
 /// Fallback pick when the client subnet can't be matched: prefer a genuine
@@ -229,6 +239,19 @@ mod tests {
     /// The reply a shipped client gets must stay exactly what the C# plugin
     /// sent - same keys, same order, nothing extra - because those clients are
     /// frozen and this payload has never changed under them.
+    #[test]
+    fn only_reachable_interfaces_are_advertised() {
+        let lan = Ipv4Addr::new(192, 168, 1, 1);
+        assert!(advertises(Ipv4Addr::UNSPECIFIED.into(), lan));
+        assert!(advertises(lan.into(), lan));
+        assert!(!advertises(Ipv4Addr::LOCALHOST.into(), lan));
+        assert!(!advertises(Ipv4Addr::new(10, 0, 0, 1).into(), lan));
+        assert!(!advertises(
+            Ipv4Addr::UNSPECIFIED.into(),
+            Ipv4Addr::LOCALHOST
+        ));
+    }
+
     #[test]
     fn a_plain_probe_is_answered_with_the_four_original_keys() {
         let probe = Probe::parse(br#"{"address":"192.168.1.5"}"#);

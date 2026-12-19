@@ -107,9 +107,8 @@ If MusicBee crashes before you can open the Configure window, close MusicBee, op
 
 The values are `"info"` (Normal), `"debug"` and `"trace"`, in lower case. Change
 only that key (or add it, keeping the commas between entries) and start MusicBee;
-the core reads it at startup. The file must stay valid JSON: if the core cannot
-parse it, it ignores the whole file and starts with default settings. Set it back
-to `"info"` when you are done.
+the core reads it at startup. If the file cannot be read or parsed, the server
+listens only on this PC. Set the log level back to `"info"` when you are done.
 
 ## Common problems
 
@@ -117,6 +116,13 @@ to `"info"` when you are done.
 against what the phone is on: they need to be the same network. A VPN on either
 device is the usual culprit. If the addresses look right, the Windows Firewall
 rule may be missing - re-save the settings with "Update firewall rule" ticked.
+
+**The server listens only on this PC.** Check `listening.bind_address` in
+`report.json`. If `bind_address` in `core_settings.json` is invalid, the plugin
+logs the error and binds to `127.0.0.1`. LAN discovery and the connection QR
+code are unavailable in this mode. With MusicBee closed, set `bind_address`
+to a local IP address without a port, then restart MusicBee. Use `0.0.0.0`
+only if you want the default of all IPv4 interfaces.
 
 **Sync starts and stops partway.** Capture it. The log will show whether the
 connection dropped or the library scan stalled, and those have different fixes.

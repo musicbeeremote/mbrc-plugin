@@ -108,8 +108,9 @@ pub(super) fn web_status_bytes() -> Option<Vec<u8>> {
 /// IPv4s + the bound port) as MessagePack for the settings panel. `None` if the
 /// core is not initialized; an interface-less host yields an empty address list.
 pub(super) fn listening_info_bytes() -> Option<Vec<u8>> {
-    let port = core_handle()?.config.port;
-    let addresses = crate::discovery::usable_ipv4_ifaces()
+    let core = core_handle()?;
+    let port = core.config.port;
+    let addresses = crate::discovery::usable_ipv4_ifaces(core.config.listener_ip())
         .into_iter()
         .map(|(ip, _mask)| ip.to_string())
         .collect();
@@ -121,7 +122,7 @@ pub(super) fn listening_info_bytes() -> Option<Vec<u8>> {
 /// not initialized.
 pub(super) fn connect_qr_bytes() -> Option<Vec<u8>> {
     let core = core_handle()?;
-    let candidates = crate::discovery::usable_ipv4_ifaces()
+    let candidates = crate::discovery::usable_ipv4_ifaces(core.config.listener_ip())
         .into_iter()
         .map(|(ip, _mask)| ip);
     let qr = crate::connect_link::connect_qr(

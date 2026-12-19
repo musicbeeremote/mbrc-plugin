@@ -55,7 +55,12 @@ struct Service {
 }
 
 /// Advertises until `shutdown` is signalled, then withdraw.
-pub async fn run(tcp_port: u16, server_id: Option<Arc<str>>, shutdown: Arc<Notify>) {
+pub async fn run(
+    bind_ip: IpAddr,
+    tcp_port: u16,
+    server_id: Option<Arc<str>>,
+    shutdown: Arc<Notify>,
+) {
     let daemon = match ServiceDaemon::new() {
         Ok(daemon) => daemon,
         Err(e) => {
@@ -65,7 +70,7 @@ pub async fn run(tcp_port: u16, server_id: Option<Arc<str>>, shutdown: Arc<Notif
     };
 
     let instance = instance_name();
-    let mut addresses = advertised_addresses();
+    let mut addresses = advertised_addresses(bind_ip);
     if addresses.is_empty() {
         // Nothing to point anyone at. Not fatal - an interface may appear later,
         // and the poll below will pick it up.
@@ -91,7 +96,7 @@ pub async fn run(tcp_port: u16, server_id: Option<Arc<str>>, shutdown: Arc<Notif
         tokio::select! {
             _ = &mut notified => break,
             _ = tokio::time::sleep(INTERFACE_POLL) => {
-                let current = advertised_addresses();
+                let current = advertised_addresses(bind_ip);
                 if current == addresses {
                     continue;
                 }
@@ -228,8 +233,8 @@ fn host_name(instance: &str) -> String {
 
 /// The addresses to publish: the same set the custom responder considers and the
 /// settings panel lists, so "where can this be reached" has one answer.
-fn advertised_addresses() -> Vec<IpAddr> {
-    usable_ipv4_ifaces()
+fn advertised_addresses(bind_ip: IpAddr) -> Vec<IpAddr> {
+    usable_ipv4_ifaces(bind_ip)
         .into_iter()
         .map(|(ip, _mask)| IpAddr::V4(ip))
         .collect()
