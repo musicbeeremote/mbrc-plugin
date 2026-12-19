@@ -140,10 +140,10 @@ namespace MusicBeePlugin.Ffi
         private bool ApplyTagChange(byte[] p)
         {
             var dto = Msgpack.Deserialize<TagChangeParams>(p);
-            if (string.IsNullOrEmpty(dto.tag)) return false;
+            if (dto.field <= 0) return false;
             var fileUrl = _track.GetNowPlayingFileUrl();
             if (string.IsNullOrEmpty(fileUrl)) return false;
-            if (!_track.SetTrackTag(fileUrl, dto.tag, dto.value ?? string.Empty)) return false;
+            if (!_track.SetTrackTag(fileUrl, dto.field, dto.value ?? string.Empty)) return false;
             return _track.CommitTrackTags(fileUrl);
         }
 

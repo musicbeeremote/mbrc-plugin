@@ -160,7 +160,7 @@ pub trait TrackHost {
     fn set_rating(&self, value: &str) -> HostResult<()>;
     fn lfm_rating(&self) -> HostResult<LastfmStatus>;
     fn set_lfm_rating(&self, status: LastfmStatus) -> HostResult<()>;
-    fn set_tag(&self, tag: &str, value: &str) -> HostResult<()>;
+    fn set_tag(&self, field: i32, value: &str) -> HostResult<()>;
     /// Synchronized lyrics for the now-playing track (synced-preferred, #113). The
     /// raw text may carry LRC timestamps; the V6 codec parses them.
     fn now_playing_synced_lyrics(&self) -> HostResult<Lyrics>;
