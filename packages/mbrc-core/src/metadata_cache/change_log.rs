@@ -56,12 +56,12 @@ mod tests {
     fn forgetting_the_library_resets_the_watermark_and_the_change_log() {
         let cache = temp_cache("forget");
         cache.reconcile(&[], 1);
-        cache.set_tracks_synced_at(12345);
+        cache.set_tracks_synced_at(crate::timestamp::UnixSecs::new(12345));
         cache.record_changes(Some(&["/x.mp3".into()]), &[]);
         let before = cache.changes().head().unwrap();
 
         cache.forget_library();
-        assert_eq!(cache.tracks_synced_at(), 0);
+        assert_eq!(cache.tracks_synced_at(), None);
         assert_eq!(cache.changes().head(), None);
 
         cache.record_changes(Some(&["/y.mp3".into()]), &[]);

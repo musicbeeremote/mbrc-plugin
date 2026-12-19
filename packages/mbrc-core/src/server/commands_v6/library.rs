@@ -28,7 +28,6 @@ use serde_json::Value;
 
 use mbrc_wire::v6::ErrorCode;
 
-use super::spelling::V6Name;
 use super::{
     Ctx, Empty, OpResult, V6Error, host_error, opt_bool, opt_str, page_args, paged, reply, track,
 };
@@ -73,7 +72,6 @@ pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
         "library_tracks" => tracks(data, p, cover_store, metadata_cache),
         "library_radio" => radio(data, p),
         "library_play_all" => play_all(data, p),
-        "library_queue" => queue(data, p, metadata_cache),
         "library_changes" => super::library_sync::changes(data, p, cover_store, metadata_cache),
         _ => return None,
     })
@@ -553,11 +551,12 @@ fn radio(data: &Value, p: &dyn Providers) -> OpResult {
 /// Replies the number queued rather than the paths: the caller named a scope
 /// precisely so it would not have to handle the list. Banned tracks stay out,
 /// as MusicBee's own lists leave them out.
-///
-/// With no `mode` a scope goes to the end of the queue: a whole artist should
-/// not cut in front of what is already waiting unless that was asked for.
-fn queue(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
-    let request = QueueRequest::parse(data)?;
+pub(super) fn queue(
+    data: &Value,
+    request: QueueRequest,
+    p: &dyn Providers,
+    cache: Option<&MetadataCache>,
+) -> OpResult {
     let mut paths = scope_paths(data, p, cache)?;
     if !paths.is_empty() {
         let excluded: HashSet<String> = p
@@ -573,13 +572,8 @@ fn queue(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpRe
     request.queue(p, paths)
 }
 
-/// How a scope op asks for its tracks to be queued: `mode` (default `last`),
-/// `play` and `shuffle`.
-///
-/// Read before the scope is resolved, so a request the op would refuse costs
-/// no listing of the library.
 pub(super) struct QueueRequest<'d> {
-    mode: QueueType,
+    pub(super) mode: QueueType,
     play: &'d str,
     shuffle: bool,
 }
@@ -587,7 +581,7 @@ pub(super) struct QueueRequest<'d> {
 impl<'d> QueueRequest<'d> {
     pub(super) fn parse(data: &'d Value) -> Result<Self, V6Error> {
         Ok(Self {
-            mode: QueueType::from_v6(super::req_str(data, "mode")?)?,
+            mode: super::request::queue_mode(data)?,
             play: opt_str(data, "play")?.unwrap_or(""),
             shuffle: opt_bool(data, "shuffled")?.unwrap_or(false),
         })
@@ -917,6 +911,7 @@ where
 
 #[cfg(test)]
 mod tests {
+    use super::super::dispatch;
     use serde_json::json;
 
     use super::*;
@@ -2653,7 +2648,7 @@ mod tests {
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = MockProviders::default();
-        assert!(dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
+        assert!(super::dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
     }
 
     #[test]

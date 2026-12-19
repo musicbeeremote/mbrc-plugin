@@ -6,6 +6,7 @@
 //! a 32-bit process whose address space is already the reason redb's page cache
 //! is capped at 64 MiB.
 
+use crate::timestamp::UnixMillis;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -29,7 +30,7 @@ pub struct Inputs<'a> {
     pub log_offset: u64,
     /// When the capture began, Unix epoch milliseconds (UTC). Bounds which of
     /// the other log files come along; see `extra_logs`.
-    pub started_unix_ms: i64,
+    pub started_unix_ms: UnixMillis,
 }
 
 /// The note written beside a window that had to fall back to the whole file.
@@ -121,7 +122,7 @@ fn capture_window(storage: &str, offset: u64) -> (Vec<u8>, bool) {
 /// back catalogue and the part of a bundle nobody can eyeball before sending.
 /// The same rule picks up `mbrc-bootstrap.log` exactly when the capture spanned
 /// a restart, which is the case a startup bug needs.
-fn extra_logs(storage: &str, started_unix_ms: i64) -> Vec<PathBuf> {
+fn extra_logs(storage: &str, started_unix_ms: UnixMillis) -> Vec<PathBuf> {
     let active = crate::logging::active_log_path(storage);
     let mut paths: Vec<PathBuf> = crate::logging::log_files(storage)
         .into_iter()
@@ -147,12 +148,12 @@ fn extra_logs(storage: &str, started_unix_ms: i64) -> Vec<PathBuf> {
 /// A file whose timestamp cannot be read is included: the failure modes worth
 /// optimizing for are "the maintainer is missing context", not "the bundle is
 /// 900 KB smaller".
-fn touched_since(path: &Path, unix_ms: i64) -> bool {
+fn touched_since(path: &Path, unix_ms: UnixMillis) -> bool {
     let Ok(modified) = std::fs::metadata(path).and_then(|meta| meta.modified()) else {
         return true;
     };
     match modified.duration_since(std::time::UNIX_EPOCH) {
-        Ok(since_epoch) => since_epoch.as_millis() as i64 >= unix_ms,
+        Ok(since_epoch) => UnixMillis::from_epoch(since_epoch) >= unix_ms,
         // Before the epoch: a nonsense timestamp, so fall back to including it.
         Err(_) => true,
     }
@@ -227,7 +228,7 @@ mod tests {
             log_offset: "before the capture\n".len() as u64,
             // Epoch: everything in the scratch dir counts as written during the
             // capture, which is the overlap this case is about.
-            started_unix_ms: 0,
+            started_unix_ms: UnixMillis::new(0),
         })
         .expect("bundle written");
 
@@ -263,7 +264,7 @@ mod tests {
             report: Value::Null,
             // Far past the end: what a rotation looks like from here.
             log_offset: 10_000,
-            started_unix_ms: 0,
+            started_unix_ms: UnixMillis::new(0),
         })
         .expect("bundle written");
 
@@ -287,7 +288,7 @@ mod tests {
             report: Value::Null,
             log_offset: 0,
             // The capture began well after the seeded files were written.
-            started_unix_ms: 4_102_444_800_000,
+            started_unix_ms: UnixMillis::new(4_102_444_800_000),
         })
         .expect("bundle written");
 
@@ -314,7 +315,7 @@ mod tests {
             destination_dir: out.to_str().expect("utf8 dir"),
             report: serde_json::json!({}),
             log_offset: 0,
-            started_unix_ms: 0,
+            started_unix_ms: UnixMillis::new(0),
         })
         .expect("bundle written");
 

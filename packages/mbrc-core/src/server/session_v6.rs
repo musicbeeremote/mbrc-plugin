@@ -27,28 +27,17 @@ use super::request_v6;
 use super::session::Outcome;
 use crate::server_identity::ServerIdentity;
 use crate::state::Core;
-use crate::web::auth::Pairing;
+use crate::web::auth::{Pairing, PairingId};
 
 /// Per-connection V6 state, built up at the handshake.
 #[derive(Debug, Default)]
 pub struct V6Session {
-    /// Whether the handshake has completed.
-    handshaked: bool,
-    /// Required per-install client id (session key + caps grouping).
-    client_id: String,
-    /// What kind of client this is, as it said (metadata only; never forks wire behavior).
-    client_type: Option<String>,
-    /// If true, this connection does not receive event broadcasts (an auxiliary /
-    /// command-only socket). Default false = a main connection.
-    no_broadcast: bool,
+    phase: Phase,
     /// Inbound frame counter, for wire-log correlation.
     frames_in: u64,
     /// The Party Mode gate every op passes. A default session has its own,
     /// switched off, so no session lacks one.
     party_mode: Arc<PartyMode>,
-    /// Who Party Mode judges this connection as; settled at the handshake
-    /// unless the transport already knew.
-    principal: Option<Principal>,
     /// The pairing state the `pair` op redeems codes against, and that a
     /// paired connection is checked against on every frame.
     pairing: Arc<Pairing>,
@@ -57,20 +46,54 @@ pub struct V6Session {
     peer: Option<IpAddr>,
     /// The auto-shutdown timer and its permission list (#108).
     power: Option<Arc<crate::power::Power>>,
-    /// The permissions this client was last told, in its handshake reply.
-    told: Option<Value>,
     /// Who this server is, sent in the handshake reply; absent in unit tests.
     server: Option<ServerIdentity>,
     /// Whether every op but `ping` and `pair` waits for a pairing.
     pairing_required: bool,
-    /// Whether the transport settled the principal, as a browser's WebSocket does.
-    settled_by_transport: bool,
-    /// What the device calls itself, used as the label of a pairing it makes.
-    client_name: Option<String>,
-    /// Set when `pair` succeeds, until the transport has acted on it.
-    newly_paired: bool,
     /// The keepalive interval this server holds clients to, told in the handshake reply.
     ping_interval_secs: Option<u64>,
+}
+
+#[derive(Debug, Default)]
+enum Phase {
+    #[default]
+    Fresh,
+    Transport(Principal),
+    Ready(Ready),
+}
+
+#[derive(Debug)]
+struct Ready {
+    client_id: String,
+    client_type: String,
+    client_name: Option<String>,
+    no_broadcast: bool,
+    identity: SessionIdentity,
+    told: Value,
+}
+
+#[derive(Debug)]
+enum SessionIdentity {
+    Transport(Principal),
+    Anonymous,
+    Paired { id: PairingId, pending: bool },
+}
+
+impl SessionIdentity {
+    fn principal(&self) -> Principal {
+        match self {
+            Self::Transport(principal) => principal.clone(),
+            Self::Anonymous => Principal::Anonymous,
+            Self::Paired { id, .. } => Principal::Paired(id.clone()),
+        }
+    }
+
+    fn pairing_id(&self) -> Option<&PairingId> {
+        match self {
+            Self::Transport(Principal::Paired(id)) | Self::Paired { id, .. } => Some(id),
+            _ => None,
+        }
+    }
 }
 
 /// The longest `client_type` or `client_version` kept; longer is `invalid_field`.
@@ -183,7 +206,8 @@ impl V6Session {
     /// `None` before the handshake, or without a gate. The transport hands this
     /// to [`PartyMode::watch`] for a connection that takes events.
     pub fn permissions_watch(&self) -> Option<(Principal, Value)> {
-        Some((self.principal.clone()?, self.told.clone()?))
+        let ready = self.ready()?;
+        Some((ready.identity.principal(), ready.told.clone()))
     }
 
     /// Lets the `pair` op redeem codes, as offered from `peer`. Builder-style.
@@ -210,8 +234,9 @@ impl V6Session {
     /// A browser is known by its pairing token, not by the `client_id` its page
     /// makes up, so the WebSocket settles the principal before any frame arrives.
     pub fn with_principal(mut self, principal: Principal) -> Self {
-        self.principal = Some(principal);
-        self.settled_by_transport = true;
+        if !self.is_handshaked() {
+            self.phase = Phase::Transport(principal);
+        }
         self
     }
 
@@ -227,25 +252,28 @@ impl V6Session {
         self
     }
 
-    fn is_paired(&self) -> bool {
-        matches!(self.principal, Some(Principal::Paired(_)))
+    fn ready(&self) -> Option<&Ready> {
+        match &self.phase {
+            Phase::Ready(ready) => Some(ready),
+            _ => None,
+        }
     }
 
     /// Whether events reach this connection: never on a `no_broadcast` socket, and not
     /// before pairing where pairing is required, since events describe the player.
     pub fn takes_events(&self) -> bool {
-        self.handshaked && !self.no_broadcast && (!self.pairing_required || self.is_paired())
+        self.ready().is_some_and(|ready| {
+            !ready.no_broadcast && (!self.pairing_required || ready.identity.pairing_id().is_some())
+        })
     }
 
     /// Whether `pair` has succeeded since this was last asked.
     pub fn take_newly_paired(&mut self) -> bool {
-        std::mem::take(&mut self.newly_paired)
-    }
-
-    /// Whether this connection's pairing was revoked while it was open.
-    fn pairing_was_revoked(&self) -> bool {
-        match &self.principal {
-            Some(Principal::Paired(id)) => !self.pairing.holds(id),
+        match &mut self.phase {
+            Phase::Ready(Ready {
+                identity: SessionIdentity::Paired { pending, .. },
+                ..
+            }) => std::mem::take(pending),
             _ => false,
         }
     }
@@ -275,7 +303,7 @@ impl V6Session {
                     seq,
                     bytes = line.len(),
                     parseable = false,
-                    handshaken = self.handshaked,
+                    handshaken = self.is_handshaked(),
                     "rejecting unparseable frame: {}",
                     crate::logging::redact_frame(line, None)
                 );
@@ -293,7 +321,7 @@ impl V6Session {
 
     /// Whether the handshake has completed (cheap; no allocation).
     pub fn is_handshaked(&self) -> bool {
-        self.handshaked
+        self.ready().is_some()
     }
 
     /// Inbound frame count, for the connection post-mortem log.
@@ -307,13 +335,11 @@ impl V6Session {
     /// broadcaster; either way it registers for the per-client and per-IP caps
     /// via its required `client_id`.
     pub fn reg_meta(&self) -> Option<super::RegMeta> {
-        if !self.handshaked {
-            return None;
-        }
+        let ready = self.ready()?;
         Some(super::RegMeta {
-            client_id: Some(self.client_id.clone()),
-            is_main: !self.no_broadcast,
-            platform: self.client_type.clone(),
+            client_id: Some(ready.client_id.clone()),
+            is_main: !ready.no_broadcast,
+            platform: Some(ready.client_type.clone()),
             protocol: v6::PROTOCOL_VERSION as u8,
         })
     }
@@ -338,7 +364,7 @@ impl V6Session {
             (Some(id), None) => v6::response_error(id, err.code(), &message),
             (None, field) => v6::response_error_uncorrelated(err.code(), &message, field),
         };
-        if self.handshaked {
+        if self.is_handshaked() {
             Outcome::reply(frame)
         } else {
             Outcome::reply_and_close(frame)
@@ -357,7 +383,7 @@ impl V6Session {
                 field: "id",
             });
         }
-        if req.op != v6::OP_HANDSHAKE && req.id == 0 && self.handshaked {
+        if req.op != v6::OP_HANDSHAKE && req.id == 0 && self.is_handshaked() {
             return Outcome::reply(v6::response_error_field(
                 0,
                 ErrorCode::InvalidField,
@@ -366,36 +392,33 @@ impl V6Session {
             ));
         }
         if req.op == v6::OP_HANDSHAKE {
-            if self.handshaked {
-                // A repeat handshake is a protocol-state error: the connection
-                // stays open but is not re-negotiated (#118 `not_allowed`).
-                return Outcome::reply(v6::response_error(
-                    req.id,
-                    ErrorCode::NotAllowed,
-                    "handshake already completed on this connection",
-                ));
-            }
-            return self.handle_handshake(req, clients);
+            let settled = match &self.phase {
+                Phase::Fresh => None,
+                Phase::Transport(principal) => Some(principal.clone()),
+                Phase::Ready(_) => {
+                    return Outcome::reply(v6::response_error(
+                        req.id,
+                        ErrorCode::NotAllowed,
+                        "handshake already completed on this connection",
+                    ));
+                }
+            };
+            return self.handle_handshake(req, clients, settled);
         }
 
-        if !self.handshaked {
-            // Any op before the handshake: reject and close so the client
-            // re-establishes with a proper handshake first.
+        let Phase::Ready(ready) = &mut self.phase else {
             tracing::debug!(op = %req.op, "v6 command before handshake; closing");
             return Outcome::reply_and_close(v6::response_error(
                 req.id,
                 ErrorCode::HandshakeRequired,
                 "handshake required before any other op",
             ));
-        }
-
-        self.dispatch_op(req, ctx)
-    }
-
-    /// Routes a post-handshake op: the session answers `ping` and `pair` itself,
-    /// and every other op takes the [request path](request_v6) all transports share.
-    fn dispatch_op(&mut self, req: v6::IncomingRequest, ctx: &Ctx) -> Outcome {
-        if self.pairing_was_revoked() {
+        };
+        if ready
+            .identity
+            .pairing_id()
+            .is_some_and(|id| !self.pairing.holds(id))
+        {
             return Outcome::reply_and_close(v6::response_error(
                 req.id,
                 ErrorCode::PairingRequired,
@@ -407,12 +430,19 @@ impl V6Session {
             return Outcome::reply(v6::response_ok(req.id, req.data));
         }
         if req.op == "pair" {
-            return Outcome::reply(self.pair(req.id, &req.data));
+            return Outcome::reply(Self::pair(
+                ready,
+                req.id,
+                &req.data,
+                self.peer,
+                &self.pairing,
+                &self.party_mode,
+            ));
         }
-        let principal = || self.principal.clone().unwrap_or(Principal::Anonymous);
+        let principal = || ready.identity.principal();
         let caller = request_v6::Caller {
             principal: &principal,
-            label: &self.client_id,
+            label: &ready.client_id,
             pairing_required: self.pairing_required,
         };
         let host = request_v6::Host {
@@ -434,6 +464,7 @@ impl V6Session {
         &mut self,
         req: v6::IncomingRequest,
         clients: Option<&ClientIdentities>,
+        settled: Option<Principal>,
     ) -> Outcome {
         let data = &req.data;
 
@@ -492,16 +523,17 @@ impl V6Session {
             Some(Identity::Known) | None => None,
         };
 
-        if self.principal.is_none() {
-            let paired = data
+        let identity = match settled {
+            Some(principal) => SessionIdentity::Transport(principal),
+            None => data
                 .get("token")
                 .and_then(Value::as_str)
-                .and_then(|token| self.pairing.paired_id(token, self.peer));
-            self.principal = Some(paired.map_or(Principal::Anonymous, Principal::Paired));
-        }
-        self.client_name = name.map(str::to_owned);
-        self.handshaked = true;
-        self.client_id = client_id;
+                .and_then(|token| self.pairing.paired_id(token, self.peer))
+                .map_or(SessionIdentity::Anonymous, |id| SessionIdentity::Paired {
+                    id,
+                    pending: false,
+                }),
+        };
         tracing::debug!(
             client_type,
             client_version,
@@ -509,8 +541,6 @@ impl V6Session {
             issued_token = issued.is_some(),
             "v6 handshake complete"
         );
-        self.client_type = Some(client_type);
-        self.no_broadcast = no_broadcast;
         // Advertise the op/event surface so a client can degrade gracefully.
         // Additive (#118 §9 Q5); older clients ignore it.
         let mut reply = json!({ "server_version": v6::PROTOCOL_VERSION });
@@ -524,16 +554,21 @@ impl V6Session {
         if let Some(token) = issued {
             reply["client_token"] = json!(token);
         }
-        reply["paired"] = json!(self.is_paired());
+        reply["paired"] = json!(identity.pairing_id().is_some());
         reply["pairing_required"] = json!(self.pairing_required);
         if let Some(secs) = self.ping_interval_secs {
             reply["ping_interval_secs"] = json!(secs);
         }
-        if let Some(principal) = &self.principal {
-            let permissions = self.party_mode.permissions(principal);
-            reply["permissions"] = permissions.clone();
-            self.told = Some(permissions);
-        }
+        let told = self.party_mode.permissions(&identity.principal());
+        reply["permissions"] = told.clone();
+        self.phase = Phase::Ready(Ready {
+            client_id,
+            client_type,
+            client_name: name.map(str::to_owned),
+            no_broadcast,
+            identity,
+            told,
+        });
         Outcome::reply(v6::response_ok(0, reply))
     }
 
@@ -541,7 +576,14 @@ impl V6Session {
     ///
     /// Answered before every gate, since pairing is how a client gets past them. A
     /// browser pairs over HTTP instead, where its token can be set as a cookie.
-    fn pair(&mut self, id: u64, data: &Value) -> String {
+    fn pair(
+        ready: &mut Ready,
+        id: u64,
+        data: &Value,
+        peer: Option<IpAddr>,
+        pairing: &Pairing,
+        party_mode: &PartyMode,
+    ) -> String {
         let code = match data.get("code") {
             None => {
                 return v6::response_error_field(
@@ -561,34 +603,35 @@ impl V6Session {
                 );
             }
         };
-        if self.settled_by_transport {
+        if matches!(ready.identity, SessionIdentity::Transport(_)) {
             return v6::response_error(
                 id,
                 ErrorCode::NotAllowed,
                 "a browser pairs through `POST /api/pair`",
             );
         }
-        let Some(peer) = self.peer else {
+        let Some(peer) = peer else {
             return v6::response_error(id, ErrorCode::Unavailable, "pairing is not available here");
         };
-        let label = self
+        let label = ready
             .client_name
             .as_deref()
             .filter(|name| !name.trim().is_empty())
-            .or(self.client_type.as_deref())
-            .unwrap_or("app");
-        let paired = match self.pairing.redeem(code, label, peer) {
+            .unwrap_or(&ready.client_type);
+        let paired = match pairing.redeem(code, label, peer) {
             Ok(paired) => paired,
             Err(refused) => return render(id, Err(refused.to_error())),
         };
-        let principal = Principal::Paired(paired.id);
+        let principal = Principal::Paired(paired.id.clone());
         let mut reply = json!({ "role": paired.role.as_str(), "token": paired.token.reveal() });
-        self.party_mode.assign_role(&principal, paired.role);
-        let permissions = self.party_mode.permissions(&principal);
+        party_mode.assign_role(&principal, paired.role);
+        let permissions = party_mode.permissions(&principal);
         reply["permissions"] = permissions.clone();
-        self.told = Some(permissions);
-        self.principal = Some(principal);
-        self.newly_paired = true;
+        ready.told = permissions;
+        ready.identity = SessionIdentity::Paired {
+            id: paired.id,
+            pending: true,
+        };
         v6::response_ok(id, reply)
     }
 
@@ -678,7 +721,10 @@ mod tests {
         let refused = handshake_with(&mut clone, &clients, None);
         assert_eq!(refused["error"]["code"], "invalid_token");
         assert_eq!(refused["error"]["field"], "client_token");
-        assert!(!clone.handshaked, "a refused handshake establishes nothing");
+        assert!(
+            !clone.is_handshaked(),
+            "a refused handshake establishes nothing"
+        );
     }
 
     /// Without a store there is nothing to remember a token with, so the check
@@ -687,7 +733,7 @@ mod tests {
     fn no_identity_store_means_no_token_is_demanded() {
         let mut s = V6Session::default();
         let out = feed(&mut s, GOOD_HANDSHAKE);
-        assert!(s.handshaked);
+        assert!(s.is_handshaked());
         assert!(parse(&out.replies[0])["data"].get("client_token").is_none());
     }
 
@@ -857,13 +903,16 @@ mod tests {
             .with_pairing(&pairing, LAN);
         feed(&mut s, GOOD_HANDSHAKE);
         pair_with(&mut s, &code);
-        let me = s.principal.clone().expect("paired");
+        let me = s
+            .permissions_watch()
+            .map(|(principal, _)| principal)
+            .expect("paired");
 
         gate.assign_role(&me, permissions::Role::Host);
         assert_eq!(set_timer(&mut s, "shutdown")["error"]["code"], "forbidden");
 
         gate.assign_role(&me, permissions::Role::Listener);
-        power.grants.grant(&me, 1);
+        power.grants.grant(&me, crate::timestamp::UnixSecs::new(1));
         assert_eq!(set_timer(&mut s, "shutdown")["data"]["action"], "shutdown");
         assert_eq!(
             set_timer(&mut s, "stop")["error"]["code"],
@@ -879,7 +928,7 @@ mod tests {
             "a Host without the tick may not cancel a shutdown"
         );
         gate.assign_role(&me, permissions::Role::Listener);
-        power.grants.grant(&me, 1);
+        power.grants.grant(&me, crate::timestamp::UnixSecs::new(1));
         assert_eq!(set_timer(&mut s, "cancel")["data"]["active"], false);
     }
 
@@ -930,7 +979,8 @@ mod tests {
             .requiring_pairing(true);
         feed(&mut s, GOOD_HANDSHAKE);
         pair_with(&mut s, &code);
-        let Some(Principal::Paired(id)) = s.principal.clone() else {
+        let Some(Principal::Paired(id)) = s.permissions_watch().map(|(principal, _)| principal)
+        else {
             panic!("paired");
         };
         assert!(pairing.revoke(&id));
@@ -967,7 +1017,13 @@ mod tests {
             .with_party_mode(&gate)
             .with_pairing(&pairing, LAN)
             .with_principal(browser);
+        assert!(s.reg_meta().is_none());
+        assert!(s.permissions_watch().is_none());
+        assert!(!s.takes_events());
+        assert!(!s.take_newly_paired());
         handshake_with(&mut s, &clients, None);
+        assert!(s.reg_meta().is_some());
+        assert!(!s.take_newly_paired());
         assert!(next_track(&mut s).get("error").is_none());
     }
 
@@ -1144,7 +1200,7 @@ mod tests {
         let mut s = V6Session::default();
         let out = feed(&mut s, GOOD_HANDSHAKE);
         assert!(!out.close);
-        assert!(s.handshaked);
+        assert!(s.is_handshaked());
         let v = parse(&out.replies[0]);
         assert_eq!(v["id"], 0);
         assert_eq!(v["kind"], "response");
@@ -1227,7 +1283,7 @@ mod tests {
             r#"{"id":0,"kind":"request","op":"handshake","data":{"protocol_version":6,"client_type":"ios"}}"#,
         );
         assert!(out.close, "a rejected handshake closes the connection");
-        assert!(!s.handshaked);
+        assert!(!s.is_handshaked());
         let v = parse(&out.replies[0]);
         assert_eq!(v["error"]["code"], "missing_field");
     }
@@ -1338,7 +1394,7 @@ mod tests {
             "a repeat handshake does not tear down the session"
         );
         assert_eq!(parse(&out.replies[0])["error"]["code"], "not_allowed");
-        assert!(s.handshaked);
+        assert!(s.is_handshaked());
     }
 
     #[test]
@@ -1363,7 +1419,7 @@ mod tests {
             r#"{"id":0,"kind":"request","op":"handshake","data":{"protocol_version":6,"client_id":"x","client_type":"cli","future_flag":true}}"#,
         );
         assert!(!out.close);
-        assert!(s.handshaked);
+        assert!(s.is_handshaked());
     }
 
     #[test]

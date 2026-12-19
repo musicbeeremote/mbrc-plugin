@@ -13,10 +13,11 @@
 //! hashed, so the file cannot be replayed as a credential - only the browser
 //! that was issued one can present it.
 
+use crate::timestamp::UnixSecs;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use redb::{Durability, ReadableTable};
 use serde::{Deserialize, Serialize};
@@ -143,9 +144,9 @@ pub struct PairedClient {
     pub id: PairingId,
     pub label: String,
     /// Unix seconds, so the panel can say how long ago rather than just how many.
-    pub paired_at: i64,
+    pub paired_at: UnixSecs,
     /// Unix seconds of the last request this token was accepted on.
-    pub last_seen: i64,
+    pub last_seen: Option<UnixSecs>,
     /// Where that request came from; empty when unknown.
     pub address: String,
 }
@@ -158,7 +159,7 @@ pub struct PairedClient {
 struct Record {
     id: String,
     label: String,
-    paired_at: i64,
+    paired_at: UnixSecs,
     last_seen: i64,
     #[serde(default)]
     address: String,
@@ -291,7 +292,7 @@ impl Pairing {
                     id,
                     label: record.label,
                     paired_at: record.paired_at,
-                    last_seen: record.last_seen,
+                    last_seen: UnixSecs::from_nonzero(record.last_seen),
                     address: record.address,
                 },
             );
@@ -306,7 +307,7 @@ impl Pairing {
             id: client.id.to_string(),
             label: client.label.clone(),
             paired_at: client.paired_at,
-            last_seen: client.last_seen,
+            last_seen: UnixSecs::or_zero(client.last_seen),
             address: client.address.clone(),
         };
         let Ok(bytes) = rmp_serde::to_vec_named(&record) else {
@@ -454,12 +455,12 @@ impl Pairing {
         let role = self.take_code(offered, from)?;
         let mut state = self.lock();
         let token = SessionToken::random();
-        let now = now_unix_seconds();
+        let now = UnixSecs::now();
         let client = PairedClient {
             id: token.id(),
             label: clamp_label(label),
             paired_at: now,
-            last_seen: now,
+            last_seen: Some(now),
             address: from.to_string(),
         };
         state.tokens.insert(client.id.clone(), client.clone());
@@ -488,7 +489,7 @@ impl Pairing {
             let mut state = self.lock();
             match state.tokens.get_mut(&PairingId::of(token)) {
                 Some(client) => {
-                    client.last_seen = now_unix_seconds();
+                    client.last_seen = Some(UnixSecs::now());
                     if let Some(from) = from {
                         client.address = from.to_string();
                     }
@@ -647,13 +648,6 @@ fn read_all(db: &SecurityDb) -> Vec<Record> {
         Ok(records)
     })
     .unwrap_or_default()
-}
-
-fn now_unix_seconds() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

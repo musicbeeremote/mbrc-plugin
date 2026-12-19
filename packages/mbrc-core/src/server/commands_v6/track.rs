@@ -13,6 +13,7 @@
 //! as the tag ops carry them. `artist_display` is MusicBee's display string,
 //! which is the user's own text ("A feat. B") and cannot be rebuilt from them.
 
+use crate::timestamp::UnixSecs;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -205,10 +206,10 @@ pub(crate) fn album_key_artist<'t>(album_artist: &'t str, artist: &'t str) -> &'
 }
 
 /// A file's modified time in unix seconds, as the cover build records it.
-fn modified_secs(path: &str) -> Option<i64> {
+fn modified_secs(path: &str) -> Option<UnixSecs> {
     let modified = std::fs::metadata(path).ok()?.modified().ok()?;
     let secs = modified.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    i64::try_from(secs).ok()
+    i64::try_from(secs).ok().map(UnixSecs::new)
 }
 
 /// The `cover_hash` for the artwork MusicBee says is playing, which is not

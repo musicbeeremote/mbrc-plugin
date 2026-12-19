@@ -9,11 +9,11 @@
 //! own [`permissions`](PartyMode::permissions), and is sent `permissions_changed`
 //! only when those differ from what it was last told.
 
+use crate::timestamp::{UnixMillis, UnixSecs};
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
@@ -27,8 +27,7 @@ const MAX_REFUSALS: usize = 50;
 /// When and where a device was last seen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sighting {
-    /// Unix seconds, zero for a device not seen since start.
-    pub at: i64,
+    pub at: Option<UnixSecs>,
     pub from: Option<IpAddr>,
 }
 
@@ -38,7 +37,7 @@ const MAX_LEGACY_SEEN: usize = 200;
 /// One refused request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
-    pub unix_ms: i64,
+    pub unix_ms: UnixMillis,
     /// Who asked, as far as the transport can tell.
     pub client: String,
     /// The V6 op or V4 context.
@@ -180,7 +179,7 @@ impl PartyMode {
     /// Kept in memory only: a device that holds a role is listed from the roles
     /// table anyway, and one that does not is only worth listing while it is around.
     pub fn saw_legacy_device(&self, client_id: &str, from: IpAddr) {
-        let now = now_unix_ms() / 1000;
+        let now = UnixSecs::now();
         let mut seen = self.legacy_seen.lock().unwrap_or_else(|p| p.into_inner());
         if seen.len() >= MAX_LEGACY_SEEN
             && !seen.contains_key(client_id)
@@ -194,7 +193,7 @@ impl PartyMode {
         seen.insert(
             client_id.to_owned(),
             Sighting {
-                at: now,
+                at: Some(now),
                 from: Some(from),
             },
         );
@@ -219,11 +218,6 @@ impl PartyMode {
 
     /// Whether `principal` may carry out `op`, which the map classified as `action`.
     ///
-    /// Everything passes while Party Mode is off. The role is looked up on every
-    /// call, so a role the host changes applies to the next request. An op the
-    /// map does not know passes only for the host. A refusal is logged and recorded,
-    /// except for a request missing the field that classifies it, which is malformed
-    /// rather than refused.
     pub fn check(
         &self,
         principal: &Principal,
@@ -234,15 +228,6 @@ impl PartyMode {
         if !self.is_enabled() {
             return Ok(());
         }
-        if let Some(Action::Missing(field)) = action {
-            return Err(Refusal {
-                unix_ms: now_unix_ms(),
-                client: client.to_owned(),
-                op: op.to_owned(),
-                capability: None,
-                message: format!("missing required field: {field}"),
-            });
-        }
         let role = self.roles.role_of(principal);
         let (permitted, capability) = match action {
             Some(action) => (role.permits(&action), action.capability()),
@@ -252,7 +237,7 @@ impl PartyMode {
             return Ok(());
         }
         let refusal = Refusal {
-            unix_ms: now_unix_ms(),
+            unix_ms: UnixMillis::now(),
             client: client.to_owned(),
             op: op.to_owned(),
             capability,
@@ -301,13 +286,6 @@ fn refusal_message(role: Role, op: &str, action: Option<Action>) -> String {
             action.capability().map_or("", Capability::as_str)
         ),
     }
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -379,21 +357,6 @@ mod tests {
     }
 
     #[test]
-    fn a_request_missing_its_deciding_field_is_turned_away_unrecorded() {
-        let gate = on();
-        let refusal = gate
-            .check(
-                &Principal::Anonymous,
-                "media_queue",
-                Some(Action::Missing("mode")),
-                "c",
-            )
-            .unwrap_err();
-        assert_eq!(refusal.message, "missing required field: mode");
-        assert!(gate.recent_refusals().is_empty());
-    }
-
-    #[test]
     fn an_unmapped_op_passes_only_for_the_host() {
         let (gate, host) = with_role(Role::Host);
         let dj = Principal::Paired("dj".into());
@@ -412,7 +375,7 @@ mod tests {
         assert_eq!(devices.len(), 2);
         assert_eq!(devices[0], ("promoted".to_owned(), Sighting::default()));
         assert_eq!(devices[1].0, "seen");
-        assert!(devices[1].1.at > 0);
+        assert!(devices[1].1.at.is_some());
         assert_eq!(devices[1].1.from, Some(IpAddr::from([10, 0, 0, 7])));
     }
 

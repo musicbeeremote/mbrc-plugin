@@ -6,12 +6,6 @@
 //! `ping` and `pair` and closes a connection whose pairing was revoked. HTTP-RPC
 //! admits the caller by token at the router, refuses the session ops, and reads
 //! the body.
-//!
-//! From there every transport runs the same steps, in this order: the pairing
-//! hold, the Party Mode gate, the auto-shutdown ops, then the command catalog,
-//! whose path guard runs before any handler. The answer is the response `data`
-//! or a [`V6Error`], which the transport frames: a response frame on a socket, a
-//! body and a status on HTTP.
 
 use std::cell::OnceCell;
 
@@ -75,14 +69,6 @@ pub(crate) fn answer(op: &str, data: &Value, caller: &Caller, host: &Host) -> Op
         ));
     }
     let gate = host.party_mode;
-    if gate.is_enabled() {
-        let action = permissions::v6::action(op, data);
-        if let Some(permissions::Action::Missing(field)) = action {
-            return Err(commands_v6::missing_field(field));
-        }
-        gate.check(principal(), op, action, caller.label)
-            .map_err(|refusal| V6Error::new(ErrorCode::Forbidden, refusal.message))?;
-    }
     if let Some(power) = host.power.filter(|_| power::OPS.contains(&op)) {
         let may_stop = || {
             gate.check(principal(), op, Some(PLAYBACK), caller.label)
@@ -92,7 +78,19 @@ pub(crate) fn answer(op: &str, data: &Value, caller: &Caller, host: &Host) -> Op
             return answer;
         }
     }
-    commands_v6::dispatch(op, data, &host.ctx).unwrap_or_else(|| {
+    let request = if gate.is_enabled() {
+        let request = commands_v6::Request::parse(op, data)?;
+        gate.check(principal(), op, request.action(), caller.label)
+            .map_err(|refusal| V6Error::new(ErrorCode::Forbidden, refusal.message))?;
+        Some(request)
+    } else {
+        None
+    };
+    match request {
+        Some(request) => request.dispatch(&host.ctx),
+        None => commands_v6::dispatch(op, data, &host.ctx),
+    }
+    .unwrap_or_else(|| {
         Err(V6Error::new(
             ErrorCode::UnknownOp,
             format!("unknown op: {op}"),
@@ -148,7 +146,47 @@ mod tests {
         assert_eq!(refused.unwrap_err().field.as_deref(), Some("src"));
     }
 
-    /// `media_queue` reads `source` before `mode`, so its own refusal would name `source`.
+    #[test]
+    fn guest_queue_executes_one_track_and_refuses_a_batch_before_the_host_call() {
+        let gate = PartyMode::default();
+        gate.set_enabled(true);
+        let providers = crate::providers::MockProviders::default();
+        let host = Host {
+            ctx: Ctx::new(&providers),
+            party_mode: &gate,
+            power: None,
+        };
+        let queue = |srcs: Value| {
+            answer(
+                "now_playing_queue",
+                &json!({"srcs":srcs, "mode":"last"}),
+                &anonymous(false, "guest"),
+                &host,
+            )
+        };
+        queue(json!(["a"])).unwrap();
+        assert_eq!(
+            queue(json!(["a", "b"])).unwrap_err().code,
+            ErrorCode::Forbidden
+        );
+        assert_eq!(providers.recorded(), ["queue(Last,[a],)"]);
+    }
+
+    #[test]
+    fn renamed_sources_fail_before_party_mode_records_a_refusal() {
+        let gate = PartyMode::default();
+        gate.set_enabled(true);
+        let host = Host {
+            party_mode: &gate,
+            ..bare()
+        };
+        let data = json!({"paths":["a"], "mode":"last"});
+        let error = answer("now_playing_queue", &data, &anonymous(false, "t"), &host).unwrap_err();
+        assert_eq!(error.code, ErrorCode::MissingField);
+        assert_eq!(error.field.as_deref(), Some("srcs"));
+        assert!(gate.recent_refusals().is_empty());
+    }
+
     #[test]
     fn under_party_mode_a_queue_without_a_mode_never_reaches_its_handler() {
         let gate = PartyMode::default();

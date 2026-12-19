@@ -14,6 +14,7 @@
 //! Two [`Options`] mirror MusicBee's own auto-shutdown: let the playing track
 //! finish, and fade the volume out before playback stops.
 
+use crate::timestamp::UnixSecs;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -579,7 +580,7 @@ fn faded(volume: i32, level: f64) -> i32 {
 /// [`Principal::key`], with when each was allowed.
 #[derive(Default)]
 pub struct PowerGrants {
-    granted: Mutex<HashMap<String, i64>>,
+    granted: Mutex<HashMap<String, UnixSecs>>,
     store: Mutex<Option<SecurityDb>>,
 }
 
@@ -595,7 +596,7 @@ impl PowerGrants {
                 let mut rows = Vec::new();
                 for row in table.iter()? {
                     let (key, at) = row?;
-                    rows.push((key.value().to_owned(), at.value()));
+                    rows.push((key.value().to_owned(), UnixSecs::new(at.value())));
                 }
                 Ok(rows)
             })
@@ -612,14 +613,14 @@ impl PowerGrants {
     }
 
     /// Allows `principal`; false for one whose identity is not proven.
-    pub fn grant(&self, principal: &Principal, now_unix_secs: i64) -> bool {
+    pub fn grant(&self, principal: &Principal, now_unix_secs: UnixSecs) -> bool {
         let Some(key) = principal.key().filter(|_| can_hold(principal)) else {
             return false;
         };
         self.lock().insert(key.clone(), now_unix_secs);
         self.persist(|txn| {
             txn.open_table(POWER_GRANTS)?
-                .insert(key.as_str(), now_unix_secs)?;
+                .insert(key.as_str(), now_unix_secs.get())?;
             Ok(())
         });
         true
@@ -641,8 +642,8 @@ impl PowerGrants {
     }
 
     /// Every allowed device's key, with when it was allowed.
-    pub fn granted(&self) -> Vec<(String, i64)> {
-        let mut all: Vec<(String, i64)> =
+    pub fn granted(&self) -> Vec<(String, UnixSecs)> {
+        let mut all: Vec<(String, UnixSecs)> =
             self.lock().iter().map(|(k, at)| (k.clone(), *at)).collect();
         all.sort();
         all
@@ -655,7 +656,7 @@ impl PowerGrants {
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, i64>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, UnixSecs>> {
         self.granted.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -950,7 +951,11 @@ mod tests {
         }
         assert_eq!(power.timer.deadline(), None);
 
-        assert!(power.grants.grant(&app("phone"), 1));
+        assert!(
+            power
+                .grants
+                .grant(&app("phone"), crate::timestamp::UnixSecs::new(1))
+        );
         let out = set(&power, &app("phone"), "sleep", 5).unwrap();
         assert_eq!(out["action"], "sleep");
         assert_eq!(out["power_allowed"], true);
@@ -993,7 +998,9 @@ mod tests {
     #[test]
     fn only_an_allowed_device_may_cancel_or_replace_a_shutdown() {
         let power = Power::default();
-        power.grants.grant(&app("phone"), 1);
+        power
+            .grants
+            .grant(&app("phone"), crate::timestamp::UnixSecs::new(1));
         set(&power, &app("phone"), "shutdown", 10).unwrap();
 
         let guest = app("guest");
@@ -1011,16 +1018,24 @@ mod tests {
             Some(PowerAction::Shutdown)
         );
 
-        power.grants.grant(&app("tablet"), 1);
+        power
+            .grants
+            .grant(&app("tablet"), crate::timestamp::UnixSecs::new(1));
         assert_eq!(cancel(&power, &app("tablet")).unwrap()["active"], false);
     }
 
     #[test]
     fn only_a_proven_identity_can_be_allowed() {
         let grants = PowerGrants::default();
-        assert!(!grants.grant(&Principal::Anonymous, 1));
-        assert!(!grants.grant(&Principal::LegacyDevice("android-1.6".into()), 1));
-        assert!(grants.grant(&Principal::Paired("desk".into()), 1));
+        assert!(!grants.grant(&Principal::Anonymous, crate::timestamp::UnixSecs::new(1)));
+        assert!(!grants.grant(
+            &Principal::LegacyDevice("android-1.6".into()),
+            crate::timestamp::UnixSecs::new(1)
+        ));
+        assert!(grants.grant(
+            &Principal::Paired("desk".into()),
+            crate::timestamp::UnixSecs::new(1)
+        ));
         assert!(grants.allows(&Principal::Paired("desk".into())));
         assert!(
             !grants.allows(&Principal::Paired("laptop".into())),
@@ -1461,8 +1476,12 @@ mod tests {
     #[test]
     fn revoking_a_device_cancels_the_timer_it_set_and_only_that() {
         let power = Power::default();
-        power.grants.grant(&app("phone"), 1);
-        power.grants.grant(&app("tablet"), 1);
+        power
+            .grants
+            .grant(&app("phone"), crate::timestamp::UnixSecs::new(1));
+        power
+            .grants
+            .grant(&app("tablet"), crate::timestamp::UnixSecs::new(1));
         set(&power, &app("phone"), "shutdown", 10).unwrap();
 
         assert!(power.revoke(&app("tablet")));
@@ -1487,8 +1506,12 @@ mod tests {
     fn unpairing_everything_takes_every_permission_and_timer() {
         let power = Power::default();
         let desk = Principal::Paired("desk".into());
-        power.grants.grant(&desk, 1);
-        power.grants.grant(&app("phone"), 1);
+        power
+            .grants
+            .grant(&desk, crate::timestamp::UnixSecs::new(1));
+        power
+            .grants
+            .grant(&app("phone"), crate::timestamp::UnixSecs::new(1));
         set(&power, &desk, "sleep", 10).unwrap();
 
         power.revoke_paired();
@@ -1547,14 +1570,17 @@ mod tests {
         let db = SecurityDb::open_alone(dir.to_str().unwrap());
         let grants = PowerGrants::default();
         grants.open(db.clone());
-        grants.grant(&app("phone"), 7);
-        grants.grant(&app("tablet"), 8);
+        grants.grant(&app("phone"), crate::timestamp::UnixSecs::new(7));
+        grants.grant(&app("tablet"), crate::timestamp::UnixSecs::new(8));
         grants.revoke(&app("tablet"));
 
         let reopened = PowerGrants::default();
         reopened.open(db);
         assert!(reopened.allows(&app("phone")));
         assert!(!reopened.allows(&app("tablet")));
-        assert_eq!(reopened.granted(), [(app("phone").key().unwrap(), 7)]);
+        assert_eq!(
+            reopened.granted(),
+            [(app("phone").key().unwrap(), UnixSecs::new(7))]
+        );
     }
 }

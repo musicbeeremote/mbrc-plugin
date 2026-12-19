@@ -13,6 +13,7 @@
 //! Everything above [`HttpClient`] is tested against recorded responses. Each
 //! host is paced ([`Pace`]): MusicBrainz allows one request a second per IP.
 
+use crate::timestamp::UnixSecs;
 use std::collections::HashMap;
 use std::sync::Weak;
 use std::time::{Duration, Instant};
@@ -24,7 +25,7 @@ use super::artists::{ArtistImages, Credit, FetchQueue, Source, Status};
 #[cfg(test)]
 use super::artists::{SOURCE_BACKDROP, SOURCE_MUSICBEE, SOURCE_WIKIDATA};
 use super::backdrops::Backdrops;
-use super::store::{CoverStore, now_unix_secs};
+use super::store::CoverStore;
 use crate::connect_link::percent_encode;
 use crate::credits;
 use crate::providers::prelude::*;
@@ -337,7 +338,7 @@ pub fn run(
             {
                 return false;
             }
-            images.web_due(name, now_unix_secs())
+            images.web_due(name, UnixSecs::now())
         }) else {
             return;
         };

@@ -15,6 +15,7 @@
 //! The host enumerates a subscription's episodes in one call and reads metadata
 //! for the served window alone, so a feed of hundreds costs a page.
 
+use crate::timestamp::UnixSecs;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -27,7 +28,7 @@ use super::{
 use crate::cover::store::CoverStore;
 use crate::protocol::messages::{PodcastEpisode, PodcastSubscription, QueueType};
 use crate::providers::prelude::*;
-use crate::server::commands_v6::spelling::V6Name;
+
 use crate::server::commands_v6::track::parse_duration_ms;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
@@ -51,7 +52,6 @@ pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
         "podcast_subscription" => subscription(data, p, store),
         "podcast_episodes" => episodes(data, p),
         "podcast_episode" => episode(data, p),
-        "podcast_episode_play" => episode_play(data, p),
         _ => return None,
     })
 }
@@ -95,17 +95,13 @@ fn episode(data: &Value, p: &dyn Providers) -> OpResult {
     reply(&Episode::of(&one_episode(data, p)?))
 }
 
-/// Plays an episode, or queues it, by handing its URL to the ordinary queue.
-///
-/// `mode` defaults to `now`: reaching for one episode of one podcast is asking
-/// to hear it, where reaching into the library is usually building a queue.
-/// Downloaded or not makes no difference; MusicBee streams a remote URL exactly
-/// as it does from its own window, so gating on `is_downloaded` would refuse
-/// what the application itself allows.
-fn episode_play(data: &Value, p: &dyn Providers) -> OpResult {
-    let found = one_episode(data, p)?;
-    let mode = req_str(data, "mode")?;
-    let queue_type = QueueType::from_v6(mode)?;
+pub(super) fn episode_play(
+    id: &str,
+    index: i64,
+    queue_type: QueueType,
+    p: &dyn Providers,
+) -> OpResult {
+    let found = lookup_episode(id, index, p)?;
     if found.url.is_empty() {
         return Err(not_found("that episode has no url to play".to_string()));
     }
@@ -122,6 +118,10 @@ fn episode_play(data: &Value, p: &dyn Providers) -> OpResult {
 fn one_episode(data: &Value, p: &dyn Providers) -> Result<PodcastEpisode, V6Error> {
     let id = req_str(data, "id")?;
     let index = req_i64(data, "index")?;
+    lookup_episode(id, index, p)
+}
+
+fn lookup_episode(id: &str, index: i64, p: &dyn Providers) -> Result<PodcastEpisode, V6Error> {
     p.podcast_episode(id, i32_saturating(index))
         .map_err(host_error)?
         .into_iter()
@@ -146,7 +146,10 @@ fn artwork_hash(p: &dyn Providers, store: Option<&CoverStore>, id: &str) -> Opti
         return None;
     }
     let bytes = crate::cover::from_base64(&raw)?;
-    store.cache_item_cover(&key, Some(&bytes), 0).ok().flatten()
+    store
+        .cache_item_cover(&key, Some(&bytes), UnixSecs::new(0))
+        .ok()
+        .flatten()
 }
 
 /// The store key a subscription's artwork lives under.
@@ -224,6 +227,7 @@ fn not_found(message: String) -> V6Error {
 
 #[cfg(test)]
 mod tests {
+    use super::super::dispatch;
     use serde_json::json;
 
     use super::*;
@@ -409,6 +413,6 @@ mod tests {
     #[test]
     fn unknown_op_is_not_in_this_domain() {
         let m = MockProviders::default();
-        assert!(dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
+        assert!(super::dispatch("player_status", &json!({}), &Ctx::new(&m)).is_none());
     }
 }

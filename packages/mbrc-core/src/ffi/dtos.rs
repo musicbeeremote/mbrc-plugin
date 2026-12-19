@@ -133,11 +133,9 @@ pub struct NotificationParams {
     pub path: String,
 }
 
-/// `NowPlayingTagChange`. `tag` is the lowercase wire tag name; `value` is the
-/// new tag value. C# maps `tag` to its `MetaDataType` and commits it.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TagChangeParams {
-    pub tag: String,
+    pub field: i32,
     pub value: String,
 }
 

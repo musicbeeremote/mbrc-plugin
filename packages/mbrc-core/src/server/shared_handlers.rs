@@ -2,7 +2,28 @@
 //! imports the other: the flat browse lists' cache keys, the rows built from
 //! the tag index's counts, and the output switch.
 
-use crate::protocol::messages::{ArtistData, GenreData, OutputDevices};
+use crate::protocol::messages::{ArtistData, GenreData, OutputDevices, ShuffleMode};
+
+pub(crate) fn apply_shuffle(
+    p: &dyn crate::providers::Providers,
+    mode: ShuffleMode,
+) -> crate::providers::HostResult<()> {
+    match mode {
+        ShuffleMode::Off => {
+            p.set_shuffle(false)?;
+            p.set_auto_dj(false)?;
+        }
+        ShuffleMode::Shuffle => {
+            p.set_auto_dj(false)?;
+            p.set_shuffle(true)?;
+        }
+        ShuffleMode::AutoDj => {
+            p.set_shuffle(true)?;
+            p.set_auto_dj(true)?;
+        }
+    }
+    Ok(())
+}
 
 /// Metadata-cache key for the flat genre list.
 ///

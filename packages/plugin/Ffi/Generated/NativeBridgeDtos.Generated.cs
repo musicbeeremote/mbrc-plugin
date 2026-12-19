@@ -347,7 +347,7 @@ namespace MusicBeePlugin.Ffi
 
     public class TagChangeParams
     {
-        public string tag { get; set; }
+        public int field { get; set; }
         public string value { get; set; }
     }
 

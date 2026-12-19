@@ -99,20 +99,7 @@ fn set_mute(data: &Value, p: &dyn Providers) -> OpResult {
 /// the state before it. A setter that errors on refusal is what makes that safe.
 fn set_shuffle(data: &Value, p: &dyn Providers) -> OpResult {
     let mode = ShuffleMode::from_v6(req_str(data, "shuffle")?)?;
-    match mode {
-        ShuffleMode::Off => {
-            p.set_shuffle(false).map_err(host_error)?;
-            p.set_auto_dj(false).map_err(host_error)?;
-        }
-        ShuffleMode::Shuffle => {
-            p.set_auto_dj(false).map_err(host_error)?;
-            p.set_shuffle(true).map_err(host_error)?;
-        }
-        ShuffleMode::AutoDj => {
-            p.set_shuffle(true).map_err(host_error)?;
-            p.set_auto_dj(true).map_err(host_error)?;
-        }
-    }
+    crate::server::shared_handlers::apply_shuffle(p, mode).map_err(host_error)?;
     reply(&Shuffle {
         shuffle: mode.v6_name(),
     })
@@ -329,13 +316,11 @@ mod tests {
 
     #[test]
     fn set_shuffle_autodj_sets_both_and_replies_mode() {
-        let mut m = mock();
-        m.player_state.shuffle = ShuffleMode::AutoDj;
+        let m = mock();
         let out = run("player_set_shuffle", json!({ "shuffle": "autodj" }), &m).unwrap();
         assert_eq!(out, json!({ "shuffle": "autodj" }));
         let calls = m.recorded();
-        assert!(calls.contains(&"set_shuffle(true)".to_string()));
-        assert!(calls.contains(&"set_auto_dj(true)".to_string()));
+        assert_eq!(calls, ["set_shuffle(true)", "set_auto_dj(true)"]);
     }
 
     #[test]

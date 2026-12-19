@@ -209,8 +209,8 @@ impl TrackHost for MockProviders {
         self.record(format!("set_lfm_rating({status:?})"));
         Ok(())
     }
-    fn set_tag(&self, tag: &str, value: &str) -> HostResult<()> {
-        self.record(format!("set_tag({tag},{value})"));
+    fn set_tag(&self, field: i32, value: &str) -> HostResult<()> {
+        self.record(format!("set_tag({field},{value})"));
         Ok(())
     }
     fn now_playing_synced_lyrics(&self) -> HostResult<Lyrics> {

@@ -29,27 +29,26 @@ pub const OPS: &[&str] = &[
     "media_queue",
 ];
 
+fn with_media<T>(ctx: &Ctx, run: impl FnOnce(&MediaLibrary) -> T) -> T {
+    match ctx.metadata_cache {
+        Some(cache) => run(cache.media()),
+        None => run(&MediaLibrary::default()),
+    }
+}
+
 pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
     let Ctx {
         providers: p,
         cover_store: store,
-        metadata_cache: cache,
         ..
     } = *ctx;
-    let unkept;
-    let media = match cache {
-        Some(cache) => cache.media(),
-        None => {
-            unkept = MediaLibrary::default();
-            &unkept
-        }
-    };
-    Some(match op {
-        "media_sources" => sources(p, media),
-        "media_albums" => albums(data, p, media, store),
-        "media_tracks" => tracks(data, p, media, store),
-        "media_queue" => queue(data, p, media),
-        _ => return None,
+    with_media(ctx, |media| {
+        Some(match op {
+            "media_sources" => sources(p, media),
+            "media_albums" => albums(data, p, media, store),
+            "media_tracks" => tracks(data, p, media, store),
+            _ => return None,
+        })
     })
 }
 
@@ -82,7 +81,7 @@ struct SourceCount {
     count: usize,
 }
 
-fn source(data: &Value) -> Result<MediaSource, V6Error> {
+pub(super) fn source(data: &Value) -> Result<MediaSource, V6Error> {
     let name = req_str(data, "source")?;
     MediaSource::parse(name).ok_or_else(|| {
         V6Error::field(
@@ -191,14 +190,20 @@ fn tracks(
 
 /// Queues a category's files, narrowed as `media_tracks` narrows them, in its
 /// reading order.
-fn queue(data: &Value, p: &dyn Providers, media: &MediaLibrary) -> OpResult {
-    let source = source(data)?;
-    let request = QueueRequest::parse(data)?;
-    let tags = media.tags(p, source).map_err(host_error)?;
-    let mut selected = select(data, &tags)?;
-    selected.sort_by_cached_key(|(t, _)| reading_order(t));
-    let paths = selected.into_iter().map(|(_, t)| t.src.clone()).collect();
-    request.queue(p, paths)
+pub(super) fn queue(
+    data: &Value,
+    source: MediaSource,
+    request: QueueRequest,
+    ctx: &Ctx,
+) -> OpResult {
+    let p = ctx.providers;
+    with_media(ctx, |media| {
+        let tags = media.tags(p, source).map_err(host_error)?;
+        let mut selected = select(data, &tags)?;
+        selected.sort_by_cached_key(|(t, _)| reading_order(t));
+        let paths = selected.into_iter().map(|(_, t)| t.src.clone()).collect();
+        request.queue(p, paths)
+    })
 }
 
 /// The files an `album`, `artist` and `query` narrow a category to, by the
@@ -259,6 +264,7 @@ fn first_files<'t>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::dispatch;
     use serde_json::json;
 
     use super::*;

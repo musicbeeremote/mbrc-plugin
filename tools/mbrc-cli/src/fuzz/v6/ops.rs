@@ -498,7 +498,7 @@ mod tests {
             .iter()
             .filter_map(Value::as_str)
             .filter(|op| !SESSION_OPS.contains(op))
-            .filter(|op| matches!(action(op, &json!({})), Some(Action::Read)))
+            .filter(|op| matches!(action(op), Some(Action::Read)))
             .collect();
         let mut specced: Vec<&str> = SPECS.iter().map(|s| s.op).collect();
         specced.sort_unstable();

@@ -2,6 +2,7 @@
 
 use crate::config::Config;
 use crate::state::core_handle;
+use crate::timestamp::UnixSecs;
 
 /// Cache health surfaced to the settings panel. Field names are the MessagePack
 /// keys the host reads by (contractless resolver), so they must match the C#
@@ -88,8 +89,8 @@ pub(super) fn web_status_bytes() -> Option<Vec<u8>> {
         .map(|client| crate::ffi::dtos::PairedBrowser {
             id: client.id.into_string(),
             label: client.label,
-            paired_at: client.paired_at,
-            last_seen: client.last_seen,
+            paired_at: client.paired_at.get(),
+            last_seen: UnixSecs::or_zero(client.last_seen),
         })
         .collect();
     let status = crate::ffi::dtos::WebStatus {
