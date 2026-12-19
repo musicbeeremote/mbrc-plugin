@@ -262,6 +262,7 @@ pub fn initialize(providers: Arc<dyn Providers>, config: Config) -> MbrcResult {
             return MbrcResult::RuntimeError;
         }
     };
+    crate::logging::resume_rotation();
     *guard = Some(Runtime {
         core,
         net: None,
@@ -475,6 +476,7 @@ pub fn shutdown() -> MbrcResult {
     if let Some(runtime) = runtime {
         let core = draining.insert(runtime.core);
         core.begin_stopping();
+        crate::logging::drain_rotation(&core.workers);
         core.workers
             .track("notifications", runtime.notifications.stop());
         if let Some(net) = runtime.net {

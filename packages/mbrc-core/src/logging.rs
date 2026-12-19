@@ -15,6 +15,7 @@ use tracing_subscriber::fmt::writer::BoxMakeWriter;
 use tracing_subscriber::prelude::*;
 use tracing_subscriber::{EnvFilter, Registry, fmt, reload};
 
+static FILE_WRITER: OnceLock<Arc<RotatingWriter>> = OnceLock::new();
 static INIT: OnceLock<()> = OnceLock::new();
 
 /// Handle to the reloadable env-filter layer, so [`set_level`] can swap the
@@ -36,12 +37,24 @@ const KEEP_GENERATIONS: u32 = 3;
 /// TRACE logs the full body (no cap).
 pub const WIRE_LIST_SAMPLE: usize = 3;
 
-/// A size-capped, self-rotating log sink. On each write it counts bytes and, once
-/// the active file reaches [`MAX_LOG_BYTES`] (checked only at a line boundary so a
-/// record is never split), rolls it: `mbrc-core.log` is renamed aside, gzipped to
-/// `mbrc-core.1.log.gz` on a detached thread, older generations shift up, and a
-/// fresh active file is opened. This is what actually bounds disk use; the
-/// startup-only scheme before it did not.
+enum Rotation {
+    Paused,
+    Ready,
+    Compressing(std::thread::JoinHandle<()>),
+}
+
+pub(crate) fn resume_rotation() {
+    if let Some(writer) = FILE_WRITER.get() {
+        writer.resume();
+    }
+}
+
+pub(crate) fn drain_rotation(workers: &crate::workers::Workers) {
+    if let Some(writer) = FILE_WRITER.get() {
+        writer.drain(workers);
+    }
+}
+
 struct RotatingWriter {
     inner: Mutex<Inner>,
     path: PathBuf,
@@ -52,6 +65,7 @@ struct Inner {
     /// `None` only briefly during a roll, or if the file can't be reopened.
     file: Option<File>,
     written: u64,
+    rotation: Rotation,
 }
 
 impl RotatingWriter {
@@ -64,14 +78,30 @@ impl RotatingWriter {
             inner: Mutex::new(Inner {
                 file: Some(file),
                 written,
+                rotation: Rotation::Paused,
             }),
             path,
             max_bytes,
         });
-        if written >= max_bytes {
-            w.rotate(&mut w.lock());
-        }
         Ok(w)
+    }
+
+    fn resume(&self) {
+        let mut inner = self.lock();
+        if matches!(inner.rotation, Rotation::Paused) {
+            inner.rotation = Rotation::Ready;
+            if inner.written >= self.max_bytes {
+                self.rotate(&mut inner);
+            }
+        }
+    }
+
+    fn drain(&self, workers: &crate::workers::Workers) {
+        if let Rotation::Compressing(handle) =
+            std::mem::replace(&mut self.lock().rotation, Rotation::Paused)
+        {
+            workers.track("log-rotation", handle);
+        }
     }
 
     /// The writer state, surviving a poisoned lock.
@@ -102,6 +132,16 @@ impl RotatingWriter {
     }
 
     fn rotate(&self, inner: &mut Inner) {
+        match &inner.rotation {
+            Rotation::Paused => return,
+            Rotation::Compressing(handle) if !handle.is_finished() => return,
+            _ => {}
+        }
+        if let Rotation::Compressing(handle) =
+            std::mem::replace(&mut inner.rotation, Rotation::Ready)
+        {
+            let _ = handle.join();
+        }
         // Close the active handle first: Windows won't rename a file that is open.
         if let Some(mut f) = inner.file.take() {
             let _ = f.flush();
@@ -117,10 +157,15 @@ impl RotatingWriter {
         let _ = std::fs::remove_file(&rolling);
         if std::fs::rename(&self.path, &rolling).is_ok() {
             let dst = gz(1);
-            std::thread::spawn(move || {
-                let _ = gzip_file(&rolling, &dst);
-                let _ = std::fs::remove_file(&rolling);
-            });
+            let src = rolling.clone();
+            let target = dst.clone();
+            match std::thread::Builder::new()
+                .name("mbrc-log-rotation".into())
+                .spawn(move || compress_log(&src, &target))
+            {
+                Ok(handle) => inner.rotation = Rotation::Compressing(handle),
+                Err(_) => compress_log(&rolling, &dst),
+            }
         }
         inner.file = OpenOptions::new()
             .create(true)
@@ -160,6 +205,12 @@ pub(crate) fn log_files(storage: &str) -> Vec<PathBuf> {
         }
     }
     files
+}
+
+fn compress_log(src: &Path, dst: &Path) {
+    if gzip_file(src, dst).is_ok() {
+        let _ = std::fs::remove_file(src);
+    }
 }
 
 /// gzip `src` into `dst` (streamed, so a large rolled file never loads fully).
@@ -215,7 +266,10 @@ pub fn init(storage_path: &str) {
     // Runtime-rotating, size-capped file sink (bounds disk use). Fall back to
     // stderr only if the file can't be opened at all.
     let writer = match RotatingWriter::open(path, MAX_LOG_BYTES) {
-        Ok(rot) => BoxMakeWriter::new(move || WriterHandle(rot.clone())),
+        Ok(rot) => {
+            let _ = FILE_WRITER.set(rot.clone());
+            BoxMakeWriter::new(move || WriterHandle(rot.clone()))
+        }
         Err(_) => BoxMakeWriter::new(std::io::stderr),
     };
     let _ = tracing_subscriber::registry()
@@ -583,6 +637,32 @@ pub mod test_support {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotation_drains_before_restart_and_defers_late_writes() {
+        use std::io::Read;
+        let dir = crate::test_dir::TestDir::new("log-restart");
+        let writer = RotatingWriter::open(dir.join(LOG_FILE), 1).unwrap();
+        writer.resume();
+        writer.write_line(b"one\n").unwrap();
+        let workers = crate::workers::Workers::default();
+        writer.drain(&workers);
+        writer.write_line(b"two\n").unwrap();
+        assert!(matches!(writer.lock().rotation, Rotation::Paused));
+        assert!(workers.join(std::time::Duration::from_secs(5)).is_empty());
+        writer.resume();
+        let workers = crate::workers::Workers::default();
+        writer.drain(&workers);
+        assert!(workers.join(std::time::Duration::from_secs(5)).is_empty());
+        for (generation, expected) in [(1, "two\n"), (2, "one\n")] {
+            let file = File::open(dir.join(rolled_log_name(generation))).unwrap();
+            let mut line = String::new();
+            flate2::read::GzDecoder::new(file)
+                .read_to_string(&mut line)
+                .unwrap();
+            assert_eq!(line, expected);
+        }
+    }
 
     /// Only the second pass counts, or a test would see its lines twice.
     #[test]
