@@ -80,15 +80,19 @@ const MDNS_SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(
 /// Handle to a running networking stack. Call [`NetHandle::stop`] to shut it
 /// down and join the server thread.
 pub struct NetHandle {
-    shutdown: Arc<Notify>,
+    shutdown: tokio::sync::oneshot::Sender<()>,
     thread: JoinHandle<()>,
 }
 
 impl NetHandle {
+    pub(crate) fn request_stop(self) -> JoinHandle<()> {
+        let _ = self.shutdown.send(());
+        self.thread
+    }
+
     /// Signals the server thread to stop and wait for it to finish.
     pub fn stop(self) {
-        self.shutdown.notify_waiters();
-        if self.thread.join().is_err() {
+        if self.request_stop().join().is_err() {
             tracing::warn!("networking thread panicked during shutdown");
         }
     }
@@ -104,8 +108,7 @@ impl NetHandle {
 /// The listener could not bind, or the networking thread exited before it
 /// reached the bind.
 pub fn start(core: Arc<Core>) -> std::io::Result<NetHandle> {
-    let shutdown = Arc::new(Notify::new());
-    let shutdown_for_thread = shutdown.clone();
+    let (shutdown, shutdown_for_thread) = tokio::sync::oneshot::channel();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<std::io::Result<()>>();
 
     let thread = std::thread::Builder::new()
@@ -129,7 +132,7 @@ pub fn start(core: Arc<Core>) -> std::io::Result<NetHandle> {
 
 fn run_thread(
     core: Arc<Core>,
-    shutdown: Arc<Notify>,
+    stop: tokio::sync::oneshot::Receiver<()>,
     ready: std::sync::mpsc::Sender<std::io::Result<()>>,
 ) {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -162,6 +165,7 @@ fn run_thread(
             "command server listening"
         );
 
+        let shutdown = Arc::new(Notify::new());
         let discovery = spawn_discovery(&core, bind_ip, &shutdown);
         let mdns = spawn_mdns(&core, bind_ip, &shutdown);
         let monitor = tokio::spawn(monitor::run(core.clone(), shutdown.clone()));
@@ -177,8 +181,9 @@ fn run_thread(
 
         tokio::select! {
             _ = accept_loop(listener, core.clone()) => {}
-            _ = shutdown.notified() => tracing::info!("networking shutdown requested"),
+            _ = stop => tracing::info!("networking shutdown requested"),
         }
+        shutdown.notify_waiters();
         // First, so a MusicBee call in flight finishes while mDNS withdraws.
         core.cover_store.artists().queue().retire();
         if let Some(discovery) = discovery {
@@ -467,6 +472,14 @@ mod slow_host_tests {
     use super::*;
     use crate::config::Config;
     use crate::providers::MockProviders;
+
+    #[test]
+    fn stop_before_network_poll_is_retained() {
+        let (shutdown, mut receiver) = tokio::sync::oneshot::channel();
+        let thread = std::thread::spawn(|| {});
+        NetHandle { shutdown, thread }.stop();
+        assert_eq!(receiver.try_recv(), Ok(()));
+    }
 
     fn v6_connection(port: u16, client_id: &str) -> (TcpStream, BufReader<TcpStream>) {
         let mut writer = TcpStream::connect(("127.0.0.1", port)).unwrap();

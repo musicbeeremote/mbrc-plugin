@@ -7,35 +7,26 @@
 //! a play-state change is never handled after the track change that followed it.
 
 use std::sync::mpsc;
-use std::time::Duration;
 
 use crate::ffi::types::NotificationType;
-
-/// How long a shutdown waits for queued notifications before leaving them.
-const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 type Notification = (NotificationType, Option<String>);
 
 /// The handle MusicBee's notifications are pushed through.
 pub struct NotificationQueue {
     sender: mpsc::Sender<Notification>,
-    drained: mpsc::Receiver<()>,
+    thread: std::thread::JoinHandle<()>,
 }
 
 impl NotificationQueue {
     /// Starts the worker that runs `handle` once per notification, in order.
-    ///
-    /// `handle` is dropped before the worker reports itself drained, so whatever
-    /// it holds is released by the time [`NotificationQueue::stop`] returns.
-    ///
     /// # Errors
     /// The worker thread could not be started.
     pub fn start(
         mut handle: impl FnMut(NotificationType, Option<String>) + Send + 'static,
     ) -> std::io::Result<Self> {
         let (sender, receiver) = mpsc::channel::<Notification>();
-        let (drained_tx, drained) = mpsc::channel();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("mbrc-notifications".into())
             .spawn(move || {
                 for (kind, path) in receiver {
@@ -46,10 +37,8 @@ impl NotificationQueue {
                         tracing::warn!(?kind, "notification dropped after a panic");
                     }
                 }
-                drop(handle);
-                let _ = drained_tx.send(());
             })?;
-        Ok(Self { sender, drained })
+        Ok(Self { sender, thread })
     }
 
     /// Queues a notification for the worker and returns at once.
@@ -58,15 +47,9 @@ impl NotificationQueue {
         let _ = self.sender.send((kind, path));
     }
 
-    /// Takes no more notifications and waits up to `DRAIN_GRACE` for the queued ones.
-    ///
-    /// Bounded because a host call stuck behind a closing MusicBee must not hold
-    /// up the close; the worker finishes on its own if it outlasts the grace.
-    pub fn stop(self) {
+    pub fn stop(self) -> std::thread::JoinHandle<()> {
         drop(self.sender);
-        if let Err(mpsc::RecvTimeoutError::Timeout) = self.drained.recv_timeout(DRAIN_GRACE) {
-            tracing::warn!("notifications still being handled at shutdown");
-        }
+        self.thread
     }
 }
 
@@ -99,7 +82,7 @@ mod tests {
                 Some(raw.to_string()),
             );
         }
-        queue.stop();
+        queue.stop().join().unwrap();
         let expected: Vec<_> = (0..=15).map(|raw| (raw, Some(raw.to_string()))).collect();
         assert_eq!(*seen.lock().unwrap(), expected);
     }
@@ -116,7 +99,7 @@ mod tests {
         queue.push(NotificationType::PlayStateChanged, None);
         release.wait();
         release.wait();
-        queue.stop();
+        queue.stop().join().unwrap();
     }
 
     #[test]
@@ -124,7 +107,7 @@ mod tests {
         let (queue, seen) = recording_queue(Some(NotificationType::TrackChanged));
         queue.push(NotificationType::TrackChanged, None);
         queue.push(NotificationType::PlayStateChanged, None);
-        queue.stop();
+        queue.stop().join().unwrap();
         let kinds: Vec<i32> = seen.lock().unwrap().iter().map(|(k, _)| *k).collect();
         assert_eq!(kinds, vec![NotificationType::PlayStateChanged as i32]);
     }
@@ -138,7 +121,7 @@ mod tests {
         })
         .unwrap();
         queue.push(NotificationType::TrackChanged, None);
-        queue.stop();
+        queue.stop().join().unwrap();
         assert_eq!(Arc::strong_count(&held), 1);
     }
 }

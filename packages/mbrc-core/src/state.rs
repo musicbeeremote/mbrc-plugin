@@ -218,7 +218,15 @@ struct Runtime {
     notifications: NotificationQueue,
 }
 
+static LIFECYCLE: Mutex<Option<Arc<Core>>> = Mutex::new(None);
 static STATE: Mutex<Option<Runtime>> = Mutex::new(None);
+
+fn begin_transition() -> Option<MutexGuard<'static, Option<Arc<Core>>>> {
+    LIFECYCLE
+        .try_lock()
+        .ok()
+        .filter(|pending| pending.is_none())
+}
 
 fn lock() -> MutexGuard<'static, Option<Runtime>> {
     // A poisoned lock only means a prior panic; the state is still usable.
@@ -230,6 +238,9 @@ fn lock() -> MutexGuard<'static, Option<Runtime>> {
 /// Stores the initialized core. `AlreadyInitialized` if called again without an
 /// intervening `shutdown`.
 pub fn initialize(providers: Arc<dyn Providers>, config: Config) -> MbrcResult {
+    let Some(_transition) = begin_transition() else {
+        return MbrcResult::RuntimeError;
+    };
     let mut guard = lock();
     if guard.is_some() {
         return MbrcResult::AlreadyInitialized;
@@ -457,26 +468,39 @@ const WORKERS_JOIN_WAIT: std::time::Duration = std::time::Duration::from_secs(5)
 /// The runtime is taken out first, so the teardown waits below never hold the
 /// state lock a MusicBee notification needs to return.
 pub fn shutdown() -> MbrcResult {
-    let Some(runtime) = lock().take() else {
+    let Ok(mut draining) = LIFECYCLE.try_lock() else {
+        return MbrcResult::RuntimeError;
+    };
+    let runtime = lock().take();
+    if let Some(runtime) = runtime {
+        let core = draining.insert(runtime.core);
+        core.begin_stopping();
+        core.workers
+            .track("notifications", runtime.notifications.stop());
+        if let Some(net) = runtime.net {
+            broadcast_server_shutdown(core);
+            core.workers.track("network", net.request_stop());
+        }
+    }
+    let Some(core) = draining.as_ref() else {
         return MbrcResult::NotInitialized;
     };
-    runtime.core.begin_stopping();
-    runtime.notifications.stop();
-    if let Some(net) = runtime.net {
-        broadcast_server_shutdown(&runtime.core);
-        net.stop();
-    }
-    let still_running = runtime.core.workers.join(WORKERS_JOIN_WAIT);
+    let still_running = core.workers.join(WORKERS_JOIN_WAIT);
     if !still_running.is_empty() {
         tracing::warn!(?still_running, "background work still running at shutdown");
+        return MbrcResult::RuntimeError;
     }
     crate::diagnostics::capture::stop_watchdogs();
-    runtime.core.session.close();
+    core.session.close();
+    *draining = None;
     MbrcResult::Ok
 }
 
 /// Starts the TCP server + discovery responder.
 pub fn start_networking() -> MbrcResult {
+    let Some(_transition) = begin_transition() else {
+        return MbrcResult::RuntimeError;
+    };
     let mut guard = lock();
     let Some(runtime) = guard.as_mut() else {
         return MbrcResult::NotInitialized;
@@ -501,6 +525,9 @@ pub fn start_networking() -> MbrcResult {
 
 /// Stops the TCP server + discovery responder (leaves the core initialized).
 pub fn stop_networking() -> MbrcResult {
+    let Some(_transition) = begin_transition() else {
+        return MbrcResult::RuntimeError;
+    };
     let mut guard = lock();
     let Some(runtime) = guard.as_mut() else {
         return MbrcResult::NotInitialized;
@@ -509,8 +536,10 @@ pub fn stop_networking() -> MbrcResult {
         Some(net) => {
             // Before the join inside `stop`: this is the call the host makes
             // first, so it is the one that has to release the long blocking work.
-            runtime.core.begin_stopping();
-            broadcast_server_shutdown(&runtime.core);
+            let core = runtime.core.clone();
+            core.begin_stopping();
+            drop(guard);
+            broadcast_server_shutdown(&core);
             net.stop();
             MbrcResult::Ok
         }

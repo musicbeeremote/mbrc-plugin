@@ -6,7 +6,10 @@
 //! makes the next core's open wait. Long jobs check `Core::is_stopping` and end
 //! early, so the wait is short in practice and bounded either way.
 
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -21,6 +24,7 @@ struct Worker {
 /// The core's background threads, joined at shutdown.
 #[derive(Default)]
 pub struct Workers {
+    closed: AtomicBool,
     running: Mutex<Vec<Worker>>,
 }
 
@@ -29,7 +33,10 @@ impl Workers {
     /// could not be started.
     pub fn spawn(&self, name: &'static str, work: impl FnOnce() + Send + 'static) -> bool {
         let mut running = self.lock();
-        running.retain(|w| !w.handle.is_finished());
+        if self.closed.load(Ordering::Acquire) {
+            return false;
+        }
+        Self::reap(&mut running);
         match std::thread::Builder::new()
             .name(format!("mbrc-{name}"))
             .spawn(work)
@@ -48,20 +55,28 @@ impl Workers {
     /// Waits up to `within` for every worker started so far, returning the
     /// names of those still running when it gave up.
     pub fn join(&self, within: Duration) -> Vec<&'static str> {
-        let workers = std::mem::take(&mut *self.lock());
         let deadline = Instant::now() + within;
-        let mut still_running = Vec::new();
-        for worker in workers {
-            while !worker.handle.is_finished() && Instant::now() < deadline {
-                std::thread::sleep(JOIN_POLL);
+        loop {
+            {
+                let mut running = self.lock();
+                self.closed.store(true, Ordering::Release);
+                Self::reap(&mut running);
+                if running.is_empty() || Instant::now() >= deadline {
+                    return running.iter().map(|worker| worker.name).collect();
+                }
             }
-            if worker.handle.is_finished() {
-                let _ = worker.handle.join();
-            } else {
-                still_running.push(worker.name);
-            }
+            std::thread::sleep(JOIN_POLL);
         }
-        still_running
+    }
+
+    pub(crate) fn track(&self, name: &'static str, handle: JoinHandle<()>) {
+        self.lock().push(Worker { name, handle });
+    }
+
+    fn reap(running: &mut Vec<Worker>) {
+        for worker in running.extract_if(.., |worker| worker.handle.is_finished()) {
+            let _ = worker.handle.join();
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Worker>> {
@@ -102,7 +117,10 @@ mod tests {
         let started = Instant::now();
         assert_eq!(workers.join(Duration::from_millis(100)), ["slow"]);
         assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(!workers.spawn("late", || {}));
+        assert_eq!(workers.join(Duration::ZERO), ["slow"]);
         release.store(true, Ordering::SeqCst);
+        assert!(workers.join(Duration::from_secs(2)).is_empty());
     }
 
     #[test]
