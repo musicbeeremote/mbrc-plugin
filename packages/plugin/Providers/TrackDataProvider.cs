@@ -460,13 +460,9 @@ namespace MusicBeePlugin.Providers
 
         #region Tag Operations
 
-        public bool SetTrackTag(string fileUrl, string tagName, string value)
+        public bool SetTrackTag(string fileUrl, int field, string value)
         {
-            var metadataType = GetMetaDataTypeFromTagName(tagName);
-            if (metadataType == null)
-                return false;
-
-            return _api.Library_SetFileTag(fileUrl, metadataType.Value, value);
+            return _api.Library_SetFileTag(fileUrl, (Plugin.MetaDataType)field, value);
         }
 
         public bool CommitTrackTags(string fileUrl)
@@ -554,33 +550,6 @@ namespace MusicBeePlugin.Providers
             return success && results != null && results.Length > index
                 ? results[index]
                 : string.Empty;
-        }
-
-        private static Plugin.MetaDataType? GetMetaDataTypeFromTagName(string tagName)
-        {
-            switch (tagName)
-            {
-                case "TrackTitle":
-                    return Plugin.MetaDataType.TrackTitle;
-                case "Artist":
-                    return Plugin.MetaDataType.Artist;
-                case "Album":
-                    return Plugin.MetaDataType.Album;
-                case "AlbumArtist":
-                    return Plugin.MetaDataType.AlbumArtist;
-                case "Genre":
-                    return Plugin.MetaDataType.Genre;
-                case "Year":
-                    return Plugin.MetaDataType.Year;
-                case "Composer":
-                    return Plugin.MetaDataType.Composer;
-                case "Comment":
-                    return Plugin.MetaDataType.Comment;
-                case "Lyrics":
-                    return Plugin.MetaDataType.Lyrics;
-                default:
-                    return null;
-            }
         }
 
         #endregion

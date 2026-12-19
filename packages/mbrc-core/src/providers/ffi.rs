@@ -164,11 +164,11 @@ impl TrackHost for FfiProviders {
         self.callbacks
             .execute_command(CommandType::SetLfmRating, &SetLfmRatingParams { status })
     }
-    fn set_tag(&self, tag: &str, value: &str) -> HostResult<()> {
+    fn set_tag(&self, field: i32, value: &str) -> HostResult<()> {
         self.callbacks.execute_command(
             CommandType::NowPlayingTagChange,
             &TagChangeParams {
-                tag: tag.to_string(),
+                field,
                 value: value.to_string(),
             },
         )

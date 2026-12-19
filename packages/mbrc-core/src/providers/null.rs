@@ -104,7 +104,7 @@ impl TrackHost for NullProviders {
     fn set_lfm_rating(&self, _status: LastfmStatus) -> HostResult<()> {
         Ok(())
     }
-    fn set_tag(&self, _tag: &str, _value: &str) -> HostResult<()> {
+    fn set_tag(&self, _field: i32, _value: &str) -> HostResult<()> {
         Ok(())
     }
     fn now_playing_synced_lyrics(&self) -> HostResult<Lyrics> {

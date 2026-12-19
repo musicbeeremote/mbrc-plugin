@@ -207,7 +207,7 @@ impl TrackHost for FixtureProviders {
     fn set_lfm_rating(&self, _s: LastfmStatus) -> HostResult<()> {
         Ok(())
     }
-    fn set_tag(&self, _t: &str, _v: &str) -> HostResult<()> {
+    fn set_tag(&self, _field: i32, _v: &str) -> HostResult<()> {
         Ok(())
     }
     fn now_playing_synced_lyrics(&self) -> HostResult<Lyrics> {

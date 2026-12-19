@@ -152,7 +152,9 @@ pub fn tag_change(data: &Value, p: &dyn Providers) -> HandlerResult {
     if tag.is_empty() {
         return Err("tagchange missing 'tag'".to_string());
     }
-    p.set_tag(tag, value)?;
+    let field = crate::tag_fields::v4_field(tag)
+        .ok_or_else(|| "execute_command NowPlayingTagChange: MusicBee declined".to_owned())?;
+    p.set_tag(field, value)?;
     frame_dto("nowplayingdetails", &p.track_details()?)
 }
 
@@ -267,8 +269,25 @@ mod tests {
     fn tag_change_requires_tag_and_replies_details() {
         let m = MockProviders::default();
         assert!(tag_change(&json!({"value": "x"}), &m).is_err());
-        let out = tag_change(&json!({"tag": "artist", "value": "New"}), &m).unwrap();
-        assert_eq!(out[0].0, "nowplayingdetails");
-        assert!(m.recorded().contains(&"set_tag(artist,New)".to_string()));
+        for name in ["artist", "Title", "Album Artist", "Artist ", "Rating"] {
+            assert!(tag_change(&json!({"tag": name, "value": "New"}), &m).is_err());
+        }
+        assert!(m.recorded().is_empty());
+        for (name, field) in [
+            ("TrackTitle", 65),
+            ("Artist", 32),
+            ("Album", 30),
+            ("AlbumArtist", 31),
+            ("Genre", 59),
+            ("Year", 88),
+            ("Composer", 43),
+            ("Comment", 44),
+            ("Lyrics", 114),
+        ] {
+            let m = MockProviders::default();
+            let out = tag_change(&json!({"tag": name, "value": "New"}), &m).unwrap();
+            assert_eq!(out[0].0, "nowplayingdetails");
+            assert_eq!(m.recorded()[0], format!("set_tag({field},New)"));
+        }
     }
 }

@@ -151,6 +151,21 @@ pub fn holds_separated<'a>(values: impl IntoIterator<Item = &'a str>) -> bool {
     values.into_iter().any(|v| v.contains([';', '\0']))
 }
 
+pub(crate) fn v4_field(name: &str) -> Option<i32> {
+    Some(match name {
+        "TrackTitle" => 65,
+        "Artist" => DISPLAY_ARTIST,
+        "Album" => 30,
+        "AlbumArtist" => 31,
+        "Genre" => 59,
+        "Year" => 88,
+        "Composer" => 43,
+        "Comment" => 44,
+        "Lyrics" => 114,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -141,14 +141,7 @@ namespace MusicBeePlugin.Providers
 
         // Tag Operations
 
-        /// <summary>
-        ///     Sets a tag value for a track.
-        /// </summary>
-        /// <param name="fileUrl">Track file URL</param>
-        /// <param name="tagName">Tag name to modify</param>
-        /// <param name="value">New value for the tag</param>
-        /// <returns>True if successful</returns>
-        bool SetTrackTag(string fileUrl, string tagName, string value);
+        bool SetTrackTag(string fileUrl, int field, string value);
 
         /// <summary>The playing file's path and the given fields' values, in order.</summary>
         PathTags GetNowPlayingTags(List<int> fields);
