@@ -23,6 +23,7 @@ pub struct MockProviders {
     pub output_devices: OutputDevices,
     pub position: PlaybackPositionResponse,
     pub track_info: TrackInfo,
+    pub read_track: Option<Box<dyn Fn() -> HostResult<TrackInfo> + Send + Sync>>,
     pub track_details: TrackDetails,
     pub cover: Cover,
     pub lyrics: Lyrics,
@@ -179,7 +180,9 @@ impl TrackHost for MockProviders {
     }
     fn track_info(&self) -> HostResult<TrackInfo> {
         self.record("track_info");
-        Ok(self.track_info.clone())
+        self.read_track
+            .as_ref()
+            .map_or_else(|| Ok(self.track_info.clone()), |read| read())
     }
     fn track_details(&self) -> HostResult<TrackDetails> {
         self.record("track_details");

@@ -30,15 +30,27 @@ pub fn on_notification(core: &Core, ntype: NotificationType) -> (Vec<String>, Ve
     // Write side: refresh only the slice this notification touches. Position is
     // never cached, so it has no refresh here.
     match ntype {
-        NotificationType::TrackChanged => core.now_playing.refresh_track_bundle(),
+        NotificationType::TrackChanged => {
+            if !core.now_playing.refresh_track_bundle() {
+                return (Vec::new(), Vec::new());
+            }
+        }
         NotificationType::PlayStateChanged
         | NotificationType::VolumeLevelChanged
         | NotificationType::VolumeMuteChanged
         | NotificationType::StopAfterCurrentChanged
         | NotificationType::ShuffleChanged
         | NotificationType::RepeatChanged => core.now_playing.refresh_player(),
-        NotificationType::NowPlayingLyricsReady => core.now_playing.refresh_lyrics(),
-        NotificationType::NowPlayingArtworkReady => core.now_playing.refresh_cover(),
+        NotificationType::NowPlayingLyricsReady => {
+            if !core.now_playing.refresh_lyrics() {
+                return (Vec::new(), Vec::new());
+            }
+        }
+        NotificationType::NowPlayingArtworkReady => {
+            if !core.now_playing.refresh_cover() {
+                return (Vec::new(), Vec::new());
+            }
+        }
         // These touch no now-playing slice. The metadata cache is maintained in
         // `state::handle_notification`, which owns the `Arc<Core>`.
         NotificationType::NowPlayingListChanged

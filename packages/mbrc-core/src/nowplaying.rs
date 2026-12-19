@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use crate::protocol::messages::{
     Cover, LastfmStatus, Lyrics, PlayerState, TrackDetails, TrackInfo,
 };
+use crate::providers::HostResult;
 use crate::providers::prelude::*;
 
 /// The cached snapshot. Every field mirrors what the shipped plugin would return
@@ -43,6 +44,8 @@ pub struct NowPlayingCache {
     providers: Arc<dyn Providers>,
     state: RwLock<NowPlaying>,
     seeded: AtomicBool,
+    track_generation: AtomicU64,
+    seed: Mutex<()>,
     queue: Mutex<()>,
     list_version: AtomicU64,
     /// Drawn at start-up, so a `version` read before a restart never matches one after.
@@ -55,6 +58,8 @@ impl NowPlayingCache {
             providers,
             state: RwLock::new(NowPlaying::default()),
             seeded: AtomicBool::new(false),
+            track_generation: AtomicU64::new(0),
+            seed: Mutex::new(()),
             queue: Mutex::new(()),
             list_version: AtomicU64::new(0),
             instance: crate::library_changes::new_epoch(),
@@ -108,43 +113,87 @@ impl NowPlayingCache {
     /// Full refresh: every cached field. Startup seed and a belt-and-braces
     /// resync. Marks the cache seeded.
     pub fn refresh_all(&self) {
-        self.refresh_track_fields(self.providers.player_state().ok());
+        self.refresh_bundle(true);
+    }
+
+    pub(crate) fn invalidate_track(&self) {
+        self.track_generation.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn generation(&self) -> u64 {
+        self.track_generation.load(Ordering::Acquire)
+    }
+
+    pub fn refresh_track_bundle(&self) -> bool {
+        self.refresh_bundle(!self.seeded.load(Ordering::Acquire))
+    }
+
+    fn refresh_bundle(&self, refresh_player: bool) -> bool {
+        let generation = self
+            .track_generation
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1);
+        if refresh_player {
+            self.refresh_player();
+        }
+        let fetched = self.fetch_track();
+        let mut state = self.write();
+        if self.generation() != generation {
+            return false;
+        }
+        let Some(fetched) = fetched else {
+            self.seeded.store(false, Ordering::Release);
+            return false;
+        };
+        state.take(fetched);
         self.seeded.store(true, Ordering::Release);
+        true
     }
 
-    /// Track-scoped refresh (MusicBee `TrackChanged`): everything that changes
-    /// with the track. Cover/lyrics may still be empty here if MusicBee hasn't
-    /// finished fetching them - the `*Ready` notifications refresh them later.
-    pub fn refresh_track_bundle(&self) {
-        self.refresh_track_fields(None);
-    }
-
-    /// Refreshes every track-scoped field, and `player` when given, under one
-    /// write so a reader never sees half of it.
-    fn refresh_track_fields(&self, player: Option<PlayerState>) {
-        let p = &*self.providers;
+    fn fetch_track(&self) -> Option<Fetched> {
+        let p = self.providers.as_ref();
+        let track_info = p.track_info().ok()?;
         let fetched = Fetched {
-            track_info: p.track_info().ok(),
+            track_info,
             track_details: p.track_details().ok(),
             rating: p.rating().ok(),
             lfm: p.lfm_rating().ok(),
             cover: p.cover().ok(),
             lyrics: p.lyrics().ok(),
-            player,
         };
-        self.write().take(fetched);
+        same_song(&p.track_info().ok()?, &fetched.track_info).then_some(fetched)
     }
 
-    /// Refreshes the cover slice (MusicBee `NowPlayingArtworkReady`).
-    pub fn refresh_cover(&self) {
-        let cover = self.providers.cover().ok();
-        set(&mut self.write().cover, cover);
+    fn refresh_field<T>(
+        &self,
+        fetch: impl FnOnce(&dyn Providers) -> HostResult<T>,
+        field: impl FnOnce(&mut NowPlaying) -> &mut T,
+    ) -> bool {
+        let generation = self.generation();
+        let p = self.providers.as_ref();
+        let Ok(before) = p.track_info() else {
+            return false;
+        };
+        let Ok(value) = fetch(p) else {
+            return false;
+        };
+        if !p.track_info().is_ok_and(|after| same_song(&before, &after)) {
+            return false;
+        }
+        let mut state = self.write();
+        if generation != self.generation() || !same_song(&state.track_info, &before) {
+            return false;
+        }
+        *field(&mut state) = value;
+        true
     }
 
-    /// Refreshes the lyrics slice (MusicBee `NowPlayingLyricsReady`).
-    pub fn refresh_lyrics(&self) {
-        let lyrics = self.providers.lyrics().ok();
-        set(&mut self.write().lyrics, lyrics);
+    pub fn refresh_cover(&self) -> bool {
+        self.refresh_field(|p| p.cover(), |state| &mut state.cover)
+    }
+
+    pub fn refresh_lyrics(&self) -> bool {
+        self.refresh_field(|p| p.lyrics(), |state| &mut state.lyrics)
     }
 
     /// Refreshes the whole player slice (play-state/volume/mute notifications and
@@ -198,11 +247,12 @@ impl NowPlayingCache {
         self.read().player.clone()
     }
 
-    /// Fills a cold cache on first read. Idempotent; a benign race just refreshes
-    /// twice once.
     fn ensure_seeded(&self) {
         if !self.seeded.load(Ordering::Acquire) {
-            self.refresh_all();
+            let _seed = self.seed.lock().unwrap_or_else(|e| e.into_inner());
+            if !self.seeded.load(Ordering::Acquire) {
+                self.refresh_all();
+            }
         }
     }
 
@@ -214,16 +264,56 @@ impl NowPlayingCache {
     }
 }
 
+pub(crate) struct PlayingSnapshot<'a> {
+    pub track: TrackInfo,
+    pub lfm: LastfmStatus,
+    pub artwork: String,
+    source: Option<(&'a NowPlayingCache, u64)>,
+}
+
+impl<'a> PlayingSnapshot<'a> {
+    pub fn read(cache: Option<&'a NowPlayingCache>, p: &dyn Providers) -> HostResult<Self> {
+        let Some(cache) = cache else {
+            return Ok(Self {
+                track: p.track_info()?,
+                lfm: p.lfm_rating()?,
+                artwork: String::new(),
+                source: None,
+            });
+        };
+        cache.ensure_seeded();
+        let state = cache.read();
+        Ok(Self {
+            track: state.track_info.clone(),
+            lfm: state.lfm,
+            artwork: state.cover.cover.clone(),
+            source: Some((cache, cache.generation())),
+        })
+    }
+
+    pub fn still_playing(&self, current: &TrackInfo) -> bool {
+        let matches = same_song(&self.track, current);
+        if let Some((cache, generation)) = self.source {
+            if cache.generation() != generation {
+                return false;
+            }
+            if !matches {
+                cache.seeded.store(false, Ordering::Release);
+            }
+        }
+        matches
+    }
+}
+
 /// What one track-scoped refresh read from the host; `None` where a call failed.
 #[derive(Default)]
 struct Fetched {
-    track_info: Option<TrackInfo>,
+    track_info: TrackInfo,
     track_details: Option<TrackDetails>,
     rating: Option<String>,
     lfm: Option<LastfmStatus>,
     cover: Option<Cover>,
     lyrics: Option<Lyrics>,
-    player: Option<PlayerState>,
 }
 
 impl NowPlaying {
@@ -233,17 +323,13 @@ impl NowPlaying {
     /// track has changed it clears instead, so the new track never shows the
     /// last one's cover, lyrics, rating or details until its own arrive.
     fn take(&mut self, fetched: Fetched) {
-        let moved_on = fetched
-            .track_info
-            .as_ref()
-            .is_some_and(|t| !same_song(t, &self.track_info));
-        set(&mut self.track_info, fetched.track_info);
+        let moved_on = !same_song(&fetched.track_info, &self.track_info);
+        self.track_info = fetched.track_info;
         settle(&mut self.track_details, fetched.track_details, moved_on);
         settle(&mut self.rating, fetched.rating, moved_on);
         settle(&mut self.lfm, fetched.lfm, moved_on);
         settle(&mut self.cover, fetched.cover, moved_on);
         settle(&mut self.lyrics, fetched.lyrics, moved_on);
-        set(&mut self.player, fetched.player);
     }
 }
 
@@ -300,7 +386,7 @@ mod tests {
     fn a_failed_read_after_a_track_change_clears_rather_than_keeps() {
         let mut s = on_track("a.mp3");
         s.take(Fetched {
-            track_info: Some(on_track("b.mp3").track_info),
+            track_info: on_track("b.mp3").track_info,
             ..Default::default()
         });
         assert_eq!(s.track_info.path, "b.mp3");
@@ -318,7 +404,7 @@ mod tests {
             ..s.track_info.clone()
         };
         s.take(Fetched {
-            track_info: Some(next),
+            track_info: next,
             ..Default::default()
         });
         assert_eq!(s.cover.cover, "");
@@ -328,21 +414,120 @@ mod tests {
     fn a_failed_read_on_the_same_track_keeps_what_it_had() {
         let mut s = on_track("a.mp3");
         s.take(Fetched {
-            track_info: Some(on_track("a.mp3").track_info),
+            track_info: on_track("a.mp3").track_info,
             ..Default::default()
         });
         assert_eq!(s.cover.cover, "art of a.mp3");
         assert_eq!(s.rating, "4");
-
-        s.take(Fetched::default());
-        assert_eq!(
-            s.cover.cover, "art of a.mp3",
-            "an unknown track keeps what it had"
-        );
     }
 
     fn cache_with(m: MockProviders) -> NowPlayingCache {
         NowPlayingCache::new(Arc::new(m))
+    }
+
+    #[test]
+    fn failed_identity_read_preserves_the_entire_previous_track() {
+        let cache = cache_with(MockProviders {
+            read_track: Some(Box::new(|| {
+                Err(crate::providers::HostError::Failed(String::new()))
+            })),
+            cover: on_track("b.mp3").cover,
+            ..Default::default()
+        });
+        *cache.write() = on_track("a.mp3");
+        assert!(!cache.refresh_track_bundle());
+        let state = cache.read();
+        assert_eq!(state.track_info.path, "a.mp3");
+        assert_eq!(state.cover.cover, "art of a.mp3");
+        assert_eq!(state.rating, "4");
+    }
+
+    #[test]
+    fn a_stream_switch_during_refresh_discards_the_bundle() {
+        let first = AtomicBool::new(true);
+        let cache = cache_with(MockProviders {
+            read_track: Some(Box::new(move || {
+                Ok(TrackInfo {
+                    path: "https://radio.example/live".into(),
+                    title: if first.swap(false, Ordering::Relaxed) {
+                        "A"
+                    } else {
+                        "B"
+                    }
+                    .into(),
+                    ..Default::default()
+                })
+            })),
+            rating: "3".into(),
+            ..Default::default()
+        });
+        assert!(!cache.refresh_track_bundle());
+        assert_eq!(cache.read().rating, "");
+        assert!(cache.refresh_track_bundle());
+        assert_eq!(cache.read().track_info.title, "B");
+    }
+
+    #[test]
+    fn a_late_refresh_cannot_replace_a_newer_track() {
+        let (entered, started) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let wait = Mutex::new(wait);
+        let call = AtomicU64::new(0);
+        let cache = cache_with(MockProviders {
+            read_track: Some(Box::new(move || {
+                let n = call.fetch_add(1, Ordering::Relaxed);
+                if n == 0 {
+                    entered.send(()).unwrap();
+                    wait.lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_secs(5))
+                        .unwrap();
+                }
+                Ok(on_track(if matches!(n, 0 | 3) { "a.mp3" } else { "b.mp3" }).track_info)
+            })),
+            ..Default::default()
+        });
+        std::thread::scope(|scope| {
+            let earlier = scope.spawn(|| cache.refresh_track_bundle());
+            started
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            assert!(cache.refresh_track_bundle());
+            release.send(()).unwrap();
+            assert!(!earlier.join().unwrap());
+        });
+        assert_eq!(cache.read().track_info.path, "b.mp3");
+    }
+
+    #[test]
+    fn artwork_and_lyrics_are_ignored_until_their_track_is_current() {
+        let cache = cache_with(MockProviders {
+            track_info: on_track("b.mp3").track_info,
+            cover: on_track("b.mp3").cover,
+            lyrics: Lyrics {
+                lyrics: "B".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        *cache.write() = on_track("a.mp3");
+        assert!(!cache.refresh_cover());
+        assert!(!cache.refresh_lyrics());
+        assert_eq!(cache.read().cover.cover, "art of a.mp3");
+        assert!(cache.read().lyrics.lyrics.is_empty());
+    }
+
+    #[test]
+    fn queued_track_changes_invalidate_an_in_flight_artwork_read() {
+        let cache = cache_with(MockProviders::default());
+        assert!(!cache.refresh_field(
+            |_| {
+                cache.invalidate_track();
+                Ok(on_track("a.mp3").cover)
+            },
+            |s| &mut s.cover
+        ));
+        assert!(cache.read().cover.cover.is_empty());
     }
 
     #[test]

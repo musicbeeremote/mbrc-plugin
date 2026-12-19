@@ -17,7 +17,7 @@ use super::{
     Ctx, OpResult, V6Error, host_error, i32_saturating, opt_bool, reply, req_i64, req_str, track,
 };
 use crate::cover::store::CoverStore;
-use crate::nowplaying::NowPlayingCache;
+use crate::nowplaying::{NowPlayingCache, PlayingSnapshot};
 use crate::protocol::messages::{
     LastfmStatus, PlaybackPositionResponse, TrackDetails, TrackInfo, TrackTags,
 };
@@ -67,13 +67,8 @@ fn state(
     now_playing: Option<&NowPlayingCache>,
     store: Option<&CoverStore>,
 ) -> OpResult {
-    let (playing, lfm) = match now_playing {
-        Some(c) => (c.track_info(), c.lfm()),
-        None => (
-            p.track_info().map_err(host_error)?,
-            p.lfm_rating().map_err(host_error)?,
-        ),
-    };
+    let snapshot = PlayingSnapshot::read(now_playing, p).map_err(host_error)?;
+    let playing = &snapshot.track;
     let tags = if playing.path.is_empty() {
         None
     } else {
@@ -82,14 +77,14 @@ fn state(
             .into_iter()
             .next()
             .map(|mut tags| {
-                take_playing_tags(&mut tags, &playing);
+                take_playing_tags(&mut tags, playing);
                 tags
             })
     };
     let position = Position::of(&p.playback_position().map_err(host_error)?);
     let track = tags.as_ref().map(|tags| {
-        let artwork = now_playing.map(|c| c.cover().cover).unwrap_or_default();
-        let hash = track::playing_cover_hash(&track::Covers::new(store, p), tags, &artwork);
+        let hash =
+            track::playing_cover_hash(&track::Covers::new(store, p), tags, &snapshot.artwork);
         let images = store.map(CoverStore::artists);
         let mut track = track::Track::live(tags, hash, track::Credits::All(images));
         track.duration_ms = position.duration_ms.or(track.duration_ms);
@@ -100,11 +95,17 @@ fn state(
     } else {
         None
     };
+    if !snapshot.still_playing(&p.track_info().map_err(host_error)?) {
+        return Err(V6Error::new(
+            ErrorCode::StaleTrack,
+            "the playing track changed during the read",
+        ));
+    }
     reply(&State {
         track,
         list_order,
         position,
-        lfm_status: lfm.v6_name(),
+        lfm_status: snapshot.lfm.v6_name(),
     })
 }
 
@@ -535,6 +536,26 @@ mod tests {
         assert_eq!(v["type"], "synced");
         assert_eq!(v["lines"].as_array().unwrap().len(), 1);
         assert_eq!(v["lines"][0]["text"], "real line");
+    }
+
+    #[test]
+    fn state_rejects_a_switch_during_live_reads_and_reseeds_on_retry() {
+        let reads = std::sync::atomic::AtomicUsize::new(0);
+        let m = std::sync::Arc::new(MockProviders {
+            read_track: Some(Box::new(move || {
+                let n = reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Ok(TrackInfo {
+                    path: if n < 2 { "a.mp3" } else { "b.mp3" }.into(),
+                    ..Default::default()
+                })
+            })),
+            ..Default::default()
+        });
+        let cache = NowPlayingCache::new(m.clone());
+        let result = state(&json!({}), m.as_ref(), Some(&cache), None);
+        assert_eq!(result.unwrap_err().code, ErrorCode::StaleTrack);
+        state(&json!({}), m.as_ref(), Some(&cache), None).unwrap();
+        assert_eq!(cache.track_info().path, "b.mp3");
     }
 
     #[test]

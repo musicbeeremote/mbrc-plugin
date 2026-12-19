@@ -516,7 +516,7 @@ Each code has a **retry class**, which is what a client's control flow should br
 | `forbidden` | Party Mode is on and this client's role does not allow the op, and the message names the capability it needs; or the device is not allowed to [close MusicBee, sleep or shut down](#auto-shutdown) the PC | never, until the role changes |
 | `not_found` | the requested resource does not exist (e.g. an unknown cover hash) | never; re-read what points at it |
 | `stale_list` | the queue changed during a page read or a supplied queue or playlist `version` expired | after re-reading it |
-| `stale_track` | a write named a track that is no longer the one playing; nothing was written | after re-reading what plays |
+| `stale_track` | the track changed during a `now_playing_state` read or a write named a previous track. No write was applied | after re-reading what plays |
 | `precondition_failed` | something has to change first: no last.fm account for scrobbling, a playlist that cannot be edited, a file MusicBee will not write, or MusicBee declined the request | not as it is; show the message |
 | `unavailable` | out of reach for now: the library index is being built, or the plugin cannot reach MusicBee | later, with backoff |
 | `internal_error` | an unexpected host/plugin failure: MusicBee threw, or its answer could not be read | at most once |

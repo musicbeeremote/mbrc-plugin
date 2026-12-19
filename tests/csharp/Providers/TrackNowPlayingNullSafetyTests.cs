@@ -30,6 +30,26 @@ namespace MusicBeeRemote.Core.Tests.Providers
         }
 
         [Fact]
+        public void TrackInfoKeepsThePathUsedForTheTagRead()
+        {
+            var api = NothingPlaying();
+            var current = "a.mp3";
+            api.NowPlaying_GetFileUrl = () => current;
+            api.Library_GetFileTags = (string path, Plugin.MetaDataType[] fields, out string[] results) =>
+            {
+                results = new string[fields.Length];
+                results[1] = path;
+                current = "b.mp3";
+                return true;
+            };
+
+            var track = new TrackDataProvider(api).GetNowPlayingTrackInfo();
+
+            track.title.Should().Be("a.mp3");
+            track.path.Should().Be(track.title);
+        }
+
+        [Fact]
         public void GetNowPlayingTrackDetails_NothingPlaying_ReturnsEmptyStrings()
         {
             var details = new TrackDataProvider(NothingPlaying()).GetNowPlayingTrackDetails();
