@@ -339,7 +339,9 @@ fn announce_playing_edit(core: &Core, tagged: &[String]) {
     if playing.is_empty() || !tagged.contains(&playing) {
         return;
     }
-    core.now_playing.refresh_track_bundle();
+    if !core.now_playing.refresh_track_bundle() || core.now_playing.track_info().path != playing {
+        return;
+    }
     core.v6_broadcaster
         .broadcast(&[crate::server::commands_v6::Event::NowPlayingTagsChanged
             .frame(serde_json::json!({ "src": playing }))]);

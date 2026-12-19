@@ -53,7 +53,8 @@ namespace MusicBeePlugin.Providers
             };
 
             var results = new string[fields.Length];
-            var success = ReadPlayingTags(GetNowPlayingFileUrl(), fields, out results);
+            var path = GetNowPlayingFileUrl();
+            var success = ReadPlayingTags(path, fields, out results);
 
             // Raw values only: the V4 empty-field fallbacks (Unknown Artist/Album,
             // title -> file name) live in the Rust V4 wire codec now.
@@ -64,7 +65,7 @@ namespace MusicBeePlugin.Providers
                 album = SafeGetResult(success, results, 2),
                 year = SafeGetResult(success, results, 3),
                 multi_artist = SafeGetResult(success, results, 4),
-                path = GetNowPlayingFileUrl(),
+                path = path,
             };
         }
 
@@ -103,7 +104,8 @@ namespace MusicBeePlugin.Providers
             };
 
             var metadataResults = new string[metadataFields.Length];
-            var metadataSuccess = ReadPlayingTags(GetNowPlayingFileUrl(), metadataFields, out metadataResults);
+            var path = GetNowPlayingFileUrl();
+            var metadataSuccess = ReadPlayingTags(path, metadataFields, out metadataResults);
 
             // Raw values only; the empty-albumArtist -> "Unknown Artist" fallback
             // lives in the Rust V4 wire codec now.
@@ -152,7 +154,7 @@ namespace MusicBeePlugin.Providers
             details.playCount = _api.NowPlaying_GetFileProperty(Plugin.FilePropertyType.PlayCount).Cleanup();
             details.skipCount = _api.NowPlaying_GetFileProperty(Plugin.FilePropertyType.SkipCount).Cleanup();
             details.duration = _api.NowPlaying_GetFileProperty(Plugin.FilePropertyType.Duration).Cleanup();
-            details.sizeBytes = FileLength(_api.NowPlaying_GetFileUrl());
+            details.sizeBytes = FileLength(path);
             details.dateModifiedUtc = details.dateModified.ToIso8601Utc();
             details.lastPlayedUtc = details.lastPlayed.ToIso8601Utc();
 

@@ -347,6 +347,9 @@ pub fn handle_notification(ntype: NotificationType, path: Option<String>) -> Mbr
     let Some(runtime) = guard.as_ref() else {
         return MbrcResult::NotInitialized;
     };
+    if ntype == NotificationType::TrackChanged {
+        runtime.core.now_playing.invalidate_track();
+    }
     runtime.notifications.push(ntype, path);
     MbrcResult::Ok
 }
