@@ -23,6 +23,7 @@ jobs:
       version-suffix: nightly.${{ github.run_number }}
       artifact-name: mbrc-plugin-dev
       run-format-check: true
+      fast-rust-build: true
       run-tests: true
       upload-coverage: true
     secrets:

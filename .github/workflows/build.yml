@@ -23,6 +23,9 @@ on:
         description: 'Name of the uploaded build/dist artifact.'
         type: string
         required: true
+      fast-rust-build:
+        type: boolean
+        default: false
       run-format-check:
         description: 'Run dotnet format --verify-no-changes.'
         type: boolean
@@ -96,9 +99,6 @@ jobs:
             packages/plugin/packages.lock.json
             tests/csharp/packages.lock.json
 
-      - name: setup NuGet
-        uses: nuget/setup-nuget@fd55a6f3b34392fa83fde1454582407d8c714123 # v4.0
-
       # build.ps1 builds the web app before the core, because the core embeds
       # its bundle. Without pnpm on PATH that step fails the build rather than
       # shipping a plugin whose web remote answers "web app not built".
@@ -122,11 +122,18 @@ jobs:
       - name: setup Rust (i686 target)
         run: rustup target add i686-pc-windows-msvc
 
+      - name: parallelize Rust code generation
+        if: inputs.fast-rust-build
+        shell: pwsh
+        run: |
+          "CARGO_PROFILE_PLUGIN_LTO=off" >> $env:GITHUB_ENV
+          "CARGO_PROFILE_PLUGIN_CODEGEN_UNITS=16" >> $env:GITHUB_ENV
+
       - name: cache Rust build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: restore packages
-        run: nuget restore MBRC.sln -OutputDirectory .nuget -NonInteractive -LockedMode
+        run: msbuild MBRC.sln /t:Restore /p:RestoreLockedMode=true /p:Configuration=Release /m /v:M /nr:false
 
       - name: resolve version
         id: version
@@ -166,7 +173,7 @@ jobs:
         run: |
           echo "Checking code formatting..."
           echo "Running dotnet format --verify-no-changes"
-          dotnet format --verify-no-changes --verbosity normal
+          dotnet format MBRC.sln --no-restore --verify-no-changes --verbosity normal
           if ($LASTEXITCODE -ne 0) {
             echo "❌ Code formatting issues found! Run 'dotnet format' to fix them."
             echo "Note: Some analyzer warnings (CA####) are expected and don't affect formatting."

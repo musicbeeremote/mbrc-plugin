@@ -26,6 +26,10 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ runner.temp }}/${{ inputs.archive }}
+        key: release-tool-${{ inputs.sha256 }}
     - shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -36,12 +40,14 @@ runs:
         BINARY: ${{ inputs.binary }}
         STRIP_COMPONENTS: ${{ inputs.strip-components }}
       run: |
-        for attempt in 1 2 3 4 5; do
-          gh release download "$TAG" --repo "$REPOSITORY" \
-            --pattern "$ARCHIVE" --dir "$RUNNER_TEMP" --clobber && break
-          echo "download attempt $attempt failed"
-          sleep 30
-        done
+        if [[ ! -f "$RUNNER_TEMP/$ARCHIVE" ]]; then
+          for attempt in 1 2 3 4 5; do
+            gh release download "$TAG" --repo "$REPOSITORY" \
+              --pattern "$ARCHIVE" --dir "$RUNNER_TEMP" --clobber && break
+            echo "download attempt $attempt failed"
+            sleep 30
+          done
+        fi
         echo "$SHA256  $RUNNER_TEMP/$ARCHIVE" | sha256sum --check --strict
         unpacked="$RUNNER_TEMP/unpacked/$BINARY"
         mkdir -p "$unpacked"
