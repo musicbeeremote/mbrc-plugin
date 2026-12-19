@@ -389,11 +389,12 @@ impl Drop for IpSlotGuard {
 }
 
 async fn accept_loop(listener: TcpListener, core: Arc<Core>) {
+    let filter = crate::config::ClientFilter::for_listener(&core.config);
     loop {
         match listener.accept().await {
             Ok((stream, peer)) => {
                 let core = core.clone();
-                if !core.config.is_client_allowed(peer.ip()) {
+                if !filter.allows(peer.ip()) {
                     tracing::debug!(%peer, "rejecting client: address not allowed");
                     core.blocked.record(
                         peer.ip(),

@@ -378,34 +378,49 @@ impl Config {
         })
     }
 
-    /// Loads `<storage_path>/core_settings.json`, falling back to defaults if the
-    /// file is missing or unparseable (logged, never fatal).
+    fn local_only_defaults() -> Self {
+        Self {
+            filter_mode: FilterMode::Specific,
+            allowed_addresses: vec![Ipv4Addr::LOCALHOST.to_string()],
+            ..Self::default()
+        }
+    }
+
     pub fn load(storage_path: &str) -> Self {
         let path = Path::new(storage_path).join("core_settings.json");
-        let mut config = Config::default();
-        if let Ok(contents) = std::fs::read_to_string(&path) {
-            config = serde_json::from_str(&contents).unwrap_or_else(|e| {
-                let kept = path.with_extension("json.invalid");
-                let copied = std::fs::copy(&path, &kept).is_ok();
-                tracing::warn!(
-                    error = %e,
-                    kept = %kept.display(),
-                    copied,
-                    "core_settings.json is invalid; using defaults until it is saved again"
-                );
-                Config::default()
-            });
-            // Migrate a pre-`log_level` file: an old `debug:true` (and no
-            // `log_level` key) maps to Debug. The new file drops `debug` on save.
-            if config.log_level == LogLevel::Info
-                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&contents)
-                && v.get("log_level").is_none()
-                && v.get("debug").and_then(serde_json::Value::as_bool) == Some(true)
-            {
-                config.log_level = LogLevel::Debug;
+        let mut config = match std::fs::read_to_string(&path) {
+            Ok(contents) => {
+                let mut config: Self = serde_json::from_str(&contents).unwrap_or_else(|e| {
+                    let kept = path.with_extension("json.invalid");
+                    let copied = std::fs::copy(&path, &kept).is_ok();
+                    tracing::warn!(
+                        error = %e,
+                        kept = %kept.display(),
+                        copied,
+                        "core_settings.json is invalid; allowing loopback only"
+                    );
+                    Self::local_only_defaults()
+                });
+                if config.log_level == LogLevel::Info
+                    && let Ok(v) = serde_json::from_str::<serde_json::Value>(&contents)
+                    && v.get("log_level").is_none()
+                    && v.get("debug").and_then(serde_json::Value::as_bool) == Some(true)
+                {
+                    config.log_level = LogLevel::Debug;
+                }
+                config
             }
-        } else {
-            tracing::info!("no core_settings.json found; using default config");
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                tracing::info!("no core_settings.json found; using default config");
+                Self::default()
+            }
+            Err(error) => {
+                tracing::error!(%error, "cannot read core_settings.json, allowing loopback only");
+                Self::local_only_defaults()
+            }
+        };
+        if let Err(error) = ClientFilter::try_from(&config) {
+            tracing::error!(%error, "invalid client filter in core_settings.json, allowing loopback only");
         }
         config.artist_images_budget_mb = budget_in_range(config.artist_images_budget_mb);
         config.storage_path = storage_path.to_string();
@@ -419,15 +434,7 @@ impl Config {
         if self.port == 0 {
             return Err("port must be between 1 and 65535".into());
         }
-        if self.filter_mode == FilterMode::Range && self.base_ip.parse::<Ipv4Addr>().is_err() {
-            return Err(format!(
-                "range mode requires a valid base IPv4 address (got '{}')",
-                self.base_ip
-            ));
-        }
-        if self.last_octet_max > 255 {
-            return Err("last_octet_max must be between 0 and 255".into());
-        }
+        ClientFilter::try_from(self)?;
         if !ARTIST_IMAGES_BUDGET_MB.contains(&self.artist_images_budget_mb) {
             return Err(format!(
                 "artist_images_budget_mb must be between {} and {}",
@@ -437,71 +444,112 @@ impl Config {
         }
         Ok(())
     }
+}
 
-    /// Whether a client at `ip` may connect, matching the shipped C#
-    /// `SocketServer.IsClientAllowed`: loopback is always allowed; otherwise the
-    /// active [`FilterMode`] decides.
-    pub fn is_client_allowed(&self, ip: IpAddr) -> bool {
+pub(crate) struct ClientFilter(Filter);
+
+enum Filter {
+    All,
+    Range { net: [u8; 3], low: u8, high: u8 },
+    Specific(Vec<Address>),
+    LocalOnly,
+}
+
+enum Address {
+    Exact(IpAddr),
+    Subnet { network: u32, mask: u32 },
+}
+
+impl Address {
+    fn parse(entry: &str) -> Option<Self> {
+        let Some((network, prefix)) = entry.split_once('/') else {
+            return entry.trim().parse().ok().map(Self::Exact);
+        };
+        let network = u32::from(network.trim().parse::<Ipv4Addr>().ok()?);
+        let prefix = prefix.trim().parse::<u32>().ok()?;
+        let mask = u32::MAX
+            .checked_shl(32u32.checked_sub(prefix)?)
+            .unwrap_or(0);
+        Some(Self::Subnet {
+            network: network & mask,
+            mask,
+        })
+    }
+
+    fn matches(&self, ip: IpAddr) -> bool {
+        match self {
+            Self::Exact(address) => *address == ip,
+            Self::Subnet { network, mask } => {
+                matches!(ip, IpAddr::V4(v4) if u32::from(v4) & mask == *network)
+            }
+        }
+    }
+}
+
+impl TryFrom<&Config> for ClientFilter {
+    type Error = String;
+
+    fn try_from(config: &Config) -> Result<Self, Self::Error> {
+        let high = u8::try_from(config.last_octet_max)
+            .map_err(|_| "last_octet_max must be between 0 and 255")?;
+        Ok(Self(match config.filter_mode {
+            FilterMode::All => Filter::All,
+            FilterMode::Range => {
+                let base = config.base_ip.parse::<Ipv4Addr>().map_err(|_| {
+                    format!(
+                        "range mode requires a valid base IPv4 address (got '{}')",
+                        config.base_ip
+                    )
+                })?;
+                let [a, b, c, low] = base.octets();
+                if low > high {
+                    return Err("last_octet_max must be at least the last octet of base_ip".into());
+                }
+                Filter::Range {
+                    net: [a, b, c],
+                    low,
+                    high,
+                }
+            }
+            FilterMode::Specific => {
+                if config.allowed_addresses.is_empty() {
+                    return Err("specific mode requires at least one allowed address".into());
+                }
+                Filter::Specific(
+                    config
+                        .allowed_addresses
+                        .iter()
+                        .map(|entry| {
+                            Address::parse(entry)
+                                .ok_or_else(|| format!("invalid allowed address '{entry}'"))
+                        })
+                        .collect::<Result<_, _>>()?,
+                )
+            }
+        }))
+    }
+}
+
+impl ClientFilter {
+    pub(crate) fn for_listener(config: &Config) -> Self {
+        Self::try_from(config).unwrap_or(Self(Filter::LocalOnly))
+    }
+
+    pub(crate) fn allows(&self, ip: IpAddr) -> bool {
         if ip.is_loopback() {
             return true;
         }
-        match self.filter_mode {
-            FilterMode::All => true,
-            FilterMode::Specific => self
-                .allowed_addresses
-                .iter()
-                .any(|entry| ip_matches_entry(ip, entry)),
-            FilterMode::Range => self.ip_in_range(ip),
+        match &self.0 {
+            Filter::All => true,
+            Filter::LocalOnly => false,
+            Filter::Specific(entries) => entries.iter().any(|entry| entry.matches(ip)),
+            Filter::Range { net, low, high } => {
+                let IpAddr::V4(ip) = ip else { return false };
+                let [a, b, c, last] = ip.octets();
+                [a, b, c] == *net && (*low..=*high).contains(&last)
+            }
         }
     }
-
-    /// Range check (IPv4 only): the first three octets must equal `base_ip`'s and
-    /// the last octet must be within `[base_ip.last, last_octet_max]`. Matches C#
-    /// `IsInAllowedRange`; a non-IPv4 peer or an unparseable `base_ip` is denied.
-    fn ip_in_range(&self, ip: IpAddr) -> bool {
-        let IpAddr::V4(ip) = ip else {
-            return false;
-        };
-        let Ok(base) = self.base_ip.parse::<Ipv4Addr>() else {
-            return false;
-        };
-        let (ip, base) = (ip.octets(), base.octets());
-        if ip[0..3] != base[0..3] {
-            return false;
-        }
-        let last = u32::from(ip[3]);
-        last >= u32::from(base[3]) && last <= self.last_octet_max
-    }
-}
-
-/// Matches a peer against one allow-list entry: an exact address, or a CIDR block
-/// (`a.b.c.d/prefix`) when the entry contains a slash. Lets the `Specific` mode's
-/// list mix single IPs and subnets (the modern alternative to the legacy Range).
-fn ip_matches_entry(ip: IpAddr, entry: &str) -> bool {
-    match entry.split_once('/') {
-        Some((network, prefix)) => ip_in_cidr(ip, network.trim(), prefix.trim()),
-        None => entry.trim() == ip.to_string(),
-    }
-}
-
-/// IPv4 CIDR containment. A non-IPv4 peer, an unparseable network, or a prefix
-/// outside `0..=32` does not match. Prefix 0 matches everything in the block.
-fn ip_in_cidr(ip: IpAddr, network: &str, prefix: &str) -> bool {
-    let (IpAddr::V4(ip), Ok(net)) = (ip, network.parse::<Ipv4Addr>()) else {
-        return false;
-    };
-    let Ok(prefix) = prefix.parse::<u32>() else {
-        return false;
-    };
-    if prefix > 32 {
-        return false;
-    }
-    let mask: u32 = if prefix == 0 {
-        0
-    } else {
-        u32::MAX << (32 - prefix)
-    };
-    (u32::from(ip) & mask) == (u32::from(net) & mask)
 }
 
 /// Writes `contents` beside `path`, flushes it to disk and renames it into
@@ -712,6 +760,7 @@ mod tests {
 
         let c = Config::load(dir.to_str().unwrap());
         assert_eq!(c.port, Config::default().port);
+        assert!(!ClientFilter::for_listener(&c).allows(ip("10.0.0.1")));
         assert_eq!(
             std::fs::read_to_string(dir.join("core_settings.json.invalid")).unwrap(),
             broken
@@ -791,20 +840,39 @@ mod tests {
     }
 
     #[test]
+    fn invalid_saved_filters_reject_writes_and_restrict_the_listener_to_loopback() {
+        let dir = crate::test_dir::TestDir::new("invalid-client-filter");
+        for json in [
+            r#"{"filter_mode":"range","base_ip":"10.0.0.9","last_octet_max":8}"#,
+            r#"{"filter_mode":"specific","allowed_addresses":[]}"#,
+            r#"{"filter_mode":"specific","allowed_addresses":["10.0.0.1","bad"]}"#,
+        ] {
+            std::fs::write(dir.join("core_settings.json"), json).unwrap();
+            let config = Config::load(dir.to_str().unwrap());
+            assert!(config.validate().is_err());
+            let filter = ClientFilter::for_listener(&config);
+            assert!(!filter.allows(ip("10.0.0.1")));
+            assert!(filter.allows(ip("::1")));
+        }
+    }
+
+    #[test]
     fn loopback_is_always_allowed_regardless_of_mode() {
         let c = Config {
             filter_mode: FilterMode::Specific,
             allowed_addresses: vec![],
             ..Config::default()
         };
-        assert!(c.is_client_allowed(ip("127.0.0.1")));
-        assert!(c.is_client_allowed(ip("::1")));
+        let filter = ClientFilter::for_listener(&c);
+        assert!(filter.allows(ip("127.0.0.1")));
+        assert!(filter.allows(ip("::1")));
     }
 
     #[test]
     fn all_mode_allows_everyone() {
         let c = Config::default();
-        assert!(c.is_client_allowed(ip("10.1.2.3")));
+        let filter = ClientFilter::for_listener(&c);
+        assert!(filter.allows(ip("10.1.2.3")));
     }
 
     #[test]
@@ -814,8 +882,9 @@ mod tests {
             allowed_addresses: vec!["192.168.1.50".into(), "192.168.1.51".into()],
             ..Config::default()
         };
-        assert!(c.is_client_allowed(ip("192.168.1.50")));
-        assert!(!c.is_client_allowed(ip("192.168.1.52")));
+        let filter = ClientFilter::for_listener(&c);
+        assert!(filter.allows(ip("192.168.1.50")));
+        assert!(!filter.allows(ip("192.168.1.52")));
     }
 
     #[test]
@@ -830,12 +899,29 @@ mod tests {
             ],
             ..Config::default()
         };
-        assert!(c.is_client_allowed(ip("10.0.0.5"))); // exact
-        assert!(c.is_client_allowed(ip("192.168.1.200"))); // in /24
-        assert!(!c.is_client_allowed(ip("192.168.2.1"))); // outside /24
-        assert!(c.is_client_allowed(ip("172.16.99.99"))); // in /16
-        assert!(!c.is_client_allowed(ip("172.17.0.1"))); // outside /16
-        assert!(!c.is_client_allowed(ip("10.0.0.6"))); // not listed
+        let filter = ClientFilter::for_listener(&c);
+        assert!(filter.allows(ip("10.0.0.5")));
+        assert!(filter.allows(ip("192.168.1.200")));
+        assert!(!filter.allows(ip("192.168.2.1")));
+        assert!(filter.allows(ip("172.16.99.99")));
+        assert!(!filter.allows(ip("172.17.0.1")));
+        assert!(!filter.allows(ip("10.0.0.6")));
+    }
+
+    #[test]
+    fn cidr_prefix_boundaries_and_ipv6_addresses_are_distinct() {
+        let c = Config {
+            filter_mode: FilterMode::Specific,
+            allowed_addresses: vec!["10.0.0.1/32".into(), "2001:db8::1".into()],
+            ..Config::default()
+        };
+        let filter = ClientFilter::try_from(&c).unwrap();
+        assert!(filter.allows(ip("10.0.0.1")));
+        assert!(!filter.allows(ip("10.0.0.2")));
+        assert!(filter.allows(ip("2001:db8::1")));
+        let all_v4 = Address::parse("0.0.0.0/0").unwrap();
+        assert!(all_v4.matches(ip("10.0.0.2")));
+        assert!(!all_v4.matches(ip("2001:db8::1")));
     }
 
     #[test]
@@ -845,7 +931,8 @@ mod tests {
             allowed_addresses: vec!["192.168.1.0/33".into(), "192.168.1.0/notanum".into()],
             ..Config::default()
         };
-        assert!(!c.is_client_allowed(ip("192.168.1.5")));
+        let filter = ClientFilter::for_listener(&c);
+        assert!(!filter.allows(ip("192.168.1.5")));
     }
 
     #[test]
@@ -857,11 +944,12 @@ mod tests {
             last_octet_max: 100,
             ..Config::default()
         };
-        assert!(!c.is_client_allowed(ip("192.168.1.9"))); // below base last octet
-        assert!(c.is_client_allowed(ip("192.168.1.10"))); // low bound inclusive
-        assert!(c.is_client_allowed(ip("192.168.1.100"))); // high bound inclusive
-        assert!(!c.is_client_allowed(ip("192.168.1.101"))); // above max
-        assert!(!c.is_client_allowed(ip("192.168.2.50"))); // different /24
+        let filter = ClientFilter::for_listener(&c);
+        assert!(!filter.allows(ip("192.168.1.9")));
+        assert!(filter.allows(ip("192.168.1.10")));
+        assert!(filter.allows(ip("192.168.1.100")));
+        assert!(!filter.allows(ip("192.168.1.101")));
+        assert!(!filter.allows(ip("192.168.2.50")));
     }
 
     #[test]
@@ -872,7 +960,8 @@ mod tests {
             last_octet_max: 254,
             ..Config::default()
         };
-        assert!(!c.is_client_allowed(ip("192.168.1.5")));
+        let filter = ClientFilter::for_listener(&c);
+        assert!(!filter.allows(ip("192.168.1.5")));
     }
 
     #[test]
