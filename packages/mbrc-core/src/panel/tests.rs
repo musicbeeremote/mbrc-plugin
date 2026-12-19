@@ -23,6 +23,15 @@ fn settings_and_host_queries_round_trip_through_state() {
     a_read_reflects_the_in_memory_config();
     a_valid_write_persists_as_json(&dir);
     an_invalid_port_is_refused();
+    let path = dir.join("core_settings.json");
+    let original = std::fs::read(&path).unwrap();
+    let invalid = serde_json::json!({"bind_address":"192.168.1.1:3000"});
+    assert!(
+        settings::write_settings_patch(&invalid)
+            .unwrap_err()
+            .contains("bind_address")
+    );
+    assert_eq!(std::fs::read(path).unwrap(), original);
     a_panel_payload_leaves_unknown_fields_alone(&dir);
     an_empty_blocked_log_queries_as_an_empty_array();
     listening_addresses_reports_the_port_the_core_is_bound_to();

@@ -380,10 +380,22 @@ impl Config {
 
     fn local_only_defaults() -> Self {
         Self {
+            bind_address: Ipv4Addr::LOCALHOST.to_string(),
             filter_mode: FilterMode::Specific,
             allowed_addresses: vec![Ipv4Addr::LOCALHOST.to_string()],
             ..Self::default()
         }
+    }
+
+    fn parsed_bind_address(&self) -> Result<IpAddr, String> {
+        self.bind_address
+            .parse()
+            .map_err(|_| "bind_address must be an IPv4 or IPv6 address".into())
+    }
+
+    pub(crate) fn listener_ip(&self) -> IpAddr {
+        self.parsed_bind_address()
+            .unwrap_or(Ipv4Addr::LOCALHOST.into())
     }
 
     pub fn load(storage_path: &str) -> Self {
@@ -419,6 +431,10 @@ impl Config {
                 Self::local_only_defaults()
             }
         };
+        if let Err(error) = config.parsed_bind_address() {
+            tracing::error!(%error, "invalid listener address in core_settings.json, binding to loopback only");
+            config.bind_address = Ipv4Addr::LOCALHOST.to_string();
+        }
         if let Err(error) = ClientFilter::try_from(&config) {
             tracing::error!(%error, "invalid client filter in core_settings.json, allowing loopback only");
         }
@@ -434,6 +450,7 @@ impl Config {
         if self.port == 0 {
             return Err("port must be between 1 and 65535".into());
         }
+        self.parsed_bind_address()?;
         ClientFilter::try_from(self)?;
         if !ARTIST_IMAGES_BUDGET_MB.contains(&self.artist_images_budget_mb) {
             return Err(format!(
@@ -760,6 +777,7 @@ mod tests {
 
         let c = Config::load(dir.to_str().unwrap());
         assert_eq!(c.port, Config::default().port);
+        assert!(c.listener_ip().is_loopback());
         assert!(!ClientFilter::for_listener(&c).allows(ip("10.0.0.1")));
         assert_eq!(
             std::fs::read_to_string(dir.join("core_settings.json.invalid")).unwrap(),
@@ -833,6 +851,50 @@ mod tests {
     fn missing_file_falls_back_to_defaults() {
         let c = Config::load("/no/such/dir/definitely/missing");
         assert_eq!(c.port, 3000);
+    }
+
+    #[test]
+    fn invalid_bind_addresses_fail_validation_and_never_expand_listener_scope() {
+        for address in [
+            "",
+            "localhost",
+            "192.168.1.3:3000",
+            "10.0.0.256",
+            " 0.0.0.0",
+        ] {
+            let config = Config {
+                bind_address: address.into(),
+                ..Config::default()
+            };
+            assert!(config.validate().unwrap_err().contains("bind_address"));
+            assert_eq!(config.listener_ip(), ip("127.0.0.1"));
+        }
+    }
+
+    #[test]
+    fn a_bad_saved_bind_address_preserves_other_settings_and_the_original_file() {
+        let dir = crate::test_dir::TestDir::new("listener-address");
+        let path = dir.join("core_settings.json");
+        let original = r#"{"port":4567,"bind_address":"bad"}"#;
+        std::fs::write(&path, original).unwrap();
+        let config = Config::load(dir.to_str().unwrap());
+        assert_eq!(config.port, 4567);
+        assert!(config.listener_ip().is_loopback());
+        assert!(config.validate().is_ok());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+    }
+
+    #[test]
+    fn explicit_addresses_and_the_default_listener_keep_their_scope() {
+        assert_eq!(Config::default().listener_ip(), ip("0.0.0.0"));
+        for address in ["0.0.0.0", "10.0.0.2", "::1", "::", "2001:db8::1"] {
+            let config = Config {
+                bind_address: address.into(),
+                ..Config::default()
+            };
+            config.validate().unwrap();
+            assert_eq!(config.listener_ip(), ip(address));
+        }
     }
 
     fn ip(s: &str) -> IpAddr {

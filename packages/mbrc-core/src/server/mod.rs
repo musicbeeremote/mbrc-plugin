@@ -147,9 +147,9 @@ fn run_thread(
     };
 
     let artist_images = runtime.block_on(async move {
-        let bind_ip = resolve_bind_address(&core.config.bind_address);
+        let bind_ip = core.config.listener_ip();
 
-        let listener = match TcpListener::bind((bind_ip, core.config.port)).await {
+        let listener = match bind_listener(&core.config).await {
             Ok(listener) => {
                 let _ = ready.send(Ok(()));
                 listener
@@ -212,21 +212,8 @@ fn run_thread(
     }
 }
 
-/// The address to bind, falling back to every interface on an unusable setting.
-///
-/// A plugin that silently never listens is the worst of the available failures,
-/// so a malformed `bind_address` warns rather than refusing to start.
-fn resolve_bind_address(bind_address: &str) -> IpAddr {
-    match bind_address.parse() {
-        Ok(ip) => ip,
-        Err(_) => {
-            tracing::warn!(
-                bind_address,
-                "invalid bind_address; falling back to 0.0.0.0"
-            );
-            IpAddr::from([0, 0, 0, 0])
-        }
-    }
+async fn bind_listener(config: &crate::config::Config) -> std::io::Result<TcpListener> {
+    TcpListener::bind((config.listener_ip(), config.port)).await
 }
 
 /// Spawns the UDP multicast discovery responder, unless bound to loopback.
@@ -239,11 +226,12 @@ fn spawn_discovery(
     bind_ip: IpAddr,
     shutdown: &Arc<Notify>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    if bind_ip.is_loopback() {
+    if bind_ip.to_canonical().is_loopback() {
         tracing::debug!("discovery responder skipped (bound to loopback)");
         return None;
     }
     Some(tokio::spawn(crate::discovery::run(
+        bind_ip,
         core.config.port,
         shutdown.clone(),
     )))
@@ -258,7 +246,7 @@ fn spawn_mdns(
     bind_ip: IpAddr,
     shutdown: &Arc<Notify>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    if bind_ip.is_loopback() || !core.config.mdns_enabled {
+    if bind_ip.to_canonical().is_loopback() || !core.config.mdns_enabled {
         tracing::debug!(
             enabled = core.config.mdns_enabled,
             "mDNS advertisement skipped"
@@ -266,6 +254,7 @@ fn spawn_mdns(
         return None;
     }
     Some(tokio::spawn(crate::mdns::run(
+        bind_ip,
         core.config.port,
         core.server.id.clone(),
         shutdown.clone(),
@@ -472,6 +461,16 @@ mod slow_host_tests {
     use super::*;
     use crate::config::Config;
     use crate::providers::MockProviders;
+
+    #[tokio::test]
+    async fn malformed_address_binds_a_loopback_socket() {
+        let config = Config {
+            bind_address: "invalid".into(),
+            ..Config::for_test(0)
+        };
+        let listener = bind_listener(&config).await.unwrap();
+        assert!(listener.local_addr().unwrap().ip().is_loopback());
+    }
 
     #[test]
     fn stop_before_network_poll_is_retained() {

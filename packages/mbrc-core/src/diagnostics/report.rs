@@ -77,13 +77,13 @@ fn settings(core: &Core) -> Value {
 /// What a client could reach this machine on - the single most common thing a
 /// "the app can't find my PC" report is missing.
 fn listening(core: &Core) -> Value {
-    let addresses: Vec<String> = crate::discovery::usable_ipv4_ifaces()
+    let addresses: Vec<String> = crate::discovery::usable_ipv4_ifaces(core.config.listener_ip())
         .into_iter()
         .map(|(ip, _mask)| ip.to_string())
         .collect();
     json!({
         "port": core.config.port,
-        "bind_address": core.config.bind_address,
+        "bind_address": core.config.listener_ip(),
         "addresses": addresses,
         "mdns_enabled": core.config.mdns_enabled,
     })
