@@ -54,13 +54,17 @@ pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
         metadata_cache: cache,
         ..
     } = *ctx;
+    if !OPS.contains(&op) {
+        return None;
+    }
+    let _guard = now_playing.map(NowPlayingCache::lock_queue);
     Some(match op {
         "now_playing_list" => list(data, p, now_playing, cover_store, cache),
         "now_playing_list_play" => play(data, p, now_playing),
         "now_playing_list_remove" => remove(data, p, now_playing),
         "now_playing_list_move" => move_items(data, p, now_playing),
         "now_playing_list_clear" => clear(data, p, now_playing),
-        "now_playing_list_play_match" => play_match(data, p),
+        "now_playing_list_play_match" => play_match(data, p, now_playing),
         _ => return None,
     })
 }
@@ -82,6 +86,7 @@ fn list(
     let (offset, limit) = page_args(data)?;
     let up_next = opt_bool(data, "up_next")?.unwrap_or(false);
     let totals = opt_bool(data, "totals")?.unwrap_or(false);
+    let version = list_version(now_playing);
     let page = if up_next {
         p.now_playing_list_ordered(offset as i32, limit as i32)
     } else {
@@ -139,13 +144,14 @@ fn list(
     } else {
         None
     };
+    ensure_current(&version, now_playing)?;
     reply(&QueuePage {
         page: Page {
             total,
             offset,
             items,
         },
-        version: list_version(now_playing),
+        version,
         total_duration_ms,
     })
 }
@@ -222,7 +228,11 @@ fn guarded(
 
 /// Refuses `stale_list` when the request carries a `version` the queue has moved past.
 fn check_version(data: &Value, now_playing: Option<&NowPlayingCache>) -> Result<(), V6Error> {
-    if req_str(data, "version")? != list_version(now_playing) {
+    ensure_current(req_str(data, "version")?, now_playing)
+}
+
+fn ensure_current(version: &str, now_playing: Option<&NowPlayingCache>) -> Result<(), V6Error> {
+    if version != list_version(now_playing) {
         return Err(V6Error::new(
             ErrorCode::StaleList,
             "the now-playing list changed; re-read it and retry",
@@ -257,7 +267,9 @@ fn current_len(
     now_playing: Option<&NowPlayingCache>,
 ) -> Result<usize, V6Error> {
     check_version(data, now_playing)?;
-    Ok(p.now_playing_list_paths().map_err(host_error)?.len())
+    let len = p.now_playing_list_paths().map_err(host_error)?.len();
+    check_version(data, now_playing)?;
+    Ok(len)
 }
 
 /// `order` as a storage slot of a `len`-track queue, or `invalid_field` on
@@ -347,13 +359,15 @@ fn move_items(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCa
         ));
     }
     let moves = single_moves(len, &orders, to as usize);
-    let moved = crate::server::shared_handlers::moves_around_playing(
+    let moves = crate::server::shared_handlers::moves_around_playing(
         &moves,
         crate::server::shared_handlers::playing_index(p),
         len as i32,
-    )
-    .into_iter()
-    .try_for_each(|(from, to)| p.move_list_item(from, to));
+    );
+    check_version(data, now_playing)?;
+    let moved = moves
+        .into_iter()
+        .try_for_each(|(from, to)| p.move_list_item(from, to));
     bump_version(now_playing);
     moved.map_err(host_error)?;
     reply(&Empty {})
@@ -399,8 +413,9 @@ fn clear(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>)
     guarded(data, now_playing, || p.clear_list())
 }
 
-fn play_match(data: &Value, p: &dyn Providers) -> OpResult {
+fn play_match(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult {
     p.search_list(req_str(data, "query")?).map_err(host_error)?;
+    bump_version(now_playing);
     reply(&Empty {})
 }
 
@@ -841,13 +856,7 @@ mod tests {
 
     #[test]
     fn play_rejects_a_queue_changed_during_lookup() {
-        use std::sync::Arc;
-
-        let cache = Arc::new(NowPlayingCache::new(Arc::new(MockProviders::default())));
-        let changed = Arc::clone(&cache);
-        let mut m = queue_of(2);
-        m.on_list_paths = Some(Box::new(move || changed.bump_list_version()));
-
+        let (m, cache) = queue_changing_during_lookup();
         let data = json!({ "order": 1, "version": cache.list_token() });
         let err = play(&data, &m, Some(&cache)).unwrap_err();
         assert_eq!(err.code, ErrorCode::StaleList);
@@ -1127,5 +1136,124 @@ mod tests {
             .filter(|c| c.starts_with("move_list_item"))
             .collect();
         assert_eq!(moves, ["move_list_item(8,4)", "move_list_item(3,4)"]);
+    }
+
+    fn queue_changing_during_lookup() -> (MockProviders, std::sync::Arc<NowPlayingCache>) {
+        use std::sync::Arc;
+        let cache = Arc::new(NowPlayingCache::new(Arc::new(MockProviders::default())));
+        let changed = cache.clone();
+        let mut m = queue_of(3);
+        m.on_list_paths = Some(Box::new(move || changed.bump_list_version()));
+        (m, cache)
+    }
+
+    #[test]
+    fn remove_should_refuse_stale_slot() {
+        let (m, c) = queue_changing_during_lookup();
+        let result = remove(
+            &json!({"orders":[1],"version":c.list_token()}),
+            &m,
+            Some(&c),
+        );
+        assert_eq!(result.unwrap_err().code, ErrorCode::StaleList);
+        assert_eq!(m.recorded(), ["now_playing_list_paths"]);
+    }
+
+    #[test]
+    fn move_should_refuse_stale_slot() {
+        let (m, c) = queue_changing_during_lookup();
+        let result = move_items(
+            &json!({"orders":[1],"to":0,"version":c.list_token()}),
+            &m,
+            Some(&c),
+        );
+        assert_eq!(result.unwrap_err().code, ErrorCode::StaleList);
+        assert_eq!(m.recorded(), ["now_playing_list_paths"]);
+    }
+
+    #[test]
+    fn page_must_not_claim_later_version() {
+        let (mut m, c) = queue_changing_during_lookup();
+        m.now_playing_list = Page {
+            total: 3,
+            offset: 0,
+            limit: 0,
+            data: vec![npt("0.mp3", 0)],
+        };
+
+        let result = dispatch(
+            "now_playing_list",
+            &json!({"totals":true}),
+            &Ctx {
+                now_playing: Some(&c),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap();
+        assert_eq!(result.unwrap_err().code, ErrorCode::StaleList);
+    }
+
+    #[test]
+    fn replace_must_invalidate_queue_before_a_host_notification() {
+        let c = NowPlayingCache::new(std::sync::Arc::new(MockProviders::default()));
+        let m = queue_of(2);
+        let token = c.list_token();
+        dispatch(
+            "now_playing_queue",
+            &json!({"srcs":["a.mp3"],"mode":"now"}),
+            &Ctx {
+                now_playing: Some(&c),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_ne!(token, c.list_token());
+    }
+
+    #[test]
+    fn legacy_removal_invalidates_a_v6_edit() {
+        use crate::server::commands;
+        let cache = NowPlayingCache::new(std::sync::Arc::new(MockProviders::default()));
+        let m = queue_of(3);
+        let token = cache.list_token();
+        let legacy = commands::Ctx::new(&m, crate::protocol::version::ProtocolVersion::V4)
+            .with_now_playing(&cache);
+        commands::dispatch(&legacy, "nowplayinglistremove", &json!(1))
+            .unwrap()
+            .unwrap();
+        let result = remove(&json!({"version":token,"orders":[0]}), &m, Some(&cache));
+        assert_eq!(result.unwrap_err().code, ErrorCode::StaleList);
+        assert_eq!(m.recorded(), ["remove_list_item(1)"]);
+    }
+
+    #[test]
+    fn two_clients_cannot_remove_the_same_version_twice() {
+        let cache = NowPlayingCache::new(std::sync::Arc::new(MockProviders::default()));
+        let m = queue_of(3);
+        let data = json!({"version":cache.list_token(),"orders":[0]});
+        let start = std::sync::Barrier::new(2);
+        let edit = || {
+            start.wait();
+            dispatch(
+                "now_playing_list_remove",
+                &data,
+                &Ctx {
+                    now_playing: Some(&cache),
+                    ..Ctx::new(&m)
+                },
+            )
+            .unwrap()
+        };
+        std::thread::scope(|scope| {
+            let first = scope.spawn(edit);
+            let second = edit();
+            let results = [first.join().unwrap(), second];
+            assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+            assert_eq!(
+                results.into_iter().find_map(Result::err).unwrap().code,
+                ErrorCode::StaleList
+            );
+        });
     }
 }

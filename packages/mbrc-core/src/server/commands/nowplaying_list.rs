@@ -98,7 +98,7 @@ pub fn queue(data: &Value, ctx: &Ctx) -> HandlerResult {
             "refused a system path or unknown server: {unknown}"
         ));
     }
-    ctx.providers.queue(queue_type, files, play)?;
+    ctx.edit_queue(|| ctx.providers.queue(queue_type, files, play))?;
     Ok(vec![(
         "nowplayingqueue".to_string(),
         json!({ "code": 200 }),

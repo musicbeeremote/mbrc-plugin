@@ -515,7 +515,7 @@ Each code has a **retry class**, which is what a client's control flow should br
 | `too_many_connections` | this client already holds as many connections as the server allows; sent instead of the handshake acceptance, then the socket closes | after closing another connection |
 | `forbidden` | Party Mode is on and this client's role does not allow the op, and the message names the capability it needs; or the device is not allowed to [close MusicBee, sleep or shut down](#auto-shutdown) the PC | never, until the role changes |
 | `not_found` | the requested resource does not exist (e.g. an unknown cover hash) | never; re-read what points at it |
-| `stale_list` | the queue or playlist moved since the `version` the request carried; nothing was changed | after re-reading it |
+| `stale_list` | the queue changed during a page read or a supplied queue or playlist `version` expired | after re-reading it |
 | `stale_track` | a write named a track that is no longer the one playing; nothing was written | after re-reading what plays |
 | `precondition_failed` | something has to change first: no last.fm account for scrobbling, a playlist that cannot be edited, a file MusicBee will not write, or MusicBee declined the request | not as it is; show the message |
 | `unavailable` | out of reach for now: the library index is being built, or the plugin cannot reach MusicBee | later, with backoff |
@@ -945,6 +945,12 @@ MusicBee restarts; pass it back on a mutation and a queue that moved in between 
 required** on all four mutations; without it the request is `missing_field` and nothing
 changes. `now_playing_list_clear` names no slot, but it is the mutation a client is least able
 to undo, so a queue that moved since the page it was read from is worth refusing.
+
+A page read can also return `stale_list` if the server observes a change while collecting
+rows, play order or totals. Discard pages from the previous version and request the list
+again. The server serializes remote queue edits across legacy and V6 clients. MusicBee
+reports local edits asynchronously, so a change made directly in MusicBee can still race
+a host call.
 
 **Removing several tracks.** `now_playing_list_remove` takes the `order`s of every slot to
 remove, so a multi-select is one request: send the `order` values exactly as the page listed

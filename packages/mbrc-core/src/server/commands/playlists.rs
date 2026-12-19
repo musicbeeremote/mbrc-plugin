@@ -20,7 +20,7 @@ pub fn play(data: &Value, ctx: &Ctx) -> HandlerResult {
             "refused a system path or unknown server: {unknown}"
         ));
     }
-    p.play_playlist(url)?;
+    ctx.edit_queue(|| p.play_playlist(url))?;
     Ok(vec![("playlistplay".to_string(), json!(true))])
 }
 

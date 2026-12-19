@@ -202,7 +202,7 @@ pub(super) fn queue(
         let mut selected = select(data, &tags)?;
         selected.sort_by_cached_key(|(t, _)| reading_order(t));
         let paths = selected.into_iter().map(|(_, t)| t.src.clone()).collect();
-        request.queue(p, paths)
+        request.queue(ctx, paths)
     })
 }
 

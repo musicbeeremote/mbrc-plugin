@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::spelling::V6Name;
 use super::{
-    Ctx, Empty, OpResult, V6Error, dispatch_domain, host_error, library, media, opt_str, podcast,
+    Ctx, Empty, OpResult, V6Error, dispatch_domain, library, media, opt_str, podcast,
     refuse_guarded_paths, reply, req_i64, req_str, req_str_array,
 };
 use crate::media::MediaSource;
@@ -82,13 +82,12 @@ impl<'a> Request<'a> {
     pub(super) fn execute(self, ctx: &Ctx) -> Option<OpResult> {
         let p = ctx.providers;
         Some(match self.command {
-            Command::Tracks { mode, srcs, play } => p
-                .queue(mode, srcs, play)
-                .map_err(host_error)
+            Command::Tracks { mode, srcs, play } => ctx
+                .edit_queue(|| p.queue(mode, srcs, play))
                 .and_then(|_| reply(&Empty {})),
-            Command::Library(request) => library::queue(self.data, request, p, ctx.metadata_cache),
+            Command::Library(request) => library::queue(self.data, request, ctx),
             Command::Media(source, request) => media::queue(self.data, source, request, ctx),
-            Command::Episode { mode, id, index } => podcast::episode_play(id, index, mode, p),
+            Command::Episode { mode, id, index } => podcast::episode_play(id, index, mode, ctx),
             Command::Other(op) => return dispatch_domain(op, self.data, ctx),
         })
     }

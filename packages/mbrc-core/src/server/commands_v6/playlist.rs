@@ -55,7 +55,7 @@ pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
     } = *ctx;
     Some(match op {
         "playlist_list" => list(data, p),
-        "playlist_play" => play(data, p),
+        "playlist_play" => play(data, ctx),
         "playlist_tracks" => tracks(data, p, cache, store),
         "playlist_create" => create(data, p, cache),
         "playlist_delete" => delete(data, p),
@@ -337,9 +337,9 @@ fn untagged_track(path: &str) -> CachedTags {
     }
 }
 
-fn play(data: &Value, p: &dyn Providers) -> OpResult {
-    p.play_playlist(req_str(data, "playlist_id")?)
-        .map_err(host_error)?;
+fn play(data: &Value, ctx: &Ctx) -> OpResult {
+    let id = req_str(data, "playlist_id")?;
+    ctx.edit_queue(|| ctx.providers.play_playlist(id))?;
     reply(&Empty {})
 }
 

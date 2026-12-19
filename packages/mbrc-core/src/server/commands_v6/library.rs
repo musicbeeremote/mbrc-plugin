@@ -71,7 +71,7 @@ pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
         "library_albums" => albums(data, p, cover_store, metadata_cache),
         "library_tracks" => tracks(data, p, cover_store, metadata_cache),
         "library_radio" => radio(data, p),
-        "library_play_all" => play_all(data, p),
+        "library_play_all" => play_all(data, ctx),
         "library_changes" => super::library_sync::changes(data, p, cover_store, metadata_cache),
         _ => return None,
     })
@@ -551,13 +551,9 @@ fn radio(data: &Value, p: &dyn Providers) -> OpResult {
 /// Replies the number queued rather than the paths: the caller named a scope
 /// precisely so it would not have to handle the list. Banned tracks stay out,
 /// as MusicBee's own lists leave them out.
-pub(super) fn queue(
-    data: &Value,
-    request: QueueRequest,
-    p: &dyn Providers,
-    cache: Option<&MetadataCache>,
-) -> OpResult {
-    let mut paths = scope_paths(data, p, cache)?;
+pub(super) fn queue(data: &Value, request: QueueRequest, ctx: &Ctx) -> OpResult {
+    let p = ctx.providers;
+    let mut paths = scope_paths(data, p, ctx.metadata_cache)?;
     if !paths.is_empty() {
         let excluded: HashSet<String> = p
             .excluded_paths()
@@ -569,7 +565,7 @@ pub(super) fn queue(
             .collect();
         paths.retain(|path| !excluded.contains(path));
     }
-    request.queue(p, paths)
+    request.queue(ctx, paths)
 }
 
 pub(super) struct QueueRequest<'d> {
@@ -588,13 +584,13 @@ impl<'d> QueueRequest<'d> {
     }
 
     /// Queues `paths`, replying the number queued.
-    pub(super) fn queue(&self, p: &dyn Providers, mut paths: Vec<String>) -> OpResult {
+    pub(super) fn queue(&self, ctx: &Ctx, mut paths: Vec<String>) -> OpResult {
         if self.shuffle {
             shuffle(&mut paths);
         }
         let count = paths.len();
         if count > 0 {
-            p.queue(self.mode, paths, self.play).map_err(host_error)?;
+            ctx.edit_queue(|| ctx.providers.queue(self.mode, paths, self.play))?;
         }
         reply(&Queued { count })
     }
@@ -768,9 +764,9 @@ fn admits(filter: &TrackFilter<'_>, track: &Track) -> bool {
         .is_none_or(|q| contains(&track.title, q) || contains(&track.artist, q))
 }
 
-fn play_all(data: &Value, p: &dyn Providers) -> OpResult {
+fn play_all(data: &Value, ctx: &Ctx) -> OpResult {
     let shuffle = opt_bool(data, "shuffled")?.unwrap_or(false);
-    p.play_all(shuffle).map_err(host_error)?;
+    ctx.edit_queue(|| ctx.providers.play_all(shuffle))?;
     reply(&Empty {})
 }
 

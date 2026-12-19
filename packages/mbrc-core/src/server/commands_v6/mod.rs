@@ -275,6 +275,13 @@ pub struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
+    fn edit_queue(
+        &self,
+        edit: impl FnOnce() -> crate::providers::HostResult<()>,
+    ) -> Result<(), V6Error> {
+        NowPlayingCache::edit_queue(self.now_playing, edit).map_err(host_error)
+    }
+
     /// The host alone, with no caches.
     pub fn new(providers: &'a dyn Providers) -> Self {
         Self {
