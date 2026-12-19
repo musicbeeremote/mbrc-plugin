@@ -50,6 +50,10 @@ pub struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
+    fn edit_queue<T>(&self, edit: impl FnOnce() -> T) -> T {
+        NowPlayingCache::edit_queue(self.now_playing, edit)
+    }
+
     pub fn new(providers: &'a dyn Providers, version: ProtocolVersion) -> Self {
         Self {
             providers,
@@ -318,10 +322,10 @@ pub fn dispatch(ctx: &Ctx, context: &str, data: &Value) -> Option<HandlerResult>
             track::current_position(p)
         }
         "nowplayinglist" => nowplaying_list::list(data, ctx),
-        "nowplayinglistplay" => nowplaying_list::play(data, ctx),
-        "nowplayinglistremove" => nowplaying_list::remove(data, p),
-        "nowplayinglistmove" => nowplaying_list::move_track(data, p),
-        "nowplayinglistsearch" => nowplaying_list::search(data, p),
+        "nowplayinglistplay" => ctx.edit_queue(|| nowplaying_list::play(data, ctx)),
+        "nowplayinglistremove" => ctx.edit_queue(|| nowplaying_list::remove(data, p)),
+        "nowplayinglistmove" => ctx.edit_queue(|| nowplaying_list::move_track(data, p)),
+        "nowplayinglistsearch" => ctx.edit_queue(|| nowplaying_list::search(data, p)),
         "nowplayingqueue" => nowplaying_list::queue(data, ctx),
         "browsegenres" => library::browse_genres(data, ctx),
         "browseartists" => library::browse_artists(data, ctx),
@@ -333,7 +337,7 @@ pub fn dispatch(ctx: &Ctx, context: &str, data: &Value) -> Option<HandlerResult>
         "libraryalbumcover" => library::album_cover(data, ctx),
         "librarycovercachebuildstatus" => library::cover_cache_status(ctx),
         "radiostations" => library::radio_stations(data, p),
-        "libraryplayall" => library::play_all(data, p),
+        "libraryplayall" => ctx.edit_queue(|| library::play_all(data, p)),
         "playlistlist" => playlists::list(data, p),
         "playlistplay" => playlists::play(data, ctx),
         "pluginversion" => system::plugin_version(p),

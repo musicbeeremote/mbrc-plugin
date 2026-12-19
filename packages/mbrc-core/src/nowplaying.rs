@@ -17,7 +17,7 @@
 //! cost off the request path, so `init` never blocks on it.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use crate::protocol::messages::{
     Cover, LastfmStatus, Lyrics, PlayerState, TrackDetails, TrackInfo,
@@ -43,6 +43,7 @@ pub struct NowPlayingCache {
     providers: Arc<dyn Providers>,
     state: RwLock<NowPlaying>,
     seeded: AtomicBool,
+    queue: Mutex<()>,
     list_version: AtomicU64,
     /// Drawn at start-up, so a `version` read before a restart never matches one after.
     instance: String,
@@ -54,9 +55,23 @@ impl NowPlayingCache {
             providers,
             state: RwLock::new(NowPlaying::default()),
             seeded: AtomicBool::new(false),
+            queue: Mutex::new(()),
             list_version: AtomicU64::new(0),
             instance: crate::library_changes::new_epoch(),
         }
+    }
+
+    pub(crate) fn lock_queue(&self) -> MutexGuard<'_, ()> {
+        self.queue.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    pub(crate) fn edit_queue<T>(cache: Option<&Self>, edit: impl FnOnce() -> T) -> T {
+        let _guard = cache.map(Self::lock_queue);
+        let result = edit();
+        if let Some(cache) = cache {
+            cache.bump_list_version();
+        }
+        result
     }
 
     /// How many times the queue has changed since start-up.

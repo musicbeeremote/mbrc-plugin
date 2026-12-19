@@ -95,13 +95,8 @@ fn episode(data: &Value, p: &dyn Providers) -> OpResult {
     reply(&Episode::of(&one_episode(data, p)?))
 }
 
-pub(super) fn episode_play(
-    id: &str,
-    index: i64,
-    queue_type: QueueType,
-    p: &dyn Providers,
-) -> OpResult {
-    let found = lookup_episode(id, index, p)?;
+pub(super) fn episode_play(id: &str, index: i64, queue_type: QueueType, ctx: &Ctx) -> OpResult {
+    let found = lookup_episode(id, index, ctx.providers)?;
     if found.url.is_empty() {
         return Err(not_found("that episode has no url to play".to_string()));
     }
@@ -109,8 +104,7 @@ pub(super) fn episode_play(
         QueueType::AddAndPlay => found.url.clone(),
         _ => String::new(),
     };
-    p.queue(queue_type, vec![found.url], &play)
-        .map_err(host_error)?;
+    ctx.edit_queue(|| ctx.providers.queue(queue_type, vec![found.url], &play))?;
     reply(&Empty {})
 }
 
