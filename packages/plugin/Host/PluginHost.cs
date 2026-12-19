@@ -232,9 +232,7 @@ namespace MusicBeePlugin.Host
             if (!_bridge.CompleteSetup(choices)) return false;
             if (choices == null) return true;
 
-            if (_bridge.SettingsNeedRestart())
-                _bridge.Reload();
-            return true;
+            return !_bridge.SettingsNeedRestart() || _bridge.Reload();
         }
 
         /// <inheritdoc cref="NativeBridge.ReadFirewallStatus" />
@@ -301,8 +299,8 @@ namespace MusicBeePlugin.Host
 
             if (_bridge.SettingsNeedRestart())
             {
-                _bridge.Reload();
-                reloaded = true;
+                reloaded = _bridge.Reload();
+                return reloaded;
             }
 
             return true;
@@ -324,7 +322,6 @@ namespace MusicBeePlugin.Host
         {
             if (_disposed) return;
             _disposed = true;
-            _bridge.StopNetworking();
             _bridge.Dispose();
         }
 

@@ -91,6 +91,7 @@ namespace MusicBeePlugin.Ffi
         private FreeBufferDelegate _freeBufferCallback;
         private EventCallbackDelegate _onEventCallback;
 
+        private static NativeBridge _pendingShutdown;
         private IntPtr _libraryHandle;
         private bool _initialized;
         private bool _disposed;
@@ -133,6 +134,7 @@ namespace MusicBeePlugin.Ffi
         /// </summary>
         public unsafe void Initialize(string storagePath)
         {
+            if (_disposed || !FinishPendingShutdown()) return;
             if (_initialized)
             {
                 _logger.Warn("NativeBridge already initialized");
@@ -247,25 +249,12 @@ namespace MusicBeePlugin.Ffi
         ///     core_settings.json) and start again. The native library stays
         ///     loaded. Used by the settings apply when a restart is required.
         /// </summary>
-        public void Reload()
+        public bool Reload()
         {
-            StopNetworking();
-            if (_initialized)
-            {
-                try
-                {
-                    _ = NativeMethods.mbrc_shutdown();
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to shut down core for reload");
-                }
-
-                _initialized = false;
-            }
-
+            if (!TryShutdown()) return false;
             Initialize(_storagePath);
             StartNetworking();
+            return _networkingRunning;
         }
 
         #endregion
@@ -697,25 +686,49 @@ namespace MusicBeePlugin.Ffi
             }
         }
 
-        public void Dispose()
+        private static bool FinishPendingShutdown()
         {
-            if (_disposed) return;
-            _disposed = true;
+            var pending = _pendingShutdown;
+            if (pending == null) return true;
+            if (!pending.TryShutdown()) return false;
+            if (pending._disposed) pending.ReleaseLibrary();
+            return true;
+        }
 
+        private bool TryShutdown()
+        {
+            if (!_initialized && _pendingShutdown != this) return true;
+            _pendingShutdown = this;
+            _initialized = false;
+            _networkingRunning = false;
             try
             {
-                if (_initialized)
+                var result = NativeMethods.mbrc_shutdown();
+                if (result != 0)
                 {
-                    _ = NativeMethods.mbrc_shutdown();
-                    _initialized = false;
-                    _logger.Info("Rust core shut down");
+                    _logger.LogError("Rust core shutdown incomplete (code {0})", result);
+                    return false;
                 }
+
+                _pendingShutdown = null;
+                return true;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error during Rust core shutdown");
+                return false;
             }
+        }
 
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (TryShutdown()) ReleaseLibrary();
+        }
+
+        private void ReleaseLibrary()
+        {
             if (_libraryHandle != IntPtr.Zero)
             {
                 FreeLibrary(_libraryHandle);
@@ -725,6 +738,7 @@ namespace MusicBeePlugin.Ffi
             _queryDataCallback = null;
             _executeCommandCallback = null;
             _freeBufferCallback = null;
+            _onEventCallback = null;
         }
 
         #endregion
@@ -874,6 +888,7 @@ namespace MusicBeePlugin.Ffi
         /// <returns>true if the module is no longer loaded.</returns>
         public static bool UnloadNativeLibrary()
         {
+            if (_pendingShutdown != null) return false;
             try
             {
                 for (var attempt = 0; attempt < MaxUnloadAttempts; attempt++)
