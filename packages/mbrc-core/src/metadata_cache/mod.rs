@@ -19,6 +19,7 @@ mod album_years;
 mod browse;
 mod change_log;
 mod filter;
+pub(crate) mod folders;
 mod nav;
 mod parse;
 mod sort;
@@ -58,6 +59,7 @@ struct TagsMoved<'a>(&'a MetadataCache);
 
 impl Drop for TagsMoved<'_> {
     fn drop(&mut self) {
+        self.0.invalidate_folder_orders();
         *self.0.genre_rows.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.0.search_rows.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
@@ -69,6 +71,7 @@ struct IndexMoved<'a>(&'a MetadataCache);
 
 impl Drop for IndexMoved<'_> {
     fn drop(&mut self) {
+        *self.0.folders.lock().unwrap_or_else(|e| e.into_inner()) = None;
         drop(TagsMoved(self.0));
         let mut rows = self.0.tag_rows.lock().unwrap_or_else(|e| e.into_inner());
         self.0.tags_generation.fetch_add(1, Ordering::AcqRel);
@@ -82,6 +85,7 @@ pub struct MetadataCache {
     changes: ChangeLog,
     /// Every track's `(genre, artist)`, kept once the tags are complete and
     /// dropped by any write to them, so genre browse decodes no tag rows.
+    folders: Mutex<Option<Arc<folders::Index>>>,
     genre_rows: Mutex<Option<Arc<GenreRows>>>,
     /// Every indexed track's search names, kept once read and dropped by any
     /// write to the tags or the index, so a search decodes no tag rows.
@@ -112,6 +116,7 @@ impl MetadataCache {
             changes: ChangeLog::new(db.clone()),
             db,
             validated: AtomicBool::new(false),
+            folders: Mutex::new(None),
             genre_rows: Mutex::new(None),
             search_rows: Mutex::new(None),
             sort_counts: Mutex::new(SortCounts::default()),

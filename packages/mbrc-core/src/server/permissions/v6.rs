@@ -49,6 +49,7 @@ pub fn action(op: &str) -> Option<Action> {
         | "library_artist_images"
         | "library_albums"
         | "library_tracks"
+        | "library_folder"
         | "library_radio"
         | "library_changes"
         | "playlist_list"
@@ -87,7 +88,7 @@ mod tests {
     #[test]
     fn every_advertised_op_has_a_permission_or_a_dedicated_power_handler() {
         let caps = capabilities();
-        let data = json!({"mode":"last", "srcs":["a"], "source":"audiobooks", "id":"p", "index":0});
+        let data = json!({"mode":"last", "srcs":["a"], "source":"audiobooks", "id":"p", "index":0, "folder_id":"f", "version":"v", "scope":"direct"});
         for op in caps["ops"].as_array().unwrap() {
             let op = op.as_str().unwrap();
             assert!(
@@ -121,7 +122,7 @@ mod tests {
 
     #[test]
     fn scope_queue_permissions_use_the_parsed_placement() {
-        for op in ["library_queue", "media_queue"] {
+        for op in ["library_queue", "library_folder_queue", "media_queue"] {
             for (name, mode) in [
                 ("last", QueueType::Last),
                 ("next", QueueType::Next),
@@ -129,7 +130,10 @@ mod tests {
                 ("add_all", QueueType::AddAndPlay),
             ] {
                 assert_eq!(
-                    action(op, &json!({"mode":name,"source":"audiobooks"})),
+                    action(
+                        op,
+                        &json!({"mode":name,"source":"audiobooks","folder_id":"f","scope":"direct","version":"v"})
+                    ),
                     Some(Action::queue(mode, None))
                 );
             }
@@ -141,6 +145,7 @@ mod tests {
         for op in [
             "now_playing_queue",
             "library_queue",
+            "library_folder_queue",
             "media_queue",
             "podcast_episode_play",
         ] {

@@ -310,9 +310,9 @@ covers, lyrics) and changes nothing. An op that served a file's audio would not 
 | Capability | Ops |
 |------------|-----|
 | `playback` | `player_play`, `player_pause`, `player_play_pause`, `player_stop`, `player_next`, `player_previous`, `now_playing_seek`, `now_playing_list_play`, `now_playing_list_play_match` |
-| `queue_add` | `now_playing_queue`, `library_queue`, `media_queue`, `podcast_episode_play` with mode `last` |
-| `queue_insert` | the same four with mode `next` |
-| `queue_replace` | the same four with mode `now` or `add_all`; `library_play_all`, `playlist_play` |
+| `queue_add` | `now_playing_queue`, `library_queue`, `library_folder_queue`, `media_queue`, `podcast_episode_play` with mode `last` |
+| `queue_insert` | the same five with mode `next` |
+| `queue_replace` | the same five with mode `now` or `add_all`; `library_play_all`, `playlist_play` |
 | `queue_edit` | `now_playing_list_remove`, `now_playing_list_move`, `now_playing_list_clear` |
 | `volume` | `player_set_volume`, `player_set_mute` |
 | `modes` | `player_set_shuffle`, `player_set_repeat`, `player_set_stop_after_current`, `player_set_scrobbling` |
@@ -320,12 +320,12 @@ covers, lyrics) and changes nothing. An op that served a file's audio would not 
 | `playlist_edit` | `playlist_create`, `playlist_delete`, `playlist_add_tracks`, `playlist_remove_tracks`, `playlist_move_tracks`, `playlist_set_tracks` |
 | `output` | `player_set_output` |
 
-A queueing op is judged by its `mode`, which every one of the four requires. One without a
+A queueing op is judged by its `mode`, which all five require. One without a
 `mode` is answered `missing_field` in every role; a `mode` the op would reject counts as
 `queue_replace`. A guest may queue exactly one track to the end:
 `now_playing_queue` with `mode:"last"` and one path, or `podcast_episode_play` with
-`mode:"last"`. `library_queue` and `media_queue` name a scope whose size only the server
-knows, so a guest may not use either.
+`mode:"last"`. `library_queue`, `library_folder_queue` and `media_queue` resolve their scope on
+the server, so guests cannot use them.
 
 A refused op answers `forbidden` (HTTP 403 on HTTP-RPC) with a message naming the capability
 it needed, or the one-track limit:
@@ -682,9 +682,10 @@ read what it is sent: a connection that stops reading may be closed.
   `player_play`, `player_pause`, `player_stop`, `now_playing_seek`, `now_playing_set_rating`,
   `now_playing_set_lfm`, `now_playing_set_tag`, `playlist_set_tracks`,
   `now_playing_list_play`); and any queue or playlist edit that
-  carries its `version`, since a repeat of one that already landed is refused `stale_list`.
+  carries the destination list’s `version`. The `version` on `library_folder_queue` only
+  guards the source listing, so repeating it can add the same tracks twice.
 - **Not safe to repeat:** `player_play_pause`, `player_next`, `player_previous`, every op that
-  queues (`now_playing_queue`, `library_queue`, `media_queue`, `library_play_all`,
+  queues (`now_playing_queue`, `library_queue`, `library_folder_queue`, `media_queue`, `library_play_all`,
   `playlist_play`, `podcast_episode_play`), `playlist_create`, `system_set_auto_shutdown`
   (a repeat starts the timer again), and `playlist_add_tracks` sent without `version`.
 - **Order.** Responses may arrive in any order. An event a request causes may arrive before
@@ -987,6 +988,8 @@ podcasts are never listed, counted or queued here, and an edit to one of them do
 | `library_artist_images` | `{"artists":["<name>",..]}` (at most 500) | `{"artists":[{"artist":..,"image_hash"?:..,"image_source"?:..,"image_credit"?:{..}}],"enabled":bool}` - see [Artist pictures](#artist-pictures) |
 | `library_albums` | `{offset?, limit?, query?, sort?, direction?, artist?}` | page of `{"album":..,"artist":..,"count":..}` (+ `cover_hash` when cached, never for the no-album group, + `year` and `original_year`, each the earliest its tracks carry, when known) |
 | `library_tracks` | `{offset?, limit?, query?, sort?, direction?, genre?, artist?, album?}` | page of [canonical tracks](#canonical-track) |
+| `library_folder` | `{folder_id?, version?, offset?, limit?}` | [folder page](#library-folders) |
+| `library_folder_queue` | `{folder_id, version, scope, mode, play?, shuffled?}` | `{"count":N}` |
 | `library_radio` | `{offset?, limit?}` | page of `{"name":..,"url":..}` |
 | `library_play_all` | `{shuffled?}` | `{}` |
 | `library_queue` | `{mode, play?, shuffled?, genre?, artist?, album?, query?}` | `{"count":N}` |
@@ -1039,6 +1042,75 @@ the selection rather than turning the player's shuffle mode on.
 counted by every op above, but `library_queue` and `library_play_all` leave it out, as
 MusicBee's own lists do. Tracks queued by path (`now_playing_queue`) are queued as given,
 and a playlist scope ([`<tracks>`](#playlist)) keeps banned tracks: a playlist outlasts a ban.
+
+### Library folders
+
+Discover `library_folder` and `library_folder_queue` independently through the
+handshake or `GET /api/v6/capabilities`. They work over TCP, WebSocket and
+HTTP-RPC. A browser can start with `POST /api/v6/library_folder` and a JSON
+body of `{}`. Browsing has the same access rules as `library_tracks`.
+
+The synthetic root lists indexed drives and UNC shares. Each level contains
+only immediate children in the music index. No filesystem enumeration or
+share access is needed. A source without an absolute drive or UNC location
+has no folder. Banned tracks remain visible. Use the opaque IDs returned by
+the server and treat track sources as opaque too. IDs survive a warm restart
+of the same library. Renames, removal or a library switch can invalidate them.
+
+```json
+{
+  "breadcrumbs": [
+    {"folder_id": null, "name": "Folders"},
+    {"folder_id": "f_drive", "name": "D:"},
+    {"folder_id": "f_music", "name": "Music"}
+  ],
+  "library_id": "l_4",
+  "version": "v_27",
+  "total": 3,
+  "folder_count": 1,
+  "offset": 0,
+  "items": [{"kind": "folder", "folder_id": "f_jazz", "name": "Jazz"}]
+}
+```
+
+This first page with `limit: 1` has two tracks left. Continue with
+`{"folder_id":"f_music","version":"v_27","offset":1}`. Track rows wrap a
+[canonical track](#canonical-track) in `{"kind":"track","track":…}` with
+artwork when cached. Folders sort by name before tracks sorted by title,
+case-insensitively with ID or source as the tie-breaker. `folder_count` counts
+direct folders across the entire listing. Advance by the number returned,
+including unknown kinds skipped by the client. Standard paging limits apply.
+
+Scope navigation history to the server and opaque `library_id`. This ID
+survives a warm restart and changes when MusicBee switches libraries.
+A listing `version` can expire even if its folder ID is still valid.
+
+Omit `folder_id` for root, including on breadcrumb navigation. Empty IDs or
+invalid field types give `invalid_field`. On `not_found` return to an ancestor
+or root. Retry `unavailable` after indexing. On `library_changed` or
+`stale_list`, discard prior pages and reload without a version.
+
+**Queueing** requires the current folder ID, its listing version, a scope and
+a placement. The synthetic root cannot be queued. The plugin resolves the
+entire selection regardless of which pages the client has seen.
+
+- `{"folder_id":"f_music","version":"v_27","scope":"direct","mode":"last"}`
+  appends only the folder's own tracks in display order.
+- `{"folder_id":"f_music","version":"v_27","scope":"recursive","mode":"next"}`
+  includes descendants, visiting direct tracks first and then each child
+  subtree in display order.
+- For Play all from here use `"mode":"add_all"` and set `play` to the chosen
+  track source. The web app uses direct scope for this action.
+
+The usual scope queue permissions apply. Banned tracks are skipped and a
+`play` outside the playable selection is rejected. An empty selection returns
+zero without touching playback. A stale mutation must never be replayed
+automatically. Use normal single-track operations for individual rows.
+
+Both `library_queue` and `library_folder_queue` stop if MusicBee cannot
+determine which tracks are banned. The managed host reports a complete
+exclusion list (possibly empty) or an unavailable result. On failure, retry
+the read with backoff and let the user decide whether to queue again.
 
 ### Artist pictures
 

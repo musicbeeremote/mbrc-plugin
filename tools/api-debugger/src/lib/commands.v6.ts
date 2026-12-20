@@ -47,6 +47,8 @@ export const V6_COMMAND_CATALOG: V6CommandGroup[] = [
       v6cmd("library_artists", "Browse artists", { offset: 0, limit: 100 }, "{ offset?, limit?, album_artists?, genre? } · genre filters"),
       v6cmd("library_albums", "Browse albums", { offset: 0, limit: 100 }, "{ offset?, limit?, artist? } · artist filters · items carry cover_hash"),
       v6cmd("library_tracks", "Browse tracks", { offset: 0, limit: 100 }, "{ offset?, limit?, album? } · album filters · canonical typed tracks"),
+      v6cmd("library_folder", "Browse folders", { offset: 0, limit: 100 }, "{ folder_id?, version?, offset?, limit? }"),
+      v6cmd("library_folder_queue", "Queue folder", { folder_id: "", version: "", scope: "direct", mode: "last" }, "{ folder_id, version, scope, mode, play? }"),
       v6cmd("library_radio", "Radio stations", { offset: 0, limit: 50 }, "{ offset?, limit? }"),
       v6cmd("library_play_all", "Play all", { shuffled: false }, "{ shuffled? }"),
     ],

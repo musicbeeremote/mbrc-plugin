@@ -72,6 +72,19 @@ impl NowPlayingCache {
 
     pub(crate) fn edit_queue<T>(cache: Option<&Self>, edit: impl FnOnce() -> T) -> T {
         let _guard = cache.map(Self::lock_queue);
+        Self::edit_locked(cache, edit)
+    }
+
+    pub(crate) fn edit_queue_if<T>(
+        cache: Option<&Self>,
+        current: impl FnOnce() -> bool,
+        edit: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let _guard = cache.map(Self::lock_queue);
+        current().then(|| Self::edit_locked(cache, edit))
+    }
+
+    fn edit_locked<T>(cache: Option<&Self>, edit: impl FnOnce() -> T) -> T {
         let result = edit();
         if let Some(cache) = cache {
             cache.bump_list_version();
@@ -419,6 +432,22 @@ mod tests {
         });
         assert_eq!(s.cover.cover, "art of a.mp3");
         assert_eq!(s.rating, "4");
+    }
+
+    #[test]
+    fn stale_queue_edits_check_under_lock_and_leave_the_version_unchanged() {
+        let cache = cache_with(MockProviders::default());
+        let before = cache.list_version();
+        let result = NowPlayingCache::edit_queue_if(
+            Some(&cache),
+            || {
+                assert!(cache.queue.try_lock().is_err());
+                false
+            },
+            || 42,
+        );
+        assert_eq!(result, None);
+        assert_eq!(before, cache.list_version());
     }
 
     fn cache_with(m: MockProviders) -> NowPlayingCache {

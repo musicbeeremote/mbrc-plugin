@@ -296,6 +296,12 @@ fn library_cases(page: &Value) -> Vec<Case> {
         case("library_artists", "library_artists", page.clone()),
         case("library_albums", "library_albums", page.clone()),
         case("library_tracks", "library_tracks", page.clone()),
+        case("library_folder", "library_folder", page.clone()),
+        case(
+            "library_folder_queue",
+            "library_folder_queue",
+            json!({"folder_id":"f","scope":"direct","version":"v","mode":"last"}),
+        ),
         case(
             "library_radio",
             "library_radio",

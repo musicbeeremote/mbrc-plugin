@@ -33,6 +33,7 @@ const REQUESTS: &[&str] = &[
     r#"{"id":8,"kind":"request","op":"handshake","data":{}}"#,
     "not json",
     r#"{"id":9,"kind":"request","op":"player_next","data":{}}"#,
+    r#"{"id":10,"kind":"request","op":"library_folder","data":{}}"#,
 ];
 
 fn handshake(client_id: &str) -> String {
@@ -121,7 +122,13 @@ fn under_party_mode_a_websocket_is_refused_in_the_same_words_as_tcp() {
 /// frames, Party Mode's refusal included.
 #[test]
 fn http_carries_the_socket_s_data_and_error_objects() {
-    let requests = [REQUESTS[0], REQUESTS[2], REQUESTS[5], REQUESTS[10]];
+    let requests = [
+        REQUESTS[0],
+        REQUESTS[2],
+        REQUESTS[5],
+        REQUESTS[10],
+        REQUESTS[11],
+    ];
     for party_mode in [false, true] {
         let (port, _, net) = start(Config::for_test, |core| {
             core.party_mode.set_enabled(party_mode);
@@ -203,4 +210,45 @@ fn under_pairing_a_websocket_handshake_says_pairing_is_required() {
 
     assert_eq!(reply["data"]["pairing_required"], true, "{reply}");
     assert_eq!(reply["data"]["paired"], true, "{reply}");
+}
+
+#[test]
+fn indexed_folder_pages_match_across_transports() {
+    use harness::test_dir::TestDir;
+    use mbrc_core::metadata_cache::CachedTags;
+    let dir = TestDir::new("folders-v6");
+    let (port, core, net) = start(
+        |port| Config {
+            storage_path: dir.to_string_lossy().into_owned(),
+            ..Config::for_test(port)
+        },
+        |_| {},
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !core.metadata_cache.is_validated() || core.is_reconciling() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let paths = vec![r"D:\Song.mp3".to_string()];
+    core.metadata_cache.replace_track_index(&paths);
+    core.metadata_cache.put_track_tags(&[CachedTags {
+        src: paths[0].clone(),
+        title: "Song".into(),
+        ..Default::default()
+    }]);
+    core.metadata_cache.record_changes(Some(&paths), &[]);
+    let root = REQUESTS[11];
+    let response = over_http_framed(port, root);
+    let id = &response["data"]["items"][0]["folder_id"];
+    assert!(id.is_string(), "{response}");
+    let drive =
+        json!({"id":11,"kind":"request","op":"library_folder","data":{"folder_id":id}}).to_string();
+    let requests = [root, drive.as_str()];
+    let tcp = over_tcp(port, &requests);
+    assert_eq!(tcp, over_ws(port, None, &requests));
+    assert_eq!(serde_json::from_str::<Value>(&tcp[0]).unwrap(), response);
+    let page = over_http_framed(port, &drive);
+    assert_eq!(serde_json::from_str::<Value>(&tcp[1]).unwrap(), page);
+    assert_eq!(page["data"]["items"][0]["track"]["title"], "Song");
+    net.stop();
 }
