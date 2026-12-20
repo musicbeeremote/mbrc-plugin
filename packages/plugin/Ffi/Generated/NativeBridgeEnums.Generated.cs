@@ -115,6 +115,7 @@ namespace MusicBeePlugin.Ffi.Generated
         LibraryExcludedPaths = 54,
         MediaPaths = 55,
         ArtistPictureThumb = 56,
+        QueueExclusions = 57,
     }
 
     public enum CommandType

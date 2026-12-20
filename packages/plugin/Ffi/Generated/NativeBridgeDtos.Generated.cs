@@ -340,6 +340,12 @@ namespace MusicBeePlugin.Ffi
         public string play { get; set; }
     }
 
+    public class QueueExclusions
+    {
+        public string status { get; set; }
+        public List<string> paths { get; set; }
+    }
+
     public class NotificationParams
     {
         public string path { get; set; }

@@ -5,6 +5,7 @@ using System.Xml.Linq;
 using AwesomeAssertions;
 using MusicBeePlugin;
 using MusicBeePlugin.Providers;
+using MusicBeePlugin.Models;
 using Xunit;
 
 namespace MusicBeeRemote.Core.Tests.Providers
@@ -176,6 +177,26 @@ namespace MusicBeeRemote.Core.Tests.Providers
             artists.Single(a => a.artist == "B").count.Should().Be(2);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void FailedExclusionQueriesRemainDistinctFromAnEmptyResult(bool filtered)
+        {
+            var api = new FakeLibrary().Api();
+            var fail = true;
+            api.Library_QueryFilesEx = (string query, out string[] files) =>
+            {
+                files = Array.Empty<string>();
+                return !fail || (query != null) != filtered;
+            };
+            var provider = new LibraryDataProvider(api);
+            provider.GetQueueExclusions().status.Should().Be(nameof(ExclusionStatus.Unavailable));
+            fail = false;
+            var result = provider.GetQueueExclusions();
+            result.status.Should().Be(nameof(ExclusionStatus.Complete));
+            result.paths.Should().BeEmpty();
+        }
+
         [Fact]
         public void ExcludedPaths_AreListedOnceUntilForgotten()
         {
@@ -184,12 +205,12 @@ namespace MusicBeeRemote.Core.Tests.Providers
                 .Add("necropolis.mp3", "The Absence", "From Your Grave", 3);
             var provider = new LibraryDataProvider(library.Api());
 
-            provider.GetExcludedPaths().Should().Equal("intro.mp3");
+            provider.GetQueueExclusions().paths.Should().Equal("intro.mp3");
             provider.GetAlbumTracks("From Your Grave").ToList();
             library.Listings.Should().Be(2, "one unfiltered and one filtered listing");
 
             provider.ForgetExcludedPaths();
-            provider.GetExcludedPaths();
+            provider.GetQueueExclusions();
             library.Listings.Should().Be(4);
         }
     }

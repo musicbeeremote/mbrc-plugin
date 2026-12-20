@@ -38,6 +38,7 @@ namespace MusicBeePlugin.Ffi
             QueryType.LibraryAlbumTracks,
             QueryType.LibraryTrackPaths,
             QueryType.LibraryExcludedPaths,
+            QueryType.QueueExclusions,
             QueryType.MediaPaths,
             QueryType.AlbumIdentifiers,
             QueryType.PodcastSubscriptions,

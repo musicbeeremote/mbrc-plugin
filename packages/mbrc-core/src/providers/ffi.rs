@@ -8,9 +8,9 @@ use crate::ffi::dtos::{
     AlbumCoverParams, ArtworkLocation, BatchMetadataParams, BrowseParams, FieldsParams,
     IndexParams, MoveParams, NowPlayingQueueParams, PaginationParams, PathParams, PathTags,
     PathsParams, PlaylistCreateParams, PlaylistFilesParams, PodcastEpisodeParams,
-    PodcastEpisodesParams, QueryParams, SetBoolParams, SetIntParams, SetLfmRatingParams,
-    SetRepeatParams, SourceParams, StringValueParams, SyncDeltaParams, TagChangeParams,
-    TagWriteParams, TagWriteResult, TagsForPathsParams,
+    PodcastEpisodesParams, QueryParams, QueueExclusions, SetBoolParams, SetIntParams,
+    SetLfmRatingParams, SetRepeatParams, SourceParams, StringValueParams, SyncDeltaParams,
+    TagChangeParams, TagWriteParams, TagWriteResult, TagsForPathsParams,
 };
 use crate::ffi::types::{CommandType, LibrarySource, QueryType};
 use crate::protocol::messages::{
@@ -24,6 +24,18 @@ use crate::protocol::messages::{
 /// Production implementation: every method routes through the frozen C ABI.
 pub struct FfiProviders {
     callbacks: SafeCallbacks,
+}
+
+impl QueueExclusions {
+    fn into_paths(self) -> HostResult<Vec<String>> {
+        use crate::protocol::messages::ExclusionStatus;
+        match self.status {
+            ExclusionStatus::Complete => Ok(self.paths),
+            ExclusionStatus::Unavailable => {
+                Err(super::HostError::Unreachable("QueueExclusions".into()))
+            }
+        }
+    }
 }
 
 impl FfiProviders {
@@ -332,8 +344,8 @@ impl LibraryHost for FfiProviders {
         self.callbacks.query_no_params(QueryType::LibraryTrackPaths)
     }
     fn excluded_paths(&self) -> HostResult<Vec<String>> {
-        self.callbacks
-            .query_no_params(QueryType::LibraryExcludedPaths)
+        let result: QueueExclusions = self.callbacks.query_no_params(QueryType::QueueExclusions)?;
+        result.into_paths()
     }
     fn media_paths(&self, source: LibrarySource) -> HostResult<Vec<String>> {
         self.callbacks.query(
@@ -567,5 +579,26 @@ mod bytes_tests {
     #[test]
     fn a_string_is_not_taken_for_bytes() {
         assert!(rmp_serde::from_slice::<Bytes>(&[0xA2, b'h', b'i']).is_err());
+    }
+}
+
+#[cfg(test)]
+mod exclusion_tests {
+    use super::QueueExclusions;
+    use crate::providers::HostError;
+
+    #[test]
+    fn only_a_complete_host_listing_can_authorize_an_empty_exclusion_set() {
+        let decode = |status: &str| {
+            let bytes =
+                rmp_serde::to_vec_named(&serde_json::json!({"status":status,"paths":[]})).unwrap();
+            rmp_serde::from_slice::<QueueExclusions>(&bytes)
+        };
+        assert!(decode("Complete").unwrap().into_paths().unwrap().is_empty());
+        assert!(matches!(
+            decode("Unavailable").unwrap().into_paths(),
+            Err(HostError::Unreachable(_))
+        ));
+        assert!(decode("Unknown").is_err());
     }
 }

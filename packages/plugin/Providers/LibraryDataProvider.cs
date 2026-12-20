@@ -356,19 +356,19 @@ namespace MusicBeePlugin.Providers
         ///     Kept until <see cref="ForgetExcludedPaths" />: a scope queue walks one
         ///     drill-down per album, and each would otherwise list the library twice.
         /// </remarks>
-        public List<string> GetExcludedPaths()
+        public QueueExclusions GetQueueExclusions()
         {
             int generation;
             lock (_excludedLock)
             {
                 if (_excluded != null)
-                    return _excluded;
+                    return CompleteExclusions(_excluded);
                 generation = _excludedGeneration;
             }
 
             var excluded = ListExcludedPaths();
             if (excluded == null)
-                return new List<string>();
+                return new QueueExclusions { status = nameof(ExclusionStatus.Unavailable), paths = new List<string>() };
 
             lock (_excludedLock)
             {
@@ -376,8 +376,11 @@ namespace MusicBeePlugin.Providers
                     _excluded = excluded;
             }
 
-            return excluded;
+            return CompleteExclusions(excluded);
         }
+
+        private static QueueExclusions CompleteExclusions(List<string> paths) =>
+            new QueueExclusions { status = nameof(ExclusionStatus.Complete), paths = paths };
 
         /// <summary>Drops the kept excluded paths, for a library change MusicBee reported.</summary>
         public void ForgetExcludedPaths()
@@ -413,7 +416,7 @@ namespace MusicBeePlugin.Providers
         {
             var wanted = value ?? string.Empty;
             var matches = new List<string>();
-            foreach (var path in GetExcludedPaths())
+            foreach (var path in GetQueueExclusions().paths)
             {
                 _api.Library_GetFileTags(path, fields, out var tags);
                 if (Enumerable.Range(0, fields.Length).Any(i => Holds(Tag(tags, i), wanted, multiValue)))

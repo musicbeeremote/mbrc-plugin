@@ -72,6 +72,12 @@ pub enum QueueType {
     AddAndPlay,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExclusionStatus {
+    Unavailable,
+    Complete,
+}
+
 /// Full player state (FFI query `PlayerState`), strictly typed. The wire
 /// `playerstatus` object (with `volume` stringified) is derived from this by the
 /// `wire::v4` formatter.

@@ -43,4 +43,10 @@ namespace MusicBeePlugin.Models
         AddAndPlay
     }
 
+    public enum ExclusionStatus
+    {
+        Unavailable,
+        Complete
+    }
+
 }
