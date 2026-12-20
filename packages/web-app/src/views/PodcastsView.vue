@@ -31,6 +31,7 @@ function playEpisode(index: number) {
 }
 
 async function queueEpisode(index: number, mode: QueueMode) {
+  if (mode === QueueMode.AddAll) return
   await podcast.play(index, mode)
   noteQueued(1, mode)
 }

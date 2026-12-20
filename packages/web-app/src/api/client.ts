@@ -133,13 +133,16 @@ export class V6Client {
    * never has to know which transport carried it.
    */
   async call<K extends Op>(op: K, data: OpRequests[K] = {} as OpRequests[K]): Promise<OpResponses[K]> {
-    if (this.socket?.readyState === WebSocket.OPEN && this.handshaked) {
-      return this.callOverSocket(op, data)
-    }
     try {
+      if (this.socket?.readyState === WebSocket.OPEN && this.handshaked) {
+        return await this.callOverSocket(op, data)
+      }
       return await callOverHttp(op, data)
     } catch (error) {
       if (error instanceof OpError && isAuthFailure(error)) this.rejectAuth()
+      if (error instanceof OpError && error.code === ErrorCode.QueueUncertain) {
+        this.dispatchEvent(WireEvent.QueueUncertain, {})
+      }
       throw error
     }
   }

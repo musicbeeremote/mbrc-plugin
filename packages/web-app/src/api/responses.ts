@@ -242,6 +242,7 @@ export const EventPayloadSchemas = {
   connection_changed: z.object({ connected: z.boolean(), retrying: z.boolean() }),
   /** The server refused this browser's token. Client-side, like `connection_changed`. */
   auth_required: EmptySchema,
+  queue_uncertain: EmptySchema,
   play_state_changed: z.object({ play_state: PlayStateSchema }),
   volume_changed: z.object({ volume: z.number() }),
   mute_changed: z.object({ muted: z.boolean() }),

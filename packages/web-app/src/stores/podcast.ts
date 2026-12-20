@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 
 import { client } from '../api/client'
 import { Op } from '../api/ops'
+import type { EpisodeMode } from '../api/queue'
 import { QueueMode } from '../api/types'
 
 import { pagedList } from './pagedList'
@@ -67,7 +68,7 @@ export const usePodcastStore = defineStore('podcast', () => {
    * Downloaded or not makes no difference: MusicBee streams a feed URL the same
    * way it does from its own window.
    */
-  async function play(index: number, mode: QueueMode = QueueMode.Now): Promise<void> {
+  async function play(index: number, mode: EpisodeMode = QueueMode.Now): Promise<void> {
     if (openId.value === '') return
     await client.call(Op.PodcastEpisodePlay, { id: openId.value, index, mode })
   }

@@ -6,6 +6,7 @@ import { isMediaSource } from '../api/browse'
 import type { MediaSource, MediaSourceEntry } from '../api/browse'
 import { reasonOf } from '../api/parse'
 import { Op, WireEvent } from '../api/ops'
+import { queuePlacement } from '../api/queue'
 import type { MediaScope } from '../api/ops'
 import { QueueMode } from '../api/types'
 
@@ -174,8 +175,7 @@ export const useMediaStore = defineStore('media', () => {
     const result = await client.call(Op.MediaQueue, {
       source: source.value,
       ...scope,
-      mode,
-      ...(play ? { play } : {}),
+      ...queuePlacement(mode, play),
       ...(shuffle ? { shuffled: true } : {}),
     })
     return result.count

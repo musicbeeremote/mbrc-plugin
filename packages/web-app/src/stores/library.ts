@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { client } from '../api/client'
 import { reasonOf } from '../api/parse'
 import { Op, WireEvent } from '../api/ops'
+import { queuePlacement } from '../api/queue'
 import type { LibraryScope, OpRequests } from '../api/ops'
 import type { OpResponses } from '../api/responses'
 import { LibraryLevel, defaultSort } from '../composables/libraryLevels'
@@ -234,8 +235,7 @@ export const useLibraryStore = defineStore('library', () => {
       ...scope.value,
       ...narrow,
       ...add,
-      mode,
-      ...(play ? { play } : {}),
+      ...queuePlacement(mode, play),
       ...(shuffle ? { shuffled: true } : {}),
     })
     return result.count

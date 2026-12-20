@@ -191,6 +191,9 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function bind() {
+    client.on(WireEvent.QueueUncertain, () => {
+      void refreshAll()
+    })
     client.on(WireEvent.ConnectionChanged, (data) => {
       connected.value = data.connected
       retrying.value = data.retrying
