@@ -50,6 +50,8 @@ pub const OPS: &[&str] = &[
     "library_artist_images",
     "library_albums",
     "library_tracks",
+    "library_folder",
+    "library_folder_queue",
     "library_radio",
     "library_play_all",
     "library_queue",
@@ -70,6 +72,7 @@ pub fn dispatch(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
         "library_artist_images" => artist_images(data, cover_store),
         "library_albums" => albums(data, p, cover_store, metadata_cache),
         "library_tracks" => tracks(data, p, cover_store, metadata_cache),
+        "library_folder" => super::folders::browse(data, cover_store, metadata_cache),
         "library_radio" => radio(data, p),
         "library_play_all" => play_all(data, ctx),
         "library_changes" => super::library_sync::changes(data, p, cover_store, metadata_cache),
@@ -557,10 +560,7 @@ pub(super) fn queue(data: &Value, request: QueueRequest, ctx: &Ctx) -> OpResult 
     if !paths.is_empty() {
         let excluded: HashSet<String> = p
             .excluded_paths()
-            .unwrap_or_else(|e| {
-                tracing::warn!(error = %e, "library_queue: banned tracks unknown, queueing the scope as listed");
-                Vec::new()
-            })
+            .map_err(host_error)?
             .into_iter()
             .collect();
         paths.retain(|path| !excluded.contains(path));
@@ -570,7 +570,7 @@ pub(super) fn queue(data: &Value, request: QueueRequest, ctx: &Ctx) -> OpResult 
 
 pub(super) struct QueueRequest<'d> {
     pub(super) mode: QueueType,
-    play: &'d str,
+    pub(super) play: &'d str,
     shuffle: bool,
 }
 
@@ -584,13 +584,26 @@ impl<'d> QueueRequest<'d> {
     }
 
     /// Queues `paths`, replying the number queued.
-    pub(super) fn queue(&self, ctx: &Ctx, mut paths: Vec<String>) -> OpResult {
+    pub(super) fn queue(&self, ctx: &Ctx, paths: Vec<String>) -> OpResult {
+        self.queue_if(ctx, paths, || true)
+    }
+
+    pub(super) fn queue_if(
+        &self,
+        ctx: &Ctx,
+        mut paths: Vec<String>,
+        current: impl FnOnce() -> bool,
+    ) -> OpResult {
         if self.shuffle {
             shuffle(&mut paths);
         }
         let count = paths.len();
         if count > 0 {
-            ctx.edit_queue(|| ctx.providers.queue(self.mode, paths, self.play))?;
+            crate::nowplaying::NowPlayingCache::edit_queue_if(ctx.now_playing, current, || {
+                ctx.providers.queue(self.mode, paths, self.play)
+            })
+            .ok_or_else(super::folders::stale)?
+            .map_err(host_error)?;
         }
         reply(&Queued { count })
     }
@@ -2258,6 +2271,33 @@ mod tests {
                 && c.contains("necropolis.mp3")
                 && !c.contains("intro.mp3")),
             "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn library_queue_leaves_playback_alone_when_exclusions_are_unavailable() {
+        let host = MockProviders {
+            album_tracks: vec![Track {
+                src: "song.mp3".into(),
+                ..Default::default()
+            }],
+            read_exclusions: Some(Box::new(|| {
+                Err(crate::providers::HostError::Unreachable(String::new()))
+            })),
+            ..Default::default()
+        };
+        let error = dispatch(
+            "library_queue",
+            &json!({"album":"Album","mode":"now"}),
+            &Ctx::new(&host),
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Unavailable);
+        assert!(
+            host.recorded()
+                .iter()
+                .all(|call| !call.starts_with("queue("))
         );
     }
 

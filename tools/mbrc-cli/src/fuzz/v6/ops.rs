@@ -174,6 +174,10 @@ pub const SPECS: &[OpSpec] = &[
         ],
     },
     OpSpec {
+        op: "library_folder",
+        fields: &[OFFSET, LIMIT],
+    },
+    OpSpec {
         op: "library_tracks",
         fields: &[
             OFFSET,

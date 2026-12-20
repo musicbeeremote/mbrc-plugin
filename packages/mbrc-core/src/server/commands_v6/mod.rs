@@ -8,6 +8,7 @@
 
 mod request;
 pub(crate) use request::Request;
+mod folders;
 pub mod library;
 pub mod library_sync;
 pub mod media;
@@ -642,6 +643,7 @@ mod tests {
             "system_info",
             "track_get",
             "library_tracks",
+            "library_folder",
             "playlist_list",
         ] {
             assert!(

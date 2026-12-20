@@ -60,6 +60,7 @@ pub struct MockProviders {
     pub batch_metadata: Vec<TrackMetadata>,
     pub track_paths: Vec<String>,
     pub excluded_paths: Vec<String>,
+    pub read_exclusions: Option<Box<dyn Fn() -> HostResult<Vec<String>> + Send + Sync>>,
     /// Each category's listing, keyed by its `LibrarySource` flag.
     pub media_paths: std::sync::Mutex<std::collections::HashMap<i32, Vec<String>>>,
     pub tracks_for_paths: Vec<Track>,
@@ -369,6 +370,9 @@ impl LibraryHost for MockProviders {
     }
     fn excluded_paths(&self) -> HostResult<Vec<String>> {
         self.record("excluded_paths");
+        if let Some(read) = &self.read_exclusions {
+            return read();
+        }
         Ok(self.excluded_paths.clone())
     }
     fn media_paths(&self, source: LibrarySource) -> HostResult<Vec<String>> {
