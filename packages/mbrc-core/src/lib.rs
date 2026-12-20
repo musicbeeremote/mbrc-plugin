@@ -643,6 +643,9 @@ mod ffi_smoke_tests {
     fn a_host_status_becomes_the_matching_kind_of_error() {
         use crate::providers::HostError;
 
+        extern "C" fn stale(_: i32, _: *const u8, _: u32) -> i32 {
+            crate::ffi::types::CommandOutcome::StalePlaylist as i32
+        }
         extern "C" fn partial(_: i32, _: *const u8, _: u32) -> i32 {
             crate::ffi::types::CommandOutcome::QueueUncertain as i32
         }
@@ -658,6 +661,7 @@ mod ffi_smoke_tests {
         };
         let run = |cbs| SafeCallbacks::new(cbs).execute_command(CommandType::Play, &());
 
+        assert_eq!(run(with(stale)), Err(HostError::StalePlaylist));
         assert_eq!(run(with(partial)), Err(HostError::QueueUncertain));
         assert!(matches!(run(with(declines)), Err(HostError::Refused(_))));
         assert!(matches!(run(with(throws)), Err(HostError::Failed(_))));

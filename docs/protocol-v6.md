@@ -1276,7 +1276,7 @@ notices, is not synced. Play counts are not part of the track and are not tracke
 | `playlist_play` | `{"playlist_id":..}` | `{}` |
 | `playlist_tracks` | `{"playlist_id":.., offset?, limit?, query?, query_field?, totals?}` | `{name, version, editable, total, offset, items}` |
 | `playlist_create` | `{"name":"..", folder?, <tracks>?}` | `{playlist_id, name, version}` |
-| `playlist_delete` | `{"playlist_id":..}` | `{}` |
+| `playlist_delete` | `{"playlist_id":.., version?}` | `{}` |
 | `playlist_add_tracks` | `{"playlist_id":.., <tracks>, version?}` | `{version, added}` - appends |
 | `playlist_remove_tracks` | `{"playlist_id":.., "orders":[N,..], version}` | `{version, removed}` |
 | `playlist_move_tracks` | `{"playlist_id":.., "orders":[N,..], "to":M, version}` | `{version}` |
@@ -1307,10 +1307,10 @@ playlist's own tags, where a plain page reads only the tags of the rows it serve
 A path the host cannot describe still comes back as a canonical track with its tags
 empty, so a client parses one shape and the row keeps its place in the playlist.
 
-**An unreadable playlist is an empty one.** MusicBee derives a name from the filename
-and reports no files, so a read of a path that does not exist answers an empty page
-with `editable: false`. Only a missing `playlist_id` is an error on a read; an edit or a
-`playlist_delete` of such a playlist is `not_found`, and nothing is written.
+**Missing or unreadable playlists.** If MusicBee reports an unknown format,
+`playlist_tracks` returns an empty page with `editable: false`. Editing or deleting
+that playlist returns `not_found`. A failed read of a known playlist is an error.
+Only a successful read can supply the empty list used to authorize an edit.
 
 #### Editing a playlist
 
@@ -1332,13 +1332,23 @@ is false rather than offering one that will be refused.
 Naming two of them is `invalid_field`; naming none is `missing_field`, except on
 `playlist_create`, where it makes an empty playlist.
 
-**`version` guards every edit** the way it guards the queue: send the `version` of the
-page the `order`s came from, and a playlist that changed since - from another client or
-in MusicBee - is refused `stale_list` with nothing written. Re-read and retry.
-`playlist_remove_tracks` and `playlist_move_tracks` name `order`s, so they require it.
-`playlist_add_tracks` and `playlist_set_tracks` name none, so for them it is optional, and
-without it the edit is unguarded. Every edit replies with the new `version`, which is the
-one the next `playlist_tracks` serves, so a client can edit again without re-reading.
+**Version checks.** Send the `version` of the page that supplied the positions for
+`playlist_remove_tracks` and `playlist_move_tracks`. Both require it. Append, replace
+and delete accept an optional version. Omitting it means applying the request to
+the current playlist, even if it changed since the client last read it. In particular,
+an unversioned replacement can discard another client's changes.
+
+The plugin serializes V6 edits to the same playlist from the first read through
+completion. It checks the ordered contents again just before writing. A detected
+change returns `stale_list` without a write. Refresh the playlist and let the user
+decide whether the edit still applies. Never automatically replay positions.
+
+MusicBee exposes separate read and write calls. An edit made directly in MusicBee
+can still race the final check. The version describes ordered contents, so restoring
+the same contents restores the same version. After a content edit the plugin reads
+back the order, including duplicates, and returns its version. An unexpected order
+returns `precondition_failed`. A failed write or readback may leave partial changes.
+Refresh before deciding what to do next.
 
 **Positions are `order` values.** `playlist_remove_tracks` takes the `order`s of every
 slot to remove, in any order, so a multi-select is one request; a repeated `order`, or

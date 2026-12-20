@@ -10,6 +10,7 @@ namespace MusicBeePlugin.Ffi.Generated
         Applied = 0,
         Refused = 1,
         QueueUncertain = 2,
+        StalePlaylist = 3,
     }
 
     public enum MbrcResult
@@ -218,7 +219,7 @@ namespace MusicBeePlugin.Ffi.Generated
 
     public static class AbiContract
     {
-        public const int Version = 2;
+        public const int Version = 3;
     }
 
 }

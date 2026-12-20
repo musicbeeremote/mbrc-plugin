@@ -84,12 +84,12 @@ fn suites() -> Vec<(&'static str, Vec<Case>)> {
     ]
 }
 
-/// The playlist domain, edits included (#115). The fixture's writes are no-ops,
-/// so each reply's `version` is the fixture playlist's own: these lock shapes.
 fn playlist_cases(page: &Value) -> Vec<Case> {
     let url = "playlist://x";
-    // The mock playlist's contents never change, so neither does its version.
-    let version = "50ebc7b4be6f7850";
+    let version = format!(
+        "{:016x}",
+        mbrc_core::metadata_cache::ordered_fingerprint(&[r"C:\Music\a.mp3", r"C:\Music\b.mp3"])
+    );
     vec![
         case("playlist_list", "playlist_list", page.clone()),
         case(
@@ -416,7 +416,6 @@ fn golden_dir() -> PathBuf {
 
 /// Generate every domain's golden content (filename -> file body).
 fn generate() -> Vec<(String, String)> {
-    let providers = FixtureProviders;
     let mut files = Vec::new();
 
     // Handshake stands alone (session-level, not an op).
@@ -429,7 +428,7 @@ fn generate() -> Vec<(String, String)> {
             .map(|(i, c)| {
                 let id = (i + 1) as u64;
                 let request = v6::request(id, c.op, c.data.clone());
-                let response = response_frame(&providers, id, c.op, &c.data);
+                let response = response_frame(&FixtureProviders::default(), id, c.op, &c.data);
                 record(c.name, &request, &response) + "\n"
             })
             .collect();

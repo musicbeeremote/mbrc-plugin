@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using MusicBeePlugin.Providers;
 using MusicBeePlugin.Models;
@@ -135,13 +136,16 @@ namespace MusicBeePlugin.Providers
         /// </summary>
         public PlaylistFiles GetPlaylistFiles(string playlistUrl)
         {
-            string[] files = null;
-            var ok = _api.Playlist_QueryFilesEx(playlistUrl, out files);
+            var format = _api.Playlist_GetType(playlistUrl);
+            var files = Array.Empty<string>();
+            if (format != Plugin.PlaylistFormat.Unknown &&
+                (!_api.Playlist_QueryFilesEx(playlistUrl, out files) || files == null || files.Any(path => !ValidPath(path))))
+                throw new InvalidOperationException(nameof(_api.Playlist_QueryFilesEx));
             return new PlaylistFiles
             {
                 name = _api.Playlist_GetName(playlistUrl) ?? string.Empty,
-                paths = ok && files != null ? new List<string>(files) : new List<string>(),
-                kind = _api.Playlist_GetType(playlistUrl).ToString()
+                paths = new List<string>(files),
+                kind = format.ToString()
             };
         }
 
@@ -166,22 +170,43 @@ namespace MusicBeePlugin.Providers
 
         public string CreatePlaylist(string folder, string name, string[] files)
         {
+            if (files == null || !files.All(ValidPath)) return string.Empty;
             return _api.Playlist_CreatePlaylist(folder ?? string.Empty, name, files) ?? string.Empty;
         }
 
-        public bool DeletePlaylist(string playlistUrl)
-        {
-            return _api.Playlist_DeletePlaylist(playlistUrl);
-        }
+        private static bool ValidPath(string path) => !string.IsNullOrWhiteSpace(path) && path.IndexOf('\0') < 0;
 
-        public bool AppendToPlaylist(string playlistUrl, string[] files)
+        public CommandOutcome ApplyPlaylistChange(CommandType operation, PlaylistFilesParams change)
         {
-            return _api.Playlist_AppendFiles(playlistUrl, files);
-        }
+            if (change == null || !ValidPath(change.url) || change.expected_paths == null ||
+                change.files == null || !change.files.All(ValidPath)) return CommandOutcome.Refused;
+            var url = change.url;
+            var format = _api.Playlist_GetType(url);
+            if (format == Plugin.PlaylistFormat.Unknown || !Enum.IsDefined(typeof(Plugin.PlaylistFormat), format) ||
+                format.ToString() != change.expected_kind) return CommandOutcome.StalePlaylist;
+            if (operation != CommandType.PlaylistDelete &&
+                (format == Plugin.PlaylistFormat.Auto || format == Plugin.PlaylistFormat.Radio))
+                return CommandOutcome.Refused;
+            var files = change.files.ToArray();
+            if (!_api.Playlist_QueryFilesEx(url, out var current) || current == null) return CommandOutcome.Refused;
+            if (!current.SequenceEqual(change.expected_paths)) return CommandOutcome.StalePlaylist;
+            bool applied;
+            switch (operation)
+            {
+                case CommandType.PlaylistDelete when files.Length == 0:
+                    applied = _api.Playlist_DeletePlaylist(url);
+                    break;
+                case CommandType.PlaylistAppend when files.Length > 0:
+                    applied = _api.Playlist_AppendFiles(url, files);
+                    break;
+                case CommandType.PlaylistSetFiles:
+                    applied = _api.Playlist_SetFiles(url, files);
+                    break;
+                default:
+                    return CommandOutcome.Refused;
+            }
 
-        public bool SetPlaylistFiles(string playlistUrl, string[] files)
-        {
-            return _api.Playlist_SetFiles(playlistUrl, files);
+            return applied ? CommandOutcome.Applied : CommandOutcome.Refused;
         }
 
         public IEnumerable<Playlist> GetPlaylists()

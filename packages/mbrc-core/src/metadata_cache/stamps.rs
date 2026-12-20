@@ -212,11 +212,13 @@ pub fn fingerprint<'a>(albums: impl IntoIterator<Item = (&'a str, i64)>) -> u64 
 /// set is exactly the edit this has to notice, so each path is folded into the
 /// running hash rather than summed into it.
 pub fn ordered_fingerprint<S: AsRef<str>>(paths: &[S]) -> u64 {
-    let mut acc: u64 = 0;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let mut hasher = DefaultHasher::new();
     for path in paths {
-        acc = fnv1a_64(path.as_ref().as_bytes()) ^ acc.rotate_left(7);
+        path.as_ref().hash(&mut hasher);
     }
-    acc ^ (paths.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    hasher.finish()
 }
 
 fn fnv1a_64(bytes: &[u8]) -> u64 {

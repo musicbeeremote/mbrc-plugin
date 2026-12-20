@@ -131,7 +131,7 @@ fn assert_golden_covered(golden_path: &str, client_type_hint: &str) {
 
     let (port, core, net) = harness::start_core(|port| {
         let core = Arc::new(Core::new(
-            Arc::new(FixtureProviders),
+            Arc::new(FixtureProviders::default()),
             Config::for_test(port),
         ));
         // The test Config has no storage path, so the background build is skipped:
