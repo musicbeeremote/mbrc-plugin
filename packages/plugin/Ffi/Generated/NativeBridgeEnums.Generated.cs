@@ -116,6 +116,8 @@ namespace MusicBeePlugin.Ffi.Generated
         MediaPaths = 55,
         ArtistPictureThumb = 56,
         QueueExclusions = 57,
+        NowPlayingRatingWrite = 58,
+        NowPlayingLfmWrite = 59,
     }
 
     public enum CommandType

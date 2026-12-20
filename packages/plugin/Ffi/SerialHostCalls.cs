@@ -43,6 +43,8 @@ namespace MusicBeePlugin.Ffi
             QueryType.AlbumIdentifiers,
             QueryType.PodcastSubscriptions,
             QueryType.NowPlayingTagWrite,
+            QueryType.NowPlayingRatingWrite,
+            QueryType.NowPlayingLfmWrite,
         };
 
         private static readonly HashSet<CommandType> Commands = new HashSet<CommandType>

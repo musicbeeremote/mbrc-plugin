@@ -99,6 +99,12 @@ namespace MusicBeePlugin.Ffi
                     var tagsFor = Msgpack.Deserialize<TagsForPathsParams>(p);
                     return Reply(_library.GetTagsForPaths(tagsFor.fields, tagsFor.paths));
                 case QueryType.NowPlayingTags: return Reply(_track.GetNowPlayingTags(Msgpack.Deserialize<FieldsParams>(p).fields));
+                case QueryType.NowPlayingRatingWrite:
+                    var stars = Msgpack.Deserialize<RatingWriteParams>(p);
+                    return Reply(_track.WriteNowPlayingRating(stars.path, stars.value));
+                case QueryType.NowPlayingLfmWrite:
+                    var love = Msgpack.Deserialize<LfmWriteParams>(p);
+                    return Reply(_track.WriteNowPlayingLastfm(love.path, (LastfmStatus)Enum.Parse(typeof(LastfmStatus), love.status)));
                 case QueryType.NowPlayingTagWrite:
                     var write = Msgpack.Deserialize<TagWriteParams>(p);
                     return Reply(_track.WriteNowPlayingTag(write.path, write.field, write.read_field, write.value));

@@ -58,6 +58,37 @@ describe('the volume readout', () => {
 })
 
 describe('the rating', () => {
+  beforeEach(async () => {
+    call.mockResolvedValueOnce({ track: { src: 'first' } })
+    await usePlayerStore().refreshNowPlaying()
+    call.mockClear()
+  })
+
+  it.each([
+    ['now_playing_set_rating', () => usePlayerStore().setRating(4)],
+    ['now_playing_set_lfm', () => usePlayerStore().setLastfm('love')],
+  ] as const)('refreshes without replaying a stale %s edit', async (op, edit) => {
+    const player = usePlayerStore()
+    const stale = new OpError({ code: ErrorCode.StaleTrack, message: 'changed' })
+    call.mockRejectedValueOnce(stale).mockResolvedValueOnce({ track: { src: 'next', rating: 2 } })
+    await expect(edit()).rejects.toBe(stale)
+    expect(ops()).toStrictEqual([op, 'now_playing_state'])
+    expect(player.track?.src).toBe('next')
+    expect(player.rating).toBe(2)
+  })
+
+  it('ignores a late reply for the previous file', async () => {
+    const player = usePlayerStore()
+    call.mockImplementationOnce(async () => {
+      await player.refreshNowPlaying()
+      return { rating: 4 }
+    })
+    call.mockResolvedValueOnce({ track: { src: 'next', rating: 2 } })
+    await player.setRating(4)
+    expect(player.rating).toBe(2)
+  })
+
+
   // MusicBee stores half values and the server takes them, so the client must
   // pass one through rather than round it.
   it('sends a half star unrounded', async () => {
@@ -66,7 +97,7 @@ describe('the rating', () => {
 
     await player.setRating(3.5)
 
-    expect(call).toHaveBeenCalledWith('now_playing_set_rating', { rating: 3.5 })
+    expect(call).toHaveBeenCalledWith('now_playing_set_rating', { src: 'first', rating: 3.5 })
     expect(player.rating).toBe(3.5)
   })
 
@@ -76,7 +107,7 @@ describe('the rating', () => {
 
     await player.setRating(null)
 
-    expect(call).toHaveBeenCalledWith('now_playing_set_rating', { rating: null })
+    expect(call).toHaveBeenCalledWith('now_playing_set_rating', { src: 'first', rating: null })
   })
 })
 
@@ -166,7 +197,7 @@ describe('love and ban', () => {
   it('clears the status when the one already set is chosen again', async () => {
     const player = usePlayerStore()
     call.mockResolvedValue({
-      track: null,
+      track: { src: 'first' },
       list_order: null,
       position_ms: 0,
       duration_ms: 0,
@@ -177,7 +208,7 @@ describe('love and ban', () => {
     call.mockResolvedValue({ lfm_status: 'normal' })
     await player.setLastfm('love')
 
-    expect(call).toHaveBeenCalledWith('now_playing_set_lfm', { lfm_status: 'normal' })
+    expect(call).toHaveBeenCalledWith('now_playing_set_lfm', { src: 'first', lfm_status: 'normal' })
     expect(player.lastfm).toBe('normal')
   })
 })

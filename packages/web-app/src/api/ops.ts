@@ -110,8 +110,8 @@ export interface OpRequests {
   now_playing_position: Empty
   now_playing_lyrics: Empty
   now_playing_seek: { position_ms: number }
-  now_playing_set_rating: { rating: number | null }
-  now_playing_set_lfm: { lfm_status: LastfmStatus }
+  now_playing_set_rating: { src: string; rating: number | null }
+  now_playing_set_lfm: { src: string; lfm_status: LastfmStatus }
   now_playing_tags: { keys?: string[] }
   // `src` is what the editor was opened on; a write landing after the track
   // moved on is refused with `stale_track` rather than tagging the next song.

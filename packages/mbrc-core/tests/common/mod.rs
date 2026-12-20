@@ -198,6 +198,28 @@ impl TrackHost for FixtureProviders {
     fn rating(&self) -> HostResult<String> {
         Ok("4".into())
     }
+    fn write_rating(
+        &self,
+        path: String,
+        edit: mbrc_core::providers::RatingEdit,
+    ) -> HostResult<mbrc_core::ffi::dtos::TagWriteResult> {
+        use mbrc_core::ffi::dtos::{TagWriteOutcome, TagWriteResult};
+        if path != r"C:\Music\s.mp3" {
+            return Ok(TagWriteResult {
+                outcome: TagWriteOutcome::StaleTrack,
+                ..Default::default()
+            });
+        }
+        let value = match edit {
+            mbrc_core::providers::RatingEdit::Stars(_) => self.rating()?,
+            mbrc_core::providers::RatingEdit::Lastfm(_) => format!("{:?}", self.lfm_rating()?),
+        };
+        Ok(TagWriteResult {
+            outcome: TagWriteOutcome::Written,
+            value,
+            ..Default::default()
+        })
+    }
     fn set_rating(&self, _v: &str) -> HostResult<()> {
         Ok(())
     }

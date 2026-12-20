@@ -123,6 +123,8 @@ namespace MusicBeePlugin.Providers
         /// </summary>
         /// <param name="rating">Rating value (0-5 or empty string)</param>
         /// <returns>True if successful</returns>
+        TagWriteResult WriteNowPlayingRating(string path, string value);
+        TagWriteResult WriteNowPlayingLastfm(string path, LastfmStatus status);
         bool SetNowPlayingRating(string rating);
 
         // Last.fm Operations

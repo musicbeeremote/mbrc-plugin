@@ -11,6 +11,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::protocol::messages::{ExclusionStatus, LastfmStatus, QueueType, RepeatMode};
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RatingWriteParams {
+    pub path: String,
+    pub value: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LfmWriteParams {
+    pub path: String,
+    pub status: LastfmStatus,
+}
+
 /// Single-boolean command payload: `SetMute`, `SetShuffle`, `SetScrobble`.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SetBoolParams {

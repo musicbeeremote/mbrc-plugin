@@ -201,12 +201,12 @@ fn nowplaying_cases() -> Vec<Case> {
         case(
             "now_playing_set_lfm",
             "now_playing_set_lfm",
-            json!({ "lfm_status": "love" }),
+            json!({ "src": r"C:\Music\s.mp3", "lfm_status": "love" }),
         ),
         case(
             "now_playing_set_rating",
             "now_playing_set_rating",
-            json!({ "rating": 4.5 }),
+            json!({ "src": r"C:\Music\s.mp3", "rating": 4.5 }),
         ),
     ]
 }

@@ -9,6 +9,7 @@ import { LastfmStatus, LyricsType, PlayState, RepeatMode, ShuffleMode } from '..
 import type { Lyrics, Track } from '../api/types'
 
 import { latestOnly } from './latestOnly'
+import { ratingEdits } from './ratingEdits'
 import { nextShuffle } from './shuffleCycle'
 
 /**
@@ -172,17 +173,7 @@ export const usePlayerStore = defineStore('player', () => {
     durationMs.value = position.duration_ms ?? 0
   }
 
-  async function setRating(value: number | null) {
-    const result = await client.call(Op.NowPlayingSetRating, { rating: value })
-    rating.value = result.rating
-  }
-
-  /** Choosing the status already set clears it, as the rating stars do. */
-  async function setLastfm(status: LastfmStatus) {
-    const wanted = lastfm.value === status ? LastfmStatus.Normal : status
-    const result = await client.call(Op.NowPlayingSetLfm, { lfm_status: wanted })
-    lastfm.value = result.lfm_status
-  }
+  const { setRating, setLastfm } = ratingEdits({ track, rating, lastfm, refreshNowPlaying })
 
   /**
    * Local tick so the elapsed time moves between position fetches.

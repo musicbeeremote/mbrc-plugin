@@ -39,12 +39,13 @@ describe("v6 adapter", () => {
     np.muted = false;
     np.shuffle = "off";
     np.repeat = "All";
+    np.src = "first.mp3";
     np.lfm = "Love";
     expect(env(a.toggleMute(np)).op).toBe("player_set_mute");
     expect(env(a.toggleMute(np)).data).toEqual({ muted: true });
     expect(env(a.toggleShuffle(np)).data).toEqual({ shuffle: "shuffle" });
     expect(env(a.toggleRepeat(np)).data).toEqual({ repeat: "one" }); // All -> One
-    expect(env(a.toggleLove(np)).data).toEqual({ lfm_status: "normal" }); // Love -> normal
+    expect(env(a.toggleLove(np)).data).toEqual({ src: "first.mp3", lfm_status: "normal" });
     const seek = env(a.seek(30000.7));
     expect(seek).toMatchObject({ kind: "request", op: "now_playing_seek", data: { position_ms: 30001 } });
     expect(typeof seek.id).toBe("number");
@@ -115,7 +116,8 @@ describe("v6 adapter", () => {
 
     const lfmId = env(a.toggleLove(np)).id;
     const lfm = a.fold(rx({ kind: "response", id: lfmId, raw: JSON.stringify({ id: lfmId, kind: "response", data: { lfm_status: "love" } }) }));
-    expect(lfm.patch.lfm).toBe("Love");
+    expect(lfm.patch.lfm).toBeUndefined();
+    expect(env(lfm.followUps[0]).op).toBe("now_playing_state");
   });
 
   it("ignores a response whose id it never sent", () => {

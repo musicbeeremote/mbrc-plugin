@@ -168,9 +168,10 @@ function nextLove(lfm: LfmStatus): string {
 
 /** Fold the canonical V6 track object into title/artist/album/year. */
 function foldTrack(track: unknown): Partial<NowPlaying> {
-  if (!track || typeof track !== "object") return { title: "", artist: "", album: "", year: "" };
+  if (!track || typeof track !== "object") return { src: "", title: "", artist: "", album: "", year: "" };
   const t = track as Record<string, unknown>;
   return {
+    src: str(t.src),
     title: str(t.title),
     artist: str(t.artist_display),
     album: str(t.album),
@@ -218,7 +219,7 @@ function v6Adapter(): PlayerAdapter {
     toggleShuffle: (np) => req("player_set_shuffle", { shuffle: nextShuffle(np.shuffle) }),
     toggleRepeat: (np) => req("player_set_repeat", { repeat: nextRepeat(np.repeat) }),
     toggleMute: (np) => req("player_set_mute", { muted: !np.muted }),
-    toggleLove: (np) => req("now_playing_set_lfm", { lfm_status: nextLove(np.lfm) }),
+    toggleLove: (np) => req("now_playing_set_lfm", { src: np.src, lfm_status: nextLove(np.lfm) }),
     setVolume: (v) => req("player_set_volume", { volume: clampVolume(v) }),
     seek: (ms) => req("now_playing_seek", { position_ms: Math.max(0, Math.round(ms)) }),
     // The handshake is auto-sent by the backend; its id:0 response means ready.
@@ -311,7 +312,7 @@ function v6Adapter(): PlayerAdapter {
           case "player_set_volume":
             return { patch: { volume: clampVolume(d.volume) }, followUps: [] };
           case "now_playing_set_lfm":
-            return { patch: { lfm: parseLfm(d.lfm_status) }, followUps: [] };
+            return { patch: {}, followUps: [state()] };
           case "cover_get": {
             if (d.not_modified === true) return { patch: { coverStatus: "cover unchanged" }, followUps: [] };
             const image = typeof d.image === "string" ? d.image : "";
