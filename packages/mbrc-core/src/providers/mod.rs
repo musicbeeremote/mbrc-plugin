@@ -56,6 +56,7 @@ pub mod prelude {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostError {
     QueueUncertain,
+    StalePlaylist,
     /// MusicBee declined: a command it answered `false` to, such as playing a
     /// playlist that is gone or tagging a file it cannot write.
     Refused(String),
@@ -71,6 +72,7 @@ pub type HostResult<T> = Result<T, HostError>;
 impl HostError {
     pub fn detail(&self) -> &str {
         match self {
+            Self::StalePlaylist => "The playlist changed. Refresh before editing.",
             Self::QueueUncertain => {
                 "Queue or playback may have changed. Refresh before choosing another action."
             }
@@ -104,7 +106,7 @@ impl From<&str> for HostError {
 impl From<HostError> for String {
     fn from(e: HostError) -> Self {
         match e {
-            HostError::QueueUncertain => e.to_string(),
+            HostError::StalePlaylist | HostError::QueueUncertain => e.to_string(),
             HostError::Refused(detail)
             | HostError::Unreachable(detail)
             | HostError::Failed(detail) => detail,
@@ -266,6 +268,12 @@ pub trait LibraryHost {
     fn radio_stations(&self) -> HostResult<Vec<RadioStation>>;
 }
 
+pub enum PlaylistChange<'a> {
+    Delete,
+    Append(&'a [String]),
+    Replace(&'a [String]),
+}
+
 /// Playlists and the now-playing list's mutations; the C# `IPlaylistDataProvider`.
 pub trait PlaylistHost {
     // Now playing - list mutations.
@@ -286,10 +294,12 @@ pub trait PlaylistHost {
     fn playlist_catalog(&self) -> HostResult<Vec<PlaylistEntry>>;
     /// Creates a playlist holding `paths` and returns its url.
     fn create_playlist(&self, folder: &str, name: &str, paths: Vec<String>) -> HostResult<String>;
-    fn delete_playlist(&self, url: &str) -> HostResult<()>;
-    fn append_to_playlist(&self, url: &str, paths: Vec<String>) -> HostResult<()>;
-    /// Replaces a playlist's contents with `paths`, in that order.
-    fn set_playlist_files(&self, url: &str, paths: Vec<String>) -> HostResult<()>;
+    fn apply_playlist_change(
+        &self,
+        url: &str,
+        expected: &PlaylistFiles,
+        change: PlaylistChange<'_>,
+    ) -> HostResult<()>;
 }
 
 /// Podcast subscriptions and episodes (#37); the C# `IPodcastDataProvider`.

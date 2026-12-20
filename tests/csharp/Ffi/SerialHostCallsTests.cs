@@ -79,7 +79,9 @@ namespace MusicBeeRemote.Core.Tests.Ffi
                     ["query"] = "x",
                     ["path"] = "x",
                     ["paths"] = new[] { "x" },
-                    ["files"] = new[] { "x" },
+                    ["files"] = value is bool ? Array.Empty<string>() : new[] { "x" },
+                    ["expected_kind"] = "Mbp",
+                    ["expected_paths"] = new[] { "x" },
                     ["url"] = "x",
                     ["id"] = "x",
                     ["folder"] = "x",
@@ -137,7 +139,15 @@ namespace MusicBeeRemote.Core.Tests.Ffi
                 foreach (var field in typeof(Plugin.MusicBeeApiInterface).GetFields())
                     if (typeof(Delegate).IsAssignableFrom(field.FieldType))
                         field.SetValue(api, Answering(field.Name, field.FieldType));
-                Api = (Plugin.MusicBeeApiInterface)api;
+                var host = (Plugin.MusicBeeApiInterface)api;
+                host.Playlist_GetType = url => Plugin.PlaylistFormat.Mbp;
+                host.Playlist_QueryFilesEx = (string url, out string[] files) =>
+                {
+                    SerialCalls.Add(nameof(host.Playlist_QueryFilesEx));
+                    files = new[] { "x" };
+                    return true;
+                };
+                Api = host;
             }
 
             public Plugin.MusicBeeApiInterface Api { get; }

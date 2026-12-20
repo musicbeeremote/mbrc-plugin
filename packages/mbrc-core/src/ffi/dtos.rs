@@ -77,9 +77,10 @@ pub struct PlaylistCreateParams {
     pub files: Vec<String>,
 }
 
-/// `PlaylistAppend` / `PlaylistSetFiles`: one playlist and the files to write.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PlaylistFilesParams {
+    pub expected_kind: String,
+    pub expected_paths: Vec<String>,
     pub url: String,
     pub files: Vec<String>,
 }

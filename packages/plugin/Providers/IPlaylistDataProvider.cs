@@ -72,11 +72,6 @@ namespace MusicBeePlugin.Providers
         /// <summary>Creates a playlist and returns its url, or empty when MusicBee refused.</summary>
         string CreatePlaylist(string folder, string name, string[] files);
 
-        bool DeletePlaylist(string playlistUrl);
-
-        bool AppendToPlaylist(string playlistUrl, string[] files);
-
-        /// <summary>Replaces a playlist's contents, in the order given.</summary>
-        bool SetPlaylistFiles(string playlistUrl, string[] files);
+        CommandOutcome ApplyPlaylistChange(CommandType operation, PlaylistFilesParams change);
     }
 }

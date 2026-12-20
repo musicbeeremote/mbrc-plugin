@@ -307,6 +307,8 @@ namespace MusicBeePlugin.Ffi
 
     public class PlaylistFilesParams
     {
+        public string expected_kind { get; set; }
+        public List<string> expected_paths { get; set; }
         public string url { get; set; }
         public List<string> files { get; set; }
     }

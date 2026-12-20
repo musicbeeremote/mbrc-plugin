@@ -17,6 +17,7 @@ use crate::providers::{HostError, HostResult};
 const HOST_OK: i32 = CommandOutcome::Applied as i32;
 
 const HOST_REFUSED: i32 = CommandOutcome::Refused as i32;
+const STALE_PLAYLIST: i32 = CommandOutcome::StalePlaylist as i32;
 const QUEUE_UNCERTAIN: i32 = CommandOutcome::QueueUncertain as i32;
 
 pub struct SafeCallbacks {
@@ -143,6 +144,7 @@ impl SafeCallbacks {
 
         match status {
             HOST_OK => Ok(()),
+            STALE_PLAYLIST => Err(HostError::StalePlaylist),
             QUEUE_UNCERTAIN => Err(HostError::QueueUncertain),
             HOST_REFUSED => Err(HostError::Refused(format!(
                 "execute_command {command_type:?}: MusicBee declined"

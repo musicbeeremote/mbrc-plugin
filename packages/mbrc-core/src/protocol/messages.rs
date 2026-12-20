@@ -573,12 +573,9 @@ pub struct NowPlayingOrder {
 /// answer does not grow with what a client is looking at.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PlaylistFiles {
-    #[serde(default)]
     pub name: String,
-    #[serde(default)]
     pub paths: Vec<String>,
     /// The host's `PlaylistFormat` name, as on [`PlaylistEntry`].
-    #[serde(default)]
     pub kind: String,
 }
 
