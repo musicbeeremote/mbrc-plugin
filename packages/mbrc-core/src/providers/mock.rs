@@ -201,6 +201,24 @@ impl TrackHost for MockProviders {
         self.record("rating");
         Ok(self.rating.clone())
     }
+    fn write_rating(&self, path: String, edit: super::RatingEdit) -> HostResult<TagWriteResult> {
+        if path != self.track_info.path {
+            return Ok(TagWriteResult {
+                outcome: TagWriteOutcome::StaleTrack,
+                ..Default::default()
+            });
+        }
+        let value = match edit {
+            super::RatingEdit::Stars(value) => value,
+            super::RatingEdit::Lastfm(status) => format!("{status:?}"),
+        };
+        self.record(format!("write_rating({path},{value})"));
+        Ok(TagWriteResult {
+            outcome: TagWriteOutcome::Written,
+            value,
+            ..Default::default()
+        })
+    }
     fn set_rating(&self, value: &str) -> HostResult<()> {
         self.record(format!("set_rating({value})"));
         Ok(())

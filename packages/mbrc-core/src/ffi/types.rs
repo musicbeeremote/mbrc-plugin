@@ -255,6 +255,8 @@ pub enum QueryType {
     // it has none cached (#116). Only the artist picture fetcher asks.
     ArtistPictureThumb = 56,
     QueueExclusions = 57,
+    NowPlayingRatingWrite = 58,
+    NowPlayingLfmWrite = 59,
 }
 
 /// Command types for the fat `execute_command` callback (C# mutates state).

@@ -160,6 +160,18 @@ impl TrackHost for FfiProviders {
     fn rating(&self) -> HostResult<String> {
         self.callbacks.query_no_params(QueryType::NowPlayingRating)
     }
+    fn write_rating(&self, path: String, edit: super::RatingEdit) -> HostResult<TagWriteResult> {
+        match edit {
+            super::RatingEdit::Stars(value) => self.callbacks.query(
+                QueryType::NowPlayingRatingWrite,
+                &crate::ffi::dtos::RatingWriteParams { path, value },
+            ),
+            super::RatingEdit::Lastfm(status) => self.callbacks.query(
+                QueryType::NowPlayingLfmWrite,
+                &crate::ffi::dtos::LfmWriteParams { path, status },
+            ),
+        }
+    }
     fn set_rating(&self, value: &str) -> HostResult<()> {
         self.callbacks.execute_command(
             CommandType::SetRating,

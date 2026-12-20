@@ -17,6 +17,11 @@
 //! Every call answers a [`HostResult`], so a client can be told whether MusicBee
 //! declined, could not be reached, or failed.
 
+pub enum RatingEdit {
+    Stars(String),
+    Lastfm(LastfmStatus),
+}
+
 mod ffi;
 #[cfg(test)]
 mod mock;
@@ -157,6 +162,7 @@ pub trait TrackHost {
     fn cover(&self) -> HostResult<Cover>;
     fn lyrics(&self) -> HostResult<Lyrics>;
     fn rating(&self) -> HostResult<String>;
+    fn write_rating(&self, path: String, edit: RatingEdit) -> HostResult<TagWriteResult>;
     fn set_rating(&self, value: &str) -> HostResult<()>;
     fn lfm_rating(&self) -> HostResult<LastfmStatus>;
     fn set_lfm_rating(&self, status: LastfmStatus) -> HostResult<()>;

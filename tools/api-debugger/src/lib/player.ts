@@ -13,6 +13,7 @@ export type RepeatMode = "None" | "All" | "One" | "Undefined";
 export type LfmStatus = "Love" | "Normal" | "Ban" | "unknown";
 
 export interface NowPlaying {
+  src: string;
   title: string;
   artist: string;
   album: string;
@@ -34,6 +35,7 @@ export interface NowPlaying {
 
 export function emptyNowPlaying(): NowPlaying {
   return {
+    src: "",
     title: "",
     artist: "",
     album: "",

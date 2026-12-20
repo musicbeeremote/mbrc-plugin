@@ -17,10 +17,12 @@ use super::{
     Ctx, OpResult, V6Error, host_error, i32_saturating, opt_bool, reply, req_i64, req_str, track,
 };
 use crate::cover::store::CoverStore;
+use crate::ffi::dtos::TagWriteOutcome;
 use crate::nowplaying::{NowPlayingCache, PlayingSnapshot};
 use crate::protocol::messages::{
     LastfmStatus, PlaybackPositionResponse, TrackDetails, TrackInfo, TrackTags,
 };
+use crate::providers::RatingEdit;
 use crate::providers::prelude::*;
 
 /// The op names this domain serves (advertised in the handshake capabilities).
@@ -296,8 +298,33 @@ fn seek(data: &Value, p: &dyn Providers) -> OpResult {
     reply(&Position::of(&p.playback_position().map_err(host_error)?))
 }
 
-/// Set the current track's rating (0-5, or `null` to clear). Returns the read-back
-/// rating as a float (or `null`).
+fn write_rating(data: &Value, p: &dyn Providers, edit: RatingEdit) -> Result<String, V6Error> {
+    let src = req_str(data, "src")?;
+    if src.trim().is_empty() {
+        return Err(V6Error::field(
+            ErrorCode::InvalidField,
+            "src",
+            "Expected a non-empty source",
+        ));
+    }
+    if src.contains("://") || src.to_ascii_lowercase().ends_with(".cue") {
+        return Err(V6Error::field(
+            ErrorCode::PreconditionFailed,
+            "src",
+            "This source cannot identify an individual song. Edit it in MusicBee.",
+        ));
+    }
+    let result = p.write_rating(src.to_owned(), edit).map_err(host_error)?;
+    match result.outcome {
+        TagWriteOutcome::StaleTrack => Err(V6Error::new(
+            ErrorCode::StaleTrack,
+            "The playing track changed. Refresh before editing.",
+        )),
+        TagWriteOutcome::Failed => Err(V6Error::new(ErrorCode::PreconditionFailed, result.reason)),
+        TagWriteOutcome::Written => Ok(result.value),
+    }
+}
+
 fn set_rating(data: &Value, p: &dyn Providers) -> OpResult {
     let value = match data.get("rating") {
         None => {
@@ -317,8 +344,7 @@ fn set_rating(data: &Value, p: &dyn Providers) -> OpResult {
             format_rating(r)
         }
     };
-    p.set_rating(&value).map_err(host_error)?;
-    let back = p.rating().map_err(host_error)?;
+    let back = write_rating(data, p, RatingEdit::Stars(value))?;
     reply(&Rating {
         rating: track::parse_rating(&back),
     })
@@ -326,9 +352,11 @@ fn set_rating(data: &Value, p: &dyn Providers) -> OpResult {
 
 fn set_lfm(data: &Value, p: &dyn Providers) -> OpResult {
     let status = LastfmStatus::from_v6(req_str(data, "lfm_status")?)?;
-    p.set_lfm_rating(status).map_err(host_error)?;
+    let back = write_rating(data, p, RatingEdit::Lastfm(status))?;
+    let status: LastfmStatus = serde_json::from_value(Value::String(back))
+        .map_err(|_| V6Error::new(ErrorCode::Internal, "Invalid Last.fm read-back"))?;
     reply(&LfmStatus {
-        lfm_status: p.lfm_rating().map_err(host_error)?.v6_name(),
+        lfm_status: status.v6_name(),
     })
 }
 
@@ -800,22 +828,60 @@ mod tests {
         assert!(m.recorded().contains(&"set_position(5000)".to_string()));
     }
 
+    fn playing(path: &str) -> MockProviders {
+        MockProviders {
+            track_info: TrackInfo {
+                path: path.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn set_rating_formats_and_clears() {
-        let m = MockProviders::default();
-        run("now_playing_set_rating", json!({ "rating": 4.0 }), &m).unwrap();
-        assert!(m.recorded().contains(&"set_rating(4)".to_string()));
-        let m2 = MockProviders::default();
-        run("now_playing_set_rating", json!({ "rating": 3.5 }), &m2).unwrap();
-        assert!(m2.recorded().contains(&"set_rating(3.5)".to_string()));
-        let m3 = MockProviders::default();
-        run(
-            "now_playing_set_rating",
-            json!({ "rating": Value::Null }),
-            &m3,
-        )
-        .unwrap();
-        assert!(m3.recorded().contains(&"set_rating()".to_string()));
+        for (rating, stored) in [(json!(4.0), "4"), (json!(3.5), "3.5"), (Value::Null, "")] {
+            let m = playing("song.mp3");
+            let out = run(
+                "now_playing_set_rating",
+                json!({"src":"song.mp3","rating":rating}),
+                &m,
+            )
+            .unwrap();
+            assert_eq!(out["rating"], rating);
+            assert_eq!(m.recorded(), [format!("write_rating(song.mp3,{stored})")]);
+        }
+    }
+
+    #[test]
+    fn both_rating_edits_require_the_displayed_file_and_never_retarget() {
+        for (op, mut data) in [
+            ("now_playing_set_rating", json!({"rating":4})),
+            ("now_playing_set_lfm", json!({"lfm_status":"ban"})),
+        ] {
+            let m = playing("new.mp3");
+            assert_eq!(
+                run(op, data.clone(), &m).unwrap_err().code,
+                ErrorCode::MissingField
+            );
+            for (src, code) in [
+                ("", ErrorCode::InvalidField),
+                ("old.mp3", ErrorCode::StaleTrack),
+                ("https://radio", ErrorCode::PreconditionFailed),
+                ("album.CUE", ErrorCode::PreconditionFailed),
+            ] {
+                data["src"] = json!(src);
+                assert_eq!(run(op, data.clone(), &m).unwrap_err().code, code);
+            }
+            assert!(m.recorded().is_empty());
+            data["src"] = json!("old.mp3");
+            let empty = playing("");
+            assert_eq!(
+                run(op, data, &empty).unwrap_err().code,
+                ErrorCode::StaleTrack
+            );
+            assert!(empty.recorded().is_empty());
+        }
     }
 
     #[test]
@@ -827,16 +893,16 @@ mod tests {
 
     #[test]
     fn set_lfm_maps_status_and_rejects_bad() {
-        // Love/ban write the RatingLove track tag and need no last.fm account,
-        // so this succeeds even with the default (no-account) mock.
-        let m = MockProviders {
-            lfm_rating: LastfmStatus::Love,
-            ..Default::default()
-        };
-        let out = run("now_playing_set_lfm", json!({ "lfm_status": "love" }), &m).unwrap();
-        assert_eq!(out["lfm_status"], "love");
-        assert!(m.recorded().contains(&"set_lfm_rating(Love)".to_string()));
-
+        let m = playing("song.mp3");
+        for status in ["love", "ban", "normal"] {
+            let out = run(
+                "now_playing_set_lfm",
+                json!({"src":"song.mp3","lfm_status":status}),
+                &m,
+            )
+            .unwrap();
+            assert_eq!(out["lfm_status"], status);
+        }
         let bad = run("now_playing_set_lfm", json!({ "lfm_status": "meh" }), &m).unwrap_err();
         assert_eq!(bad.code, ErrorCode::InvalidField);
     }

@@ -48,6 +48,7 @@ watch(expanded, async (open) => {
 
 const player = usePlayerStore()
 const permissions = usePermissionsStore()
+const canRate = computed(() => Boolean(player.track?.src) && permissions.can(Capability.LibraryEdit))
 const picker = usePlaylistPicker()
 
 // The bar shows `seekValue`, which follows the position except while seeking.
@@ -358,7 +359,7 @@ const volumeText = computed(() =>
             :rating="player.rating"
             :label="$t('player.rating.label')"
             :value-text="(stars) => (stars === 0 ? $t('player.rating.none') : $t('player.rating.value', { stars }))"
-            :readonly="!permissions.can(Capability.LibraryEdit)"
+            :readonly="!canRate"
             @set="player.setRating"
           />
           <span class="mx-2 h-5 w-px bg-outline/50"></span>
@@ -374,7 +375,7 @@ const volumeText = computed(() =>
             "
             :aria-pressed="player.lastfm === LastfmStatus.Love"
             :aria-label="$t('player.action.love')"
-            :disabled="!permissions.can(Capability.LibraryEdit)"
+            :disabled="!canRate"
             @click="player.setLastfm(LastfmStatus.Love)"
           >
             <IconHeart
@@ -387,7 +388,7 @@ const volumeText = computed(() =>
             :class="player.lastfm === LastfmStatus.Ban ? 'text-ink' : 'text-outline hover:text-ink'"
             :aria-pressed="player.lastfm === LastfmStatus.Ban"
             :aria-label="$t('player.action.ban')"
-            :disabled="!permissions.can(Capability.LibraryEdit)"
+            :disabled="!canRate"
             @click="player.setLastfm(LastfmStatus.Ban)"
           >
             <IconBan class="size-5" />

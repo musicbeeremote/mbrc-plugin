@@ -95,6 +95,9 @@ impl TrackHost for NullProviders {
     fn rating(&self) -> HostResult<String> {
         Ok(String::new())
     }
+    fn write_rating(&self, _path: String, _edit: super::RatingEdit) -> HostResult<TagWriteResult> {
+        Err(super::HostError::Unreachable("no host".into()))
+    }
     fn set_rating(&self, _value: &str) -> HostResult<()> {
         Ok(())
     }

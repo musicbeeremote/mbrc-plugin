@@ -808,10 +808,24 @@ timer ends with MusicBee and is not kept across a restart.
 | `now_playing_position` | `{}` | `{"position_ms":..,"duration_ms":<int\|null>}` |
 | `now_playing_lyrics` | `{}` | `{"type":"synced"\|"plain"\|"none","lines":[{"text":..,"at_ms?":..}]}` |
 | `now_playing_seek` | `{"position_ms":N}` | `{"position_ms":..,"duration_ms":..}` (read back after the seek) |
-| `now_playing_set_rating` | `{"rating":0-5\|null}` | `{"rating":<new>}` |
-| `now_playing_set_lfm` | `{"lfm_status":"normal"\|"love"\|"ban"}` | `{"lfm_status":<new>}` |
+| `now_playing_set_rating` | `{"src":..,"rating":0-5\|null}` | `{"rating":<new>}` |
+| `now_playing_set_lfm` | `{"src":..,"lfm_status":"normal"\|"love"\|"ban"}` | `{"lfm_status":<new>}` |
 | `now_playing_tags` | `{keys?}` | `{"src":..,"tags":{"<key>":<value>}}`, or `{"src":null,"tags":{}}` when nothing plays - see [Tags](#tags) |
 | `now_playing_set_tag` | `{"src":..,"key":..,"value":<value>}` | `{"src":..,"key":..,"value":<read back>}` - see [Tags](#tags) |
+
+For rating and Last.fm edits send the non-empty `track.src` from the state the user
+acted on. The plugin checks both the current queue entry and the playing source
+immediately before writing. Clearing the queue can leave the last file visible
+in MusicBee. A missing entry or mismatched source returns `stale_track` without writing. Refresh the state and wait
+for a new user action. Never replay an edit against the replacement track.
+
+Writes and read-backs address the same file even if playback advances during the
+operation. Repeated queue entries for that file share its tags. A source cannot
+distinguish songs on a stream or segments within a shared file. URL sources and
+explicit `.cue` paths return `precondition_failed` with field `src`. Embedded sheets
+reported as ordinary audio paths remain indistinguishable until #87. MusicBee
+refusal or commit failure also returns `precondition_failed`, without a field.
+A failed commit may leave an in-memory change. Refresh before deciding what to do.
 
 `now_playing_details` carries what the canonical track does not, for a details pane:
 

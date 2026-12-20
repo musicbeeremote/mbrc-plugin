@@ -250,6 +250,18 @@ namespace MusicBeePlugin.Ffi
         public string url { get; set; }
     }
 
+    public class RatingWriteParams
+    {
+        public string path { get; set; }
+        public string value { get; set; }
+    }
+
+    public class LfmWriteParams
+    {
+        public string path { get; set; }
+        public string status { get; set; }
+    }
+
     public class SetBoolParams
     {
         public bool value { get; set; }

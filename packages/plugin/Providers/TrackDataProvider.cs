@@ -377,6 +377,43 @@ namespace MusicBeePlugin.Providers
             return rating.Replace(decimalSeparator, '.');
         }
 
+        private bool IsPlayingSource(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !_api.NowPlayingList_QueryFiles(null))
+                return false;
+
+            var index = _api.NowPlayingList_GetCurrentIndex();
+            return index >= 0
+                && string.Equals(_api.NowPlayingList_GetListFileUrl(index), path, StringComparison.Ordinal)
+                && string.Equals(GetNowPlayingFileUrl(), path, StringComparison.Ordinal);
+        }
+
+        public TagWriteResult WriteNowPlayingRating(string path, string value)
+        {
+            if (!IsPlayingSource(path))
+                return TagWriteOutcome("stale_track", string.Empty);
+
+            var stored = string.Empty;
+            if (value != string.Empty)
+            {
+                if (!decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var stars)
+                    || stars < 0 || stars > 5)
+                    return TagWriteOutcome("failed", "Invalid rating");
+                stored = stars.ToString(CultureInfo.CurrentCulture);
+            }
+
+            if (!_api.Library_SetFileTag(path, Plugin.MetaDataType.Rating, stored))
+                return TagWriteOutcome("failed", "MusicBee declined the rating");
+            if (!_api.Library_CommitTagsToFile(path))
+                return TagWriteOutcome("failed", "MusicBee could not commit the rating");
+
+            _api.Player_GetShowRatingTrack();
+            _api.MB_RefreshPanels();
+            var result = TagWriteOutcome("written", string.Empty);
+            result.value = _api.Library_GetFileTag(path, Plugin.MetaDataType.Rating) ?? string.Empty;
+            return result;
+        }
+
         public bool SetNowPlayingRating(string rating)
         {
             var currentTrack = _api.NowPlaying_GetFileUrl();
@@ -424,7 +461,11 @@ namespace MusicBeePlugin.Providers
         {
             // Compared literal-first: the tag read is null whenever nothing is loaded,
             // which is the ordinary state at startup.
-            var apiReply = _api.NowPlaying_GetFileTag(Plugin.MetaDataType.RatingLove);
+            return ParseLastfmStatus(_api.NowPlaying_GetFileTag(Plugin.MetaDataType.RatingLove));
+        }
+
+        private static LastfmStatus ParseLastfmStatus(string apiReply)
+        {
             if ("L".Equals(apiReply, StringComparison.Ordinal) ||
                 "lfm".Equals(apiReply, StringComparison.Ordinal) ||
                 "Llfm".Equals(apiReply, StringComparison.Ordinal))
@@ -437,7 +478,23 @@ namespace MusicBeePlugin.Providers
 
         public bool SetNowPlayingLastfmStatus(LastfmStatus status)
         {
-            var fileUrl = _api.NowPlaying_GetFileUrl();
+            return SetLastfmStatus(_api.NowPlaying_GetFileUrl(), status);
+        }
+
+        public TagWriteResult WriteNowPlayingLastfm(string path, LastfmStatus status)
+        {
+            if (!IsPlayingSource(path))
+                return TagWriteOutcome("stale_track", string.Empty);
+            if (!SetLastfmStatus(path, status))
+                return TagWriteOutcome("failed", "MusicBee declined the Last.fm status");
+
+            var result = TagWriteOutcome("written", string.Empty);
+            result.value = ParseLastfmStatus(_api.Library_GetFileTag(path, Plugin.MetaDataType.RatingLove)).ToString();
+            return result;
+        }
+
+        private bool SetLastfmStatus(string fileUrl, LastfmStatus status)
+        {
             string tagValue;
 
             switch (status)
