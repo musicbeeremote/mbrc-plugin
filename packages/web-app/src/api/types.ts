@@ -105,6 +105,7 @@ export const ErrorCode = {
   TooManyConnections: 'too_many_connections',
   Forbidden: 'forbidden',
   InvalidToken: 'invalid_token',
+  QueueUncertain: 'queue_uncertain',
   StaleList: 'stale_list',
   StaleTrack: 'stale_track',
   Internal: 'internal_error',

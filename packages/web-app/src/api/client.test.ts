@@ -102,6 +102,18 @@ describe('op correlation', () => {
     await expect(second).resolves.toStrictEqual(STATUS)
   })
 
+  it('reports an uncertain queue edit once without replaying it', async () => {
+    const { client, socket } = connectHandshaked()
+    const refresh = vi.fn<() => void>()
+    client.on(WireEvent.QueueUncertain, refresh)
+    const pending = client.call('now_playing_queue', { mode: 'now', srcs: ['a'] })
+    const { id } = JSON.parse(socket.sent[1]) as { id: number }
+    socket.receive({ id, kind: 'response', error: { code: 'queue_uncertain', message: 'check queue' } })
+    await expect(pending).rejects.toMatchObject({ code: 'queue_uncertain' })
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(socket.sent).toHaveLength(2)
+  })
+
   it('rejects with the protocol error code', async () => {
     const { client, socket } = connectHandshaked()
     const pending = client.call('now_playing_list_play', { order: 3, version: 'v0' })

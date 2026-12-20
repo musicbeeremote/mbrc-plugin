@@ -257,6 +257,9 @@ export const useQueueStore = defineStore('queue', () => {
   }
 
   function bind() {
+    client.on(WireEvent.QueueUncertain, () => {
+      void refresh()
+    })
     client.on(WireEvent.NowPlayingListChanged, () => {
       void refresh()
     })

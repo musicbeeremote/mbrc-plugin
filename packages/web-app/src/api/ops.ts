@@ -11,13 +11,13 @@
  */
 
 import type { MediaSource } from './browse'
+import type { EpisodeMode, QueuePlacement } from './queue'
 import type { TagValue } from './tags'
 import type {
   Empty,
   LastfmStatus,
   PowerAction,
   QueryField,
-  QueueMode,
   RepeatMode,
   ShuffleMode,
 } from './types'
@@ -124,7 +124,7 @@ export interface OpRequests {
   now_playing_list_remove: { orders: number[]; version: string }
   now_playing_list_move: { orders: number[]; to: number; version: string }
   now_playing_list_clear: { version: string }
-  now_playing_queue: { srcs: string[]; mode: QueueMode; play?: string }
+  now_playing_queue: QueuePlacement & { srcs: string[] }
 
   library_genres: PageArgs & LibraryOrder & Pick<LibraryScope, 'query'>
   // `album_artists` browses the tag albums are filed under rather than every
@@ -137,29 +137,25 @@ export interface OpRequests {
   // several share a title, and is ignored without an album.
   library_tracks: PageArgs & LibraryOrder & Pick<LibraryScope, 'album' | 'artist' | 'query'>
   library_folder: PageArgs & { folder_id?: string; version?: string }
-  library_folder_queue: { folder_id: string; version: string; scope: FolderScope; mode: QueueMode; play?: string }
+  library_folder_queue: QueuePlacement & { folder_id: string; version: string; scope: FolderScope; shuffled?: boolean }
   library_radio: PageArgs
   library_play_all: { shuffled?: boolean }
   // Answers from what the server has stored and queues the rest; each picture
   // that lands later arrives as `library_artist_image_updated`.
   library_artist_images: { artists: string[] }
-  library_queue: LibraryScope & { mode: QueueMode; play?: string; shuffled?: boolean }
+  library_queue: LibraryScope & QueuePlacement & { shuffled?: boolean }
 
   podcast_subscriptions: PageArgs
   podcast_subscription: { id: string }
   podcast_episodes: PageArgs & { id: string }
   podcast_episode: { id: string; index: number }
-  podcast_episode_play: { id: string; index: number; mode: QueueMode }
+  podcast_episode_play: { id: string; index: number; mode: EpisodeMode }
 
   media_sources: Empty
   media_albums: PageArgs & LibraryOrder & { source: MediaSource } & Omit<MediaScope, 'album'>
   // Without a sort the files come in reading order, so a book's chapters are in sequence.
   media_tracks: PageArgs & LibraryOrder & { source: MediaSource } & MediaScope
-  media_queue: { source: MediaSource } & MediaScope & {
-    mode: QueueMode
-    play?: string
-    shuffled?: boolean
-  }
+  media_queue: MediaScope & QueuePlacement & { source: MediaSource; shuffled?: boolean }
 
   playlist_list: PageArgs
   playlist_play: { playlist_id: string }
@@ -273,6 +269,7 @@ void allOpsNamed
 export const WireEvent = {
   ConnectionChanged: 'connection_changed',
   AuthRequired: 'auth_required',
+  QueueUncertain: 'queue_uncertain',
   PlayStateChanged: 'play_state_changed',
   VolumeChanged: 'volume_changed',
   MuteChanged: 'mute_changed',

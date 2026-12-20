@@ -3,6 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 
 import { client } from '../api/client'
 import { Op } from '../api/ops'
+import { queuePlacement } from '../api/queue'
 import type { FolderScope } from '../api/ops'
 import { OpError, reasonOf } from '../api/parse'
 import type { OpResponses } from '../api/responses'
@@ -130,7 +131,7 @@ export const useFoldersStore = defineStore('folders', () => {
     const asked = generation
     try {
       const result = await client.call(Op.LibraryFolderQueue, {
-        folder_id: current, version: page.value.version, scope, mode, ...(play && { play }),
+        folder_id: current, version: page.value.version, scope, ...queuePlacement(mode, play),
       })
       return result.count
     } catch (error) {
