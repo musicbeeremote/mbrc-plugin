@@ -339,6 +339,13 @@ fn untagged_track(path: &str) -> CachedTags {
 
 fn play(data: &Value, ctx: &Ctx) -> OpResult {
     let id = req_str(data, "playlist_id")?;
+    if id.trim().is_empty() {
+        return Err(V6Error::field(
+            ErrorCode::InvalidField,
+            "playlist_id",
+            "Expected a playlist",
+        ));
+    }
     ctx.edit_queue(|| ctx.providers.play_playlist(id))?;
     reply(&Empty {})
 }

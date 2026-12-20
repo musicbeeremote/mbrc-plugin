@@ -93,7 +93,7 @@ namespace MusicBeeRemote.Core.Tests.Ffi
                     ["updated_since"] = 0L,
                     ["mode"] = "All",
                     ["status"] = "Love",
-                    ["queue_type"] = "Next",
+                    ["queue_type"] = "AddAndPlay",
                     ["play"] = "x",
                     ["tag"] = "Artist",
                     ["field"] = 46,

@@ -164,6 +164,13 @@ mod tests {
                 &host,
             )
         };
+        let replacement = answer(
+            "now_playing_queue",
+            &json!({"srcs":["a"],"mode":"now","play":"a"}),
+            &anonymous(false, "guest"),
+            &host,
+        );
+        assert_eq!(replacement.unwrap_err().code, ErrorCode::Forbidden);
         queue(json!(["a"])).unwrap();
         assert_eq!(
             queue(json!(["a", "b"])).unwrap_err().code,

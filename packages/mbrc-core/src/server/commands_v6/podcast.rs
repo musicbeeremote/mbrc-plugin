@@ -26,7 +26,7 @@ use super::{
     req_str,
 };
 use crate::cover::store::CoverStore;
-use crate::protocol::messages::{PodcastEpisode, PodcastSubscription, QueueType};
+use crate::protocol::messages::{PodcastEpisode, PodcastSubscription};
 use crate::providers::prelude::*;
 
 use crate::server::commands_v6::track::parse_duration_ms;
@@ -95,16 +95,20 @@ fn episode(data: &Value, p: &dyn Providers) -> OpResult {
     reply(&Episode::of(&one_episode(data, p)?))
 }
 
-pub(super) fn episode_play(id: &str, index: i64, queue_type: QueueType, ctx: &Ctx) -> OpResult {
+pub(super) fn episode_play(
+    id: &str,
+    index: i64,
+    intent: crate::queue::QueueIntent<'_>,
+    ctx: &Ctx,
+) -> OpResult {
     let found = lookup_episode(id, index, ctx.providers)?;
-    if found.url.is_empty() {
+    if found.url.trim().is_empty() {
         return Err(not_found("that episode has no url to play".to_string()));
     }
-    let play = match queue_type {
-        QueueType::AddAndPlay => found.url.clone(),
-        _ => String::new(),
-    };
-    ctx.edit_queue(|| ctx.providers.queue(queue_type, vec![found.url], &play))?;
+    let plan = intent
+        .bind(vec![found.url])
+        .map_err(super::request::selection_error)?;
+    ctx.edit_queue(|| ctx.providers.queue(plan))?;
     reply(&Empty {})
 }
 

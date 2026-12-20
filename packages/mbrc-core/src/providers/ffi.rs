@@ -17,8 +17,8 @@ use crate::protocol::messages::{
     AlbumCover, AlbumCoverItem, AlbumData, AlbumIdentifier, ArtistData, Cover, GenreData,
     LastfmStatus, Lyrics, NowPlayingListTrack, NowPlayingOrder, OutputDevices, Page,
     PlaybackPositionResponse, PlayerState, Playlist, PlaylistEntry, PlaylistFiles, PodcastEpisode,
-    PodcastSubscription, QueueType, RadioStation, RepeatMode, SyncDelta, Track, TrackDetails,
-    TrackInfo, TrackMetadata, TrackTags,
+    PodcastSubscription, RadioStation, RepeatMode, SyncDelta, Track, TrackDetails, TrackInfo,
+    TrackMetadata, TrackTags,
 };
 
 /// Production implementation: every method routes through the frozen C ABI.
@@ -421,14 +421,10 @@ impl PlaylistHost for FfiProviders {
         self.callbacks
             .execute_command(CommandType::NowPlayingListClear, &())
     }
-    fn queue(&self, queue_type: QueueType, files: Vec<String>, play: &str) -> HostResult<()> {
+    fn queue(&self, plan: crate::queue::QueuePlan<'_>) -> HostResult<()> {
         self.callbacks.execute_command(
             CommandType::NowPlayingQueue,
-            &NowPlayingQueueParams {
-                queue_type,
-                files,
-                play: play.to_string(),
-            },
+            &NowPlayingQueueParams::from(plan),
         )
     }
     fn play_all(&self, shuffle: bool) -> HostResult<()> {

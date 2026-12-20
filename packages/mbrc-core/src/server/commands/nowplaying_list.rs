@@ -98,7 +98,16 @@ pub fn queue(data: &Value, ctx: &Ctx) -> HandlerResult {
             "refused a system path or unknown server: {unknown}"
         ));
     }
-    ctx.edit_queue(|| ctx.providers.queue(queue_type, files, play))?;
+    use crate::protocol::messages::QueueType;
+    use crate::queue::QueueIntent;
+    let intent = match queue_type {
+        QueueType::Last => QueueIntent::Append,
+        QueueType::Next => QueueIntent::Next,
+        QueueType::PlayNow => QueueIntent::Replace,
+        QueueType::AddAndPlay => QueueIntent::ReplaceAt((!play.is_empty()).then_some(play)),
+    };
+    let plan = intent.bind(files).map_err(|_| "invalid queue selection")?;
+    ctx.edit_queue(|| ctx.providers.queue(plan))?;
     Ok(vec![(
         "nowplayingqueue".to_string(),
         json!({ "code": 200 }),

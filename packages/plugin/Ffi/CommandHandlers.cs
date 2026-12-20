@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using MusicBeePlugin.Providers;
 using MusicBeePlugin.Models;
 using MusicBeePlugin.Logging;
@@ -39,8 +38,18 @@ namespace MusicBeePlugin.Ffi
             _logger = logger;
         }
 
-        /// <summary>Apply a command. Returns true on success.</summary>
-        public bool Handle(int commandType, byte[] p)
+        public CommandOutcome Handle(int commandType, byte[] p)
+        {
+            switch ((CommandType)commandType)
+            {
+                case CommandType.PlaylistPlay: return _playlist.PlayPlaylist(Str(p));
+                case CommandType.NowPlayingQueue: return ApplyQueue(p);
+                case CommandType.LibraryPlayAll: return _playlist.PlayAllLibrary(Bool(p));
+                default: return Apply(commandType, p) ? CommandOutcome.Applied : CommandOutcome.Refused;
+            }
+        }
+
+        private bool Apply(int commandType, byte[] p)
         {
             switch ((CommandType)commandType)
             {
@@ -62,14 +71,11 @@ namespace MusicBeePlugin.Ffi
                 case CommandType.SetRating: return _track.SetNowPlayingRating(Str(p));
                 case CommandType.SetLfmRating: return ApplyLfmRating(p);
                 case CommandType.OutputSwitch: return _player.SetOutputDevice(Str(p));
-                case CommandType.PlaylistPlay: return _playlist.PlayPlaylist(Str(p));
-                case CommandType.LibraryPlayAll: return _playlist.PlayAllLibrary(Bool(p));
                 case CommandType.NowPlayingListPlay: return _playlist.PlayNowPlayingByIndex(Index(p));
                 case CommandType.NowPlayingListRemove: return _playlist.RemoveFromNowPlayingList(Index(p));
                 case CommandType.NowPlayingListClear: return _playlist.ClearNowPlayingList();
                 case CommandType.NowPlayingListMove: return ApplyMove(p);
                 case CommandType.NowPlayingListSearch: return ApplySearch(p);
-                case CommandType.NowPlayingQueue: return ApplyQueue(p);
                 case CommandType.NowPlayingTagChange: return ApplyTagChange(p);
                 case CommandType.SetBackgroundTaskMessage: return ApplyBackgroundTaskMessage(p);
                 case CommandType.PlaylistDelete: return _playlist.DeletePlaylist(Str(p));
@@ -126,15 +132,10 @@ namespace MusicBeePlugin.Ffi
             return _playlist.PlayNowPlayingTrack(match);
         }
 
-        private bool ApplyQueue(byte[] p)
+        private CommandOutcome ApplyQueue(byte[] p)
         {
             var dto = Msgpack.Deserialize<NowPlayingQueueParams>(p);
-            var files = dto.files ?? new List<string>();
-            if (files.Count == 0) return false;
-            if (!Enum.TryParse<QueueType>(dto.queue_type, out var queueType))
-                queueType = QueueType.Next;
-            var play = string.IsNullOrEmpty(dto.play) ? null : dto.play;
-            return _playlist.QueueFiles(queueType, files.ToArray(), play);
+            return QueuePlan.TryCreate(dto, out var plan) ? _playlist.QueueFiles(plan) : CommandOutcome.Refused;
         }
 
         private bool ApplyTagChange(byte[] p)

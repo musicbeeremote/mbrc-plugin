@@ -107,6 +107,7 @@ pub enum ErrorCode {
     /// The queue or playlist moved since the version the request carried, so the
     /// `order` it names may no longer hold what the client read.
     StaleList,
+    QueueUncertain,
     /// The track a write named is no longer the one playing, so nothing was
     /// written: the single-track sibling of `StaleList`.
     StaleTrack,
@@ -140,6 +141,7 @@ impl ErrorCode {
             Self::TooManyConnections => "too_many_connections",
             Self::Forbidden => "forbidden",
             Self::InvalidToken => "invalid_token",
+            Self::QueueUncertain => "queue_uncertain",
             Self::StaleList => "stale_list",
             Self::StaleTrack => "stale_track",
             Self::Internal => "internal_error",

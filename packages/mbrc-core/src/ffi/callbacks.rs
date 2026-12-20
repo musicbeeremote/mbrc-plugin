@@ -10,15 +10,14 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::ffi::types::{CommandType, HostEventType, MbrcCallbacks, QueryType};
+use crate::ffi::types::{CommandOutcome, CommandType, HostEventType, MbrcCallbacks, QueryType};
 use crate::providers::{HostError, HostResult};
 
 /// A call the host carried out; the status contract with `NativeBridge.cs`.
-const HOST_OK: i32 = 0;
+const HOST_OK: i32 = CommandOutcome::Applied as i32;
 
-/// A command MusicBee answered `false` to. Any other non-zero status is a
-/// failure: the host threw, or does not know the kind it was asked for.
-const HOST_REFUSED: i32 = 1;
+const HOST_REFUSED: i32 = CommandOutcome::Refused as i32;
+const QUEUE_UNCERTAIN: i32 = CommandOutcome::QueueUncertain as i32;
 
 pub struct SafeCallbacks {
     raw: MbrcCallbacks,
@@ -115,8 +114,6 @@ impl SafeCallbacks {
         self.query(query_type, &())
     }
 
-    /// Fire-and-forget command via `execute_command` (one-way). A non-zero
-    /// status means the C# provider threw; there is no result buffer.
     pub fn execute_command<P: Serialize>(
         &self,
         command_type: CommandType,
@@ -146,6 +143,7 @@ impl SafeCallbacks {
 
         match status {
             HOST_OK => Ok(()),
+            QUEUE_UNCERTAIN => Err(HostError::QueueUncertain),
             HOST_REFUSED => Err(HostError::Refused(format!(
                 "execute_command {command_type:?}: MusicBee declined"
             ))),

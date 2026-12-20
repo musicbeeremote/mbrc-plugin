@@ -37,7 +37,7 @@ use crate::cover::store::CoverStore;
 use crate::metadata_cache::{
     AlbumYears, CachedTags, MetadataCache, SortField, TrackFilter, album_key, collate, relevance,
 };
-use crate::protocol::messages::{AlbumData, ArtistData, Page, QueueType, Track};
+use crate::protocol::messages::{AlbumData, ArtistData, Page, Track};
 use crate::providers::prelude::*;
 use crate::server::shared_handlers::{
     KEY_BROWSE_ALBUMS, KEY_BROWSE_GENRES, artist_data, genre_data, key_browse_artists,
@@ -569,16 +569,14 @@ pub(super) fn queue(data: &Value, request: QueueRequest, ctx: &Ctx) -> OpResult 
 }
 
 pub(super) struct QueueRequest<'d> {
-    pub(super) mode: QueueType,
-    pub(super) play: &'d str,
+    pub(super) intent: crate::queue::QueueIntent<'d>,
     shuffle: bool,
 }
 
 impl<'d> QueueRequest<'d> {
     pub(super) fn parse(data: &'d Value) -> Result<Self, V6Error> {
         Ok(Self {
-            mode: super::request::queue_mode(data)?,
-            play: opt_str(data, "play")?.unwrap_or(""),
+            intent: super::request::placement(data)?,
             shuffle: opt_bool(data, "shuffled")?.unwrap_or(false),
         })
     }
@@ -597,14 +595,17 @@ impl<'d> QueueRequest<'d> {
         if self.shuffle {
             shuffle(&mut paths);
         }
-        let count = paths.len();
-        if count > 0 {
-            crate::nowplaying::NowPlayingCache::edit_queue_if(ctx.now_playing, current, || {
-                ctx.providers.queue(self.mode, paths, self.play)
-            })
-            .ok_or_else(super::folders::stale)?
-            .map_err(host_error)?;
-        }
+        let plan = match self.intent.bind(paths) {
+            Ok(plan) => plan,
+            Err(crate::queue::SelectionError::Empty) => return reply(&Queued { count: 0 }),
+            Err(error) => return Err(super::request::selection_error(error)),
+        };
+        let count = plan.count();
+        crate::nowplaying::NowPlayingCache::edit_queue_if(ctx.now_playing, current, || {
+            ctx.providers.queue(plan)
+        })
+        .ok_or_else(super::folders::stale)?
+        .map_err(host_error)?;
         reply(&Queued { count })
     }
 }
@@ -2243,6 +2244,33 @@ mod tests {
 
     /// A banned track is still listed with its album, but a queued scope leaves
     /// it out, as MusicBee's own lists do.
+    #[test]
+    fn banned_starting_track_cannot_bypass_the_filtered_selection() {
+        let m = MockProviders {
+            album_tracks: vec![
+                Track {
+                    src: "banned".into(),
+                    ..Default::default()
+                },
+                Track {
+                    src: "ok".into(),
+                    ..Default::default()
+                },
+            ],
+            excluded_paths: vec!["banned".into()],
+            ..Default::default()
+        };
+        let err = dispatch(
+            "library_queue",
+            &json!({"album":"Album","mode":"add_all","play":"banned"}),
+            &Ctx::new(&m),
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(err.field.as_deref(), Some("play"));
+        assert!(!m.recorded().iter().any(|call| call.starts_with("queue(")));
+    }
+
     #[test]
     fn a_queued_scope_leaves_banned_tracks_out() {
         let track = |src: &str| Track {

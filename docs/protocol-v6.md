@@ -134,7 +134,7 @@ a browser, a proxy and `curl` all read it correctly:
 | `pairing_required`, `invalid_code`, `invalid_token` | 401 |
 | `not_allowed`, `forbidden` | 403 |
 | `unknown_op`, `not_found` | 404 |
-| `stale_list`, `stale_track`, `precondition_failed` | 409 |
+| `stale_list`, `stale_track`, `precondition_failed`, `queue_uncertain` | 409 |
 | `rate_limited` | 429, with `Retry-After` |
 | `unavailable` | 503 |
 | `internal_error` | 500 |
@@ -515,6 +515,7 @@ Each code has a **retry class**, which is what a client's control flow should br
 | `too_many_connections` | this client already holds as many connections as the server allows; sent instead of the handshake acceptance, then the socket closes | after closing another connection |
 | `forbidden` | Party Mode is on and this client's role does not allow the op, and the message names the capability it needs; or the device is not allowed to [close MusicBee, sleep or shut down](#auto-shutdown) the PC | never, until the role changes |
 | `not_found` | the requested resource does not exist (e.g. an unknown cover hash) | never; re-read what points at it |
+| `queue_uncertain` | MusicBee may have changed the queue or playback before the operation failed | refresh the queue, now-playing state and player status. Never replay the operation automatically |
 | `stale_list` | the queue changed during a page read or a supplied queue or playlist `version` expired | after re-reading it |
 | `stale_track` | the track changed during a `now_playing_state` read or a write named a previous track. No write was applied | after re-reading what plays |
 | `precondition_failed` | something has to change first: no last.fm account for scrobbling, a playlist that cannot be edited, a file MusicBee will not write, or MusicBee declined the request | not as it is; show the message |
@@ -972,7 +973,7 @@ remove, so a multi-select is one request: send the `order` values exactly as the
 them, and the server removes the highest first so no removal shifts a slot still to go. The
 batch is checked whole before anything is removed: an empty list, a negative or repeated
 `order`, or one past the end of the queue is `invalid_field` and removes nothing. If MusicBee
-refuses a removal part way through, the reply is `precondition_failed`, some slots may already be
+refuses a removal part way through, the reply is `queue_uncertain`, some slots may already be
 gone, and the `version` has moved, so re-read the list.
 
 **Moving tracks.** `now_playing_list_move` takes the shape `playlist_move_tracks` does: it
@@ -980,6 +981,36 @@ lifts the `orders` out, keeping their own order, and puts them back so the first
 `to` in the result, so moving `[0]` to `3` in `a b c d e` gives `b c d a e`. `to` runs from
 0 to the queue's length minus the number moved. The same checks as a removal apply, and so
 does the partial failure: MusicBee moves one slot per call.
+
+**Queue placement.** These rules apply to `now_playing_queue`, `library_queue`,
+`library_folder_queue` and `media_queue`.
+
+| Mode | Effect | Starting source |
+|---|---|---|
+| `last` | Append the selection | Omit `play` |
+| `next` | Insert after the current entry | Omit `play` |
+| `now` or `add_all` | Replace the queue and start playback | First selected source by default, or the selected `play` source |
+
+An explicit `srcs` list must contain at least one source. Blank entries are invalid.
+A scope that resolves to no playable tracks returns `{"count":0}` and leaves
+playback alone unless it names a starting source. A named `play` must match a
+source exactly after filtering and exclusions. Invalid combinations return
+`invalid_field` before any edit. Duplicate sources retain their order and
+multiplicity. A source identifies a file, so it cannot select a specific
+occurrence or a virtual segment sharing that source.
+
+`playlist_play` and `library_play_all` choose their own starting tracks. A podcast
+episode already names a single item. These operations do not accept a separate
+starting source.
+
+**Recovery.** The server checks each host step and stops at the first failure.
+MusicBee cannot roll back a queue replacement. A refusal before a change returns
+`precondition_failed`. A failed batch, an interrupted replacement or uncertain
+host playback returns `queue_uncertain` (HTTP 409). Discard the cached version,
+read `now_playing_list`, `now_playing_state` and `player_status`, and wait for a
+new user action. Do the same if the connection drops before a mutation reply.
+A host attempt can invalidate the queue version even on refusal. An invalid
+request or an empty scope does not advance it.
 
 > `mode` is `snake_case` like every other V6 enum, so the last one is **`add_all`** - V4 spells
 > it `add-all` on its own wire, and V6 rejects that spelling. An unrecognized mode is
@@ -1048,9 +1079,9 @@ comes back **by relevance** - the name that *is* the search before the names mer
 containing it - and by the named order once one is asked for.
 
 **`library_queue`** queues what a scope selects without the client naming the tracks:
-the server resolves the scope and answers how many it queued. `mode` is `now`, `next`
-or `last`, and is required; `play` names one `src` to start from; `shuffled` shuffles
-the selection rather than turning the player's shuffle mode on.
+the server resolves the scope and answers how many it queued. Supply a queue
+`mode` as described above. For replacement, `play` can name a starting source.
+`shuffled` changes the selection order without changing the player’s shuffle mode.
 
 **Banned tracks.** A track banned in MusicBee (love/ban set to ban) is still listed and
 counted by every op above, but `library_queue` and `library_play_all` leave it out, as

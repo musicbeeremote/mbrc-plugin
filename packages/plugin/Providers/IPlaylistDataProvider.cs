@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using MusicBeePlugin.Models;
 using MusicBeePlugin.Ffi;
+using MusicBeePlugin.Ffi.Generated;
 
 namespace MusicBeePlugin.Providers
 {
@@ -49,32 +50,12 @@ namespace MusicBeePlugin.Providers
         /// <returns>True if successful</returns>
         bool PlayNowPlayingByIndex(int index);
 
-        // Queue Operations
-
-        /// <summary>
-        ///     Queues files to the now playing list.
-        /// </summary>
-        /// <param name="queueType">How to queue the files (Next, Last, PlayNow, AddAndPlay)</param>
-        /// <param name="fileUrls">File URLs to queue</param>
-        /// <param name="playFileUrl">Specific file to play (for AddAndPlay type)</param>
-        /// <returns>True if successful</returns>
-        bool QueueFiles(QueueType queueType, string[] fileUrls, string playFileUrl = null);
-
-        /// <summary>
-        ///     Plays all tracks in the library.
-        /// </summary>
-        /// <param name="shuffle">If true, plays shuffled</param>
-        /// <returns>True if successful</returns>
-        bool PlayAllLibrary(bool shuffle = false);
+        CommandOutcome QueueFiles(QueuePlan plan);
+        CommandOutcome PlayAllLibrary(bool shuffle = false);
 
         // Playlist Management
 
-        /// <summary>
-        ///     Plays a playlist by URL.
-        /// </summary>
-        /// <param name="playlistUrl">URL/path of the playlist</param>
-        /// <returns>True if successful</returns>
-        bool PlayPlaylist(string playlistUrl);
+        CommandOutcome PlayPlaylist(string playlistUrl);
 
         /// <summary>
         ///     Gets all available playlists.

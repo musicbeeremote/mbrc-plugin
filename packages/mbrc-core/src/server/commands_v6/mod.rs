@@ -499,6 +499,7 @@ pub(crate) fn req_str_array(data: &Value, field: &str) -> Result<Vec<String>, V6
 /// retry later. A failure is `internal_error`; a plain string is the core's own.
 pub(crate) fn host_error(e: impl Into<HostError>) -> V6Error {
     match e.into() {
+        e @ HostError::QueueUncertain => V6Error::new(ErrorCode::QueueUncertain, e.detail()),
         HostError::Refused(detail) => {
             tracing::debug!(%detail, "MusicBee declined a request");
             V6Error::new(

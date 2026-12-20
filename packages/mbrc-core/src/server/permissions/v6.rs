@@ -91,8 +91,13 @@ mod tests {
         let data = json!({"mode":"last", "srcs":["a"], "source":"audiobooks", "id":"p", "index":0, "folder_id":"f", "version":"v", "scope":"direct"});
         for op in caps["ops"].as_array().unwrap() {
             let op = op.as_str().unwrap();
+            let request = match op {
+                "playlist_play" => json!({"playlist_id":"p"}),
+                "library_play_all" => json!({}),
+                _ => data.clone(),
+            };
             assert!(
-                action(op, &data).is_some() || crate::power::OPS.contains(&op),
+                action(op, &request).is_some() || crate::power::OPS.contains(&op),
                 "{op}"
             );
         }

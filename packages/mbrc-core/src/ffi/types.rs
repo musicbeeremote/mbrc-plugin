@@ -17,6 +17,14 @@
 /// build skew) is rejected up front.
 pub const MBRC_ABI_VERSION: i32 = 2;
 
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandOutcome {
+    Applied = 0,
+    Refused = 1,
+    QueueUncertain = 2,
+}
+
 /// Result codes for all FFI functions. `0` = success, negative = error.
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -221,9 +221,7 @@ fn guarded(
     mutate: impl FnOnce() -> crate::providers::HostResult<()>,
 ) -> OpResult {
     check_version(data, now_playing)?;
-    mutate().map_err(host_error)?;
-    bump_version(now_playing);
-    reply(&Empty {})
+    apply_batch(now_playing, std::iter::once_with(mutate))
 }
 
 /// Refuses `stale_list` when the request carries a `version` the queue has moved past.
@@ -306,9 +304,28 @@ fn remove(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>
         orders[0].into(),
         current_len(data, p, now_playing)?,
     )?;
-    let removed = orders.iter().try_for_each(|&o| p.remove_list_item(o));
-    bump_version(now_playing);
-    removed.map_err(host_error)?;
+    apply_batch(
+        now_playing,
+        orders.into_iter().map(|order| p.remove_list_item(order)),
+    )
+}
+
+fn apply_batch(
+    cache: Option<&NowPlayingCache>,
+    steps: impl Iterator<Item = crate::providers::HostResult<()>>,
+) -> OpResult {
+    use crate::providers::HostError;
+    let result = steps.enumerate().try_for_each(|(index, step)| {
+        step.map_err(|error| {
+            if index > 0 || matches!(error, HostError::Failed(_)) {
+                HostError::QueueUncertain
+            } else {
+                error
+            }
+        })
+    });
+    bump_version(cache);
+    result.map_err(host_error)?;
     reply(&Empty {})
 }
 
@@ -365,12 +382,12 @@ fn move_items(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCa
         len as i32,
     );
     check_version(data, now_playing)?;
-    let moved = moves
-        .into_iter()
-        .try_for_each(|(from, to)| p.move_list_item(from, to));
-    bump_version(now_playing);
-    moved.map_err(host_error)?;
-    reply(&Empty {})
+    apply_batch(
+        now_playing,
+        moves
+            .into_iter()
+            .map(|(from, to)| p.move_list_item(from, to)),
+    )
 }
 
 /// The one-slot moves, each `(from, to)` with `to` the slot it lands in, that
@@ -414,9 +431,8 @@ fn clear(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>)
 }
 
 fn play_match(data: &Value, p: &dyn Providers, now_playing: Option<&NowPlayingCache>) -> OpResult {
-    p.search_list(req_str(data, "query")?).map_err(host_error)?;
-    bump_version(now_playing);
-    reply(&Empty {})
+    let query = req_str(data, "query")?;
+    apply_batch(now_playing, std::iter::once_with(|| p.search_list(query)))
 }
 
 #[cfg(test)]
@@ -909,6 +925,18 @@ mod tests {
     }
 
     #[test]
+    fn a_single_interrupted_edit_invalidates_the_queue_and_requests_a_refresh() {
+        let cache = NowPlayingCache::new(std::sync::Arc::new(MockProviders::default()));
+        let version = cache.list_token();
+        let err = guarded(&json!({"version":version}), Some(&cache), || {
+            Err(crate::providers::HostError::Failed("interrupted".into()))
+        })
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::QueueUncertain);
+        assert_ne!(cache.list_token(), version);
+    }
+
+    #[test]
     fn clearing_empties_the_queue_and_bumps_the_version() {
         let providers: std::sync::Arc<dyn Providers> =
             std::sync::Arc::new(MockProviders::default());
@@ -1039,7 +1067,7 @@ mod tests {
         )
         .unwrap()
         .unwrap_err();
-        assert_eq!(err.code, ErrorCode::PreconditionFailed);
+        assert_eq!(err.code, ErrorCode::QueueUncertain);
         assert_eq!(removals(&m), ["remove_list_item(4)"]);
         assert_eq!(cache.list_version(), 1);
     }
@@ -1191,6 +1219,73 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.unwrap_err().code, ErrorCode::StaleList);
+    }
+
+    #[test]
+    fn invalid_queue_plans_never_touch_the_host_or_version() {
+        let c = NowPlayingCache::new(std::sync::Arc::new(MockProviders::default()));
+        let m = queue_of(2);
+        let token = c.list_token();
+        for data in [
+            json!({"srcs":[],"mode":"now"}),
+            json!({"srcs":["a"," "],"mode":"now"}),
+            json!({"srcs":["a"],"mode":"next","play":"a"}),
+            json!({"srcs":["a"],"mode":"last","play":"a"}),
+            json!({"srcs":["a"],"mode":"now","play":"b"}),
+            json!({"srcs":["a"],"mode":"add_all","play":"b"}),
+        ] {
+            let error = dispatch(
+                "now_playing_queue",
+                &data,
+                &Ctx {
+                    now_playing: Some(&c),
+                    ..Ctx::new(&m)
+                },
+            )
+            .unwrap()
+            .unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidField);
+        }
+        assert_eq!(token, c.list_token());
+        assert!(m.recorded().is_empty());
+    }
+
+    #[test]
+    fn both_replacement_modes_preserve_duplicates_and_honor_the_target() {
+        for mode in ["now", "add_all"] {
+            let m = MockProviders::default();
+            dispatch(
+                "now_playing_queue",
+                &json!({"mode":mode,"srcs":["a","b","a"],"play":"b"}),
+                &Ctx::new(&m),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(m.recorded(), ["queue(AddAndPlay,[a,b,a],b)"]);
+        }
+    }
+
+    #[test]
+    fn uncertain_replacement_invalidates_the_snapshot_without_replaying() {
+        let c = NowPlayingCache::new(std::sync::Arc::new(MockProviders::default()));
+        let m = MockProviders {
+            queue_error: Some(crate::providers::HostError::QueueUncertain),
+            ..Default::default()
+        };
+        let token = c.list_token();
+        let err = dispatch(
+            "now_playing_queue",
+            &json!({"srcs":["a"],"mode":"now"}),
+            &Ctx {
+                now_playing: Some(&c),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::QueueUncertain);
+        assert_ne!(token, c.list_token());
+        assert_eq!(m.recorded(), ["queue(PlayNow,[a],)"]);
     }
 
     #[test]
