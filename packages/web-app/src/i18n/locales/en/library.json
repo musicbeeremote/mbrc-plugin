@@ -3,6 +3,7 @@
     "genres": "Genres",
     "artists": "Artists",
     "albums": "Albums",
+    "folders": "Folders",
     "tracks": "Tracks"
   },
   "artists": "Artists",
@@ -12,8 +13,11 @@
     "empty": "Nothing matches \"{query}\""
   },
   "empty": "Nothing here",
+  "untitled": "Untitled track",
   "action": {
     "queue": "Queue {title}",
+    "direct": "Queue this folder",
+    "recursive": "Queue including subfolders",
     "playAll": "Play all",
     "shuffleAll": "Shuffle all",
     "more": "Queue options for {title}",

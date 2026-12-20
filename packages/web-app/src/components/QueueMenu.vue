@@ -161,7 +161,7 @@ onBeforeUnmount(() => {
       aria-haspopup="menu"
       @click.stop="toggle"
     >
-      <IconMore class="size-4" />
+      <slot><IconMore class="size-4" /></slot>
     </button>
 
     <Teleport to="body">

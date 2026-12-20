@@ -16,6 +16,7 @@ import {
   MediaSourceEntrySchema,
   RadioEntrySchema,
 } from './browse'
+import { FolderPageSchema } from './folders'
 import type { EventName, OpRequests } from './ops'
 import {
   LastfmStatusSchema,
@@ -196,6 +197,8 @@ export const OpResponseSchemas = {
   library_artists: pageSchema(ArtistEntrySchema),
   library_albums: pageSchema(AlbumEntrySchema),
   library_tracks: pageSchema(TrackSchema),
+  library_folder: FolderPageSchema,
+  library_folder_queue: z.object({ count: z.number() }),
   library_radio: pageSchema(RadioEntrySchema),
   library_play_all: EmptySchema,
   /** `enabled` is false when nothing more will arrive: downloads are off or the store is full. */
