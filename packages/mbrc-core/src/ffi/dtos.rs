@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::messages::{LastfmStatus, QueueType, RepeatMode};
+use crate::protocol::messages::{ExclusionStatus, LastfmStatus, QueueType, RepeatMode};
 
 /// Single-boolean command payload: `SetMute`, `SetShuffle`, `SetScrobble`.
 #[derive(Debug, Serialize, Deserialize)]
@@ -125,6 +125,12 @@ pub struct NowPlayingQueueParams {
     pub queue_type: QueueType,
     pub files: Vec<String>,
     pub play: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct QueueExclusions {
+    pub status: ExclusionStatus,
+    pub paths: Vec<String>,
 }
 
 /// The payload of a library notification: the file MusicBee says changed.

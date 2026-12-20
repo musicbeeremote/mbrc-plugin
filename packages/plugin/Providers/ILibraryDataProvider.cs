@@ -130,7 +130,7 @@ namespace MusicBeePlugin.Providers
         ///     The music library tracks MusicBee's filtered queries leave out, which
         ///     are its banned ones. A scope queue drops them.
         /// </summary>
-        List<string> GetExcludedPaths();
+        QueueExclusions GetQueueExclusions();
 
         /// <summary>
         ///     Reads the 7 browse tags (artist, title, album, album artist, genre,

@@ -88,7 +88,8 @@ namespace MusicBeePlugin.Ffi
                 case QueryType.ArtworkLocationForPath: return Reply(BuildArtworkLocation(Msgpack.Deserialize<PathParams>(p)));
                 case QueryType.BatchMetadata: return Reply(BuildBatchMetadata(Msgpack.Deserialize<BatchMetadataParams>(p)));
                 case QueryType.LibraryTrackPaths: return Reply(_library.GetAllTrackPaths());
-                case QueryType.LibraryExcludedPaths: return Reply(_library.GetExcludedPaths());
+                case QueryType.LibraryExcludedPaths: return Reply(_library.GetQueueExclusions().paths);
+                case QueryType.QueueExclusions: return Reply(_library.GetQueueExclusions());
                 case QueryType.MediaPaths: return Reply(_library.GetSourcePaths((LibrarySource)Msgpack.Deserialize<SourceParams>(p).source));
                 case QueryType.ArtistPictureThumb: return Reply(_library.GetArtistPictureThumb(Q(p).query));
                 case QueryType.LibraryTracksForPaths: return Reply(_library.GetTracksForPaths(Msgpack.Deserialize<PathsParams>(p).paths));
