@@ -4,8 +4,8 @@ using System.Linq;
 using System.Xml.Linq;
 using AwesomeAssertions;
 using MusicBeePlugin;
-using MusicBeePlugin.Providers;
 using MusicBeePlugin.Models;
+using MusicBeePlugin.Providers;
 using Xunit;
 
 namespace MusicBeeRemote.Core.Tests.Providers
