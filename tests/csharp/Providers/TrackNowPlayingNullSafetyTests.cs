@@ -30,6 +30,17 @@ namespace MusicBeeRemote.Core.Tests.Providers
         }
 
         [Fact]
+        public void StoppedPlayerReturnsNonNullTrackFieldsAcrossMessagePack()
+        {
+            var track = new TrackDataProvider(NothingPlaying()).GetNowPlayingTrackInfo();
+            var fields = MusicBeePlugin.Ffi.Msgpack.Deserialize<System.Collections.Generic.Dictionary<string, string>>(
+                MusicBeePlugin.Ffi.Msgpack.Serialize(track));
+
+            fields["path"].Should().BeEmpty();
+            fields.Values.Should().OnlyContain(value => value == string.Empty);
+        }
+
+        [Fact]
         public void TrackInfoKeepsThePathUsedForTheTagRead()
         {
             var api = NothingPlaying();
