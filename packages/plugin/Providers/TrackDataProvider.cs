@@ -65,7 +65,7 @@ namespace MusicBeePlugin.Providers
                 album = SafeGetResult(success, results, 2),
                 year = SafeGetResult(success, results, 3),
                 multi_artist = SafeGetResult(success, results, 4),
-                path = path,
+                path = path ?? string.Empty,
             };
         }
 
@@ -539,7 +539,7 @@ namespace MusicBeePlugin.Providers
             var success = ReadPlayingTags(path, types, out var results);
             var values = new List<string>(types.Length);
             for (var i = 0; i < types.Length; i++)
-                values.Add(SafeGetResult(success, results, i) ?? string.Empty);
+                values.Add(SafeGetResult(success, results, i));
             return new PathTags { path = path, values = values };
         }
 
@@ -607,7 +607,7 @@ namespace MusicBeePlugin.Providers
         private static string SafeGetResult(bool success, string[] results, int index)
         {
             return success && results != null && results.Length > index
-                ? results[index]
+                ? results[index] ?? string.Empty
                 : string.Empty;
         }
 
