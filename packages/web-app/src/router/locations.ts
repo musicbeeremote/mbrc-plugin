@@ -226,3 +226,11 @@ export function playlistQueryFieldFromRoute(query: Record<string, unknown>): Que
   const raw = one(query.qf)
   return raw === 'title' || raw === 'artist' || raw === 'album' ? raw : 'any'
 }
+
+export function folderRoute(folderId: string | null = null): RouteLocationRaw {
+  return {
+    name: RouteName.Library,
+    params: { level: 'folders' },
+    query: folderId === null ? {} : { folder: folderId },
+  }
+}

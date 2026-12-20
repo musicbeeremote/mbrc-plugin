@@ -27,13 +27,6 @@ interface PageArgs {
   limit?: number
 }
 
-/**
- * The filters that narrow a library level.
- *
- * The same set names what `library_queue` queues, which is what makes "queue
- * what I am looking at" a matter of passing the scope along rather than
- * enumerating the tracks it selects.
- */
 /** How a level is ordered: a field it shows, ascending unless told otherwise. */
 export interface LibraryOrder {
   sort?: string
@@ -75,6 +68,8 @@ interface PlaylistGuard {
   version: string
 }
 type PlaylistTarget = Omit<PlaylistGuard, 'version'> & Partial<Pick<PlaylistGuard, 'version'>>
+
+export type FolderScope = 'direct' | 'recursive'
 
 /** The `data` each op takes. */
 export interface OpRequests {
@@ -141,6 +136,8 @@ export interface OpRequests {
   // The artist is not a second filter here: it says which record is meant when
   // several share a title, and is ignored without an album.
   library_tracks: PageArgs & LibraryOrder & Pick<LibraryScope, 'album' | 'artist' | 'query'>
+  library_folder: PageArgs & { folder_id?: string; version?: string }
+  library_folder_queue: { folder_id: string; version: string; scope: FolderScope; mode: QueueMode; play?: string }
   library_radio: PageArgs
   library_play_all: { shuffled?: boolean }
   // Answers from what the server has stored and queues the rest; each picture
@@ -242,6 +239,8 @@ export const Op = {
   LibraryArtists: 'library_artists',
   LibraryAlbums: 'library_albums',
   LibraryTracks: 'library_tracks',
+  LibraryFolder: 'library_folder',
+  LibraryFolderQueue: 'library_folder_queue',
   LibraryRadio: 'library_radio',
   LibraryQueue: 'library_queue',
   LibraryPlayAll: 'library_play_all',

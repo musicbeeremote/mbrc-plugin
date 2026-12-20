@@ -12,6 +12,8 @@ import IconSearch from '~icons/lucide/search'
 import IconShuffle from '~icons/lucide/shuffle'
 import IconClear from '~icons/lucide/x'
 
+import FolderView from './FolderView.vue'
+import { Op } from '../api/ops'
 import type { LibraryScope } from '../api/ops'
 import type { AlbumEntry } from '../api/browse'
 import { coverUrl, formatDuration, trackLabel } from '../api/display'
@@ -31,15 +33,8 @@ import { flatRowsOf } from '../composables/flatRows'
 import type { FlatRow } from '../composables/flatRows'
 import { useGridPaging } from '../composables/useGridPaging'
 import { useLazyRows } from '../composables/useLazyRows'
-import {
-  SORT_FIELDS,
-  albumYear,
-  carriedSort,
-  defaultSort,
-  libraryTab,
-  parentPosition,
-} from '../composables/libraryLevels'
-import { libraryRoute, positionFromRoute } from '../router/locations'
+import { SORT_FIELDS, albumYear, carriedSort, defaultSort, libraryTab, parentPosition } from '../composables/libraryLevels'
+import { folderRoute, libraryRoute, positionFromRoute } from '../router/locations'
 import { useArtistImagesStore } from '../stores/artistImages'
 import { useLibraryStore, LibraryLevel } from '../stores/library'
 import { usePlayerStore } from '../stores/player'
@@ -56,6 +51,12 @@ const library = useLibraryStore()
 const permissions = usePermissionsStore()
 const player = usePlayerStore()
 const artistImages = useArtistImagesStore()
+
+const folders = computed(() => route.params.level === 'folders')
+const supported = computed(() => permissions.operations?.has(Op.LibraryFolder))
+watch([folders, supported], ([active, available]) => {
+  if (active && available === false) void router.replace('/library')
+}, { immediate: true })
 
 const TABS: LibraryLevel[] = [
   LibraryLevel.Genres,
@@ -175,6 +176,8 @@ let debounce: number | undefined = undefined
 watch(
   at,
   (next) => {
+    window.clearTimeout(debounce)
+    if (folders.value) return
     term.value = next.query
     void library.show(
       { level: next.level, scope: next.scope },
@@ -296,24 +299,40 @@ const onGridScroll = useGridPaging({
 <template>
   <div class="relative flex h-full flex-col">
     <h1 class="sr-only">{{ $t('common.nav.library') }}</h1>
-    <!-- The four levels, which are also the four tabs the Android app has. -->
     <nav class="flex flex-wrap border-b border-surface-2" :aria-label="$t('common.nav.sections')">
       <button
         v-for="entry in TABS"
         :key="entry"
         class="flex-1 border-b-2 px-2 py-2.5 text-xs font-medium transition-colors"
         :class="
-          tab === entry
+          !folders && tab === entry
             ? 'border-accent text-accent'
             : 'border-transparent text-outline hover:text-ink'
         "
-        :aria-current="tab === entry ? 'page' : undefined"
+        :aria-current="!folders && tab === entry ? 'page' : undefined"
         @click="router.push(libraryRoute({ level: entry, scope: {} }))"
       >
         {{ tabLabel(entry) }}
       </button>
+      <button
+        v-if="supported"
+        class="flex-1 border-b-2 px-2 py-2.5 text-xs font-medium transition-colors"
+        :class="folders ? 'border-accent text-accent' : 'border-transparent text-outline hover:text-ink'"
+        :aria-current="folders ? 'page' : undefined"
+        @click="router.push(folderRoute())"
+      >
+        {{ $t('library.tab.folders') }}
+      </button>
     </nav>
-
+    <template v-if="folders">
+      <FolderView
+        v-if="supported"
+        :key="route.fullPath"
+        :folder-id="typeof route.query.folder === 'string' ? route.query.folder : null"
+      />
+      <p v-else class="loading-pill" role="status">{{ $t('common.state.loading') }}</p>
+    </template>
+    <template v-else>
     <div class="flex flex-wrap items-center gap-2 border-b border-surface-2 p-3">
       <button
         v-if="up"
@@ -587,5 +606,6 @@ const onGridScroll = useGridPaging({
     <p v-if="library.loading" class="loading-pill" role="status">
       {{ $t('common.state.loading') }}
     </p>
+    </template>
   </div>
 </template>

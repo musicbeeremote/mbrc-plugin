@@ -30,6 +30,7 @@ export function capabilityFor(mode: QueueMode): Capability {
  */
 export const usePermissionsStore = defineStore('permissions', () => {
   const partyMode = ref(false)
+  const operations = ref<Set<string> | null>(null)
   const role = ref<Role | null>(Role.Host)
   const allowed = ref<ReadonlySet<string>>(new Set(EVERY_CAPABILITY))
   const maxTracksPerAdd = ref<number | null>(null)
@@ -68,7 +69,8 @@ export const usePermissionsStore = defineStore('permissions', () => {
    */
   async function refresh() {
     const response = await fetch('/api/v6/capabilities').catch(() => null)
-    const body = (await response?.json().catch(() => null)) as { permissions?: unknown } | null
+    const body = (await response?.json().catch(() => null)) as { permissions?: unknown; ops?: unknown } | null
+    if (Array.isArray(body?.ops)) operations.value = new Set(body.ops.filter((op): op is string => typeof op === 'string'))
     const parsed = PermissionsSchema.safeParse(body?.permissions)
     if (parsed.success) apply(parsed.data)
   }
@@ -78,5 +80,5 @@ export const usePermissionsStore = defineStore('permissions', () => {
     void refresh()
   }
 
-  return { partyMode, role, maxTracksPerAdd, can, canQueue, mayPair, apply, refresh, bind }
+  return { operations, partyMode, role, maxTracksPerAdd, can, canQueue, mayPair, apply, refresh, bind }
 })
