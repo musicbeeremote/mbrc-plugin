@@ -186,13 +186,6 @@ impl<'a> FolderQueue<'a> {
         let paths = folder
             .selection(cache, self.scope, &banned)
             .ok_or_else(unavailable)?;
-        if !request.play.is_empty() && !paths.iter().any(|p| p == request.play) {
-            return Err(V6Error::field(
-                ErrorCode::InvalidField,
-                "play",
-                "Track is outside the playable selection",
-            ));
-        }
         if !cache.folder_current(&index) {
             return Err(stale());
         }

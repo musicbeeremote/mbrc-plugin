@@ -9,8 +9,8 @@ use crate::protocol::messages::{
     AlbumCover, AlbumCoverItem, AlbumData, AlbumIdentifier, ArtistData, Cover, GenreData,
     LastfmStatus, Lyrics, NowPlayingListTrack, NowPlayingOrder, OutputDevices, Page,
     PlaybackPositionResponse, PlayerState, Playlist, PlaylistEntry, PlaylistFiles, PodcastEpisode,
-    PodcastSubscription, QueueType, RadioStation, RepeatMode, SyncDelta, Track, TrackDetails,
-    TrackInfo, TrackMetadata, TrackTags,
+    PodcastSubscription, RadioStation, RepeatMode, SyncDelta, Track, TrackDetails, TrackInfo,
+    TrackMetadata, TrackTags,
 };
 
 /// A no-op provider: queries return defaults, commands succeed.
@@ -241,7 +241,7 @@ impl PlaylistHost for NullProviders {
     fn clear_list(&self) -> HostResult<()> {
         Ok(())
     }
-    fn queue(&self, _queue_type: QueueType, _files: Vec<String>, _play: &str) -> HostResult<()> {
+    fn queue(&self, _plan: crate::queue::QueuePlan<'_>) -> HostResult<()> {
         Ok(())
     }
     fn play_all(&self, _shuffle: bool) -> HostResult<()> {

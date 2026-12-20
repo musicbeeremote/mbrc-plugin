@@ -41,9 +41,10 @@ fn status_for(code: ErrorCode) -> StatusCode {
         }
         ErrorCode::NotAllowed | ErrorCode::Forbidden => StatusCode::FORBIDDEN,
         ErrorCode::UnknownOp | ErrorCode::NotFound => StatusCode::NOT_FOUND,
-        ErrorCode::StaleList | ErrorCode::StaleTrack | ErrorCode::PreconditionFailed => {
-            StatusCode::CONFLICT
-        }
+        ErrorCode::QueueUncertain
+        | ErrorCode::StaleList
+        | ErrorCode::StaleTrack
+        | ErrorCode::PreconditionFailed => StatusCode::CONFLICT,
         ErrorCode::RateLimited | ErrorCode::TooManyConnections => StatusCode::TOO_MANY_REQUESTS,
         ErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
@@ -216,6 +217,7 @@ mod tests {
             status_for(ErrorCode::PreconditionFailed),
             StatusCode::CONFLICT
         );
+        assert_eq!(status_for(ErrorCode::QueueUncertain), StatusCode::CONFLICT);
         assert_eq!(status_for(ErrorCode::NotAllowed), StatusCode::FORBIDDEN);
         assert_eq!(status_for(ErrorCode::Forbidden), StatusCode::FORBIDDEN);
         assert_eq!(status_for(ErrorCode::NotFound), StatusCode::NOT_FOUND);
@@ -250,6 +252,7 @@ mod tests {
             ErrorCode::Internal,
             ErrorCode::NotFound,
             ErrorCode::PreconditionFailed,
+            ErrorCode::QueueUncertain,
             ErrorCode::Unavailable,
             ErrorCode::StaleTrack,
         ] {

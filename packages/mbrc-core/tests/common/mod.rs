@@ -502,7 +502,7 @@ impl PlaylistHost for FixtureProviders {
     fn clear_list(&self) -> HostResult<()> {
         Ok(())
     }
-    fn queue(&self, _q: QueueType, _f: Vec<String>, _p: &str) -> HostResult<()> {
+    fn queue(&self, _plan: mbrc_core::queue::QueuePlan<'_>) -> HostResult<()> {
         Ok(())
     }
     fn play_all(&self, _s: bool) -> HostResult<()> {

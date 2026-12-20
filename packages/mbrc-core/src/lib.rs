@@ -25,6 +25,7 @@ pub mod panel;
 pub mod power;
 pub mod protocol;
 pub mod providers;
+pub mod queue;
 pub mod server;
 pub mod server_identity;
 pub mod session;
@@ -638,13 +639,13 @@ mod ffi_smoke_tests {
         assert_eq!(outstanding_allocs(), before, "empty result buffer leaked");
     }
 
-    /// The host's status says what kind of failure a call was: `1` is a command
-    /// MusicBee declined, any other non-zero is a failure, and a missing
-    /// callback means MusicBee cannot be reached.
     #[test]
     fn a_host_status_becomes_the_matching_kind_of_error() {
         use crate::providers::HostError;
 
+        extern "C" fn partial(_: i32, _: *const u8, _: u32) -> i32 {
+            crate::ffi::types::CommandOutcome::QueueUncertain as i32
+        }
         extern "C" fn declines(_: i32, _: *const u8, _: u32) -> i32 {
             1
         }
@@ -657,6 +658,7 @@ mod ffi_smoke_tests {
         };
         let run = |cbs| SafeCallbacks::new(cbs).execute_command(CommandType::Play, &());
 
+        assert_eq!(run(with(partial)), Err(HostError::QueueUncertain));
         assert!(matches!(run(with(declines)), Err(HostError::Refused(_))));
         assert!(matches!(run(with(throws)), Err(HostError::Failed(_))));
         let missing = MbrcCallbacks {

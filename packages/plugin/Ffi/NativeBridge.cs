@@ -786,17 +786,24 @@ namespace MusicBeePlugin.Ffi
             {
                 var p = CopyParams(paramsBuf, paramsLen);
                 long asked = Stopwatch.GetTimestamp(), acquired, done;
-                var ok = CallHost(SerialHostCalls.Includes((CommandType)commandType),
+                var outcome = CallHost(SerialHostCalls.Includes((CommandType)commandType),
                     () => _commands.Handle(commandType, p), out acquired, out done);
                 RecordCall(((CommandType)commandType).ToString(),
                     acquired - asked, done - acquired, 0, done);
-                // 0 done, 1 MusicBee declined, -1 failed: the core reports each differently.
-                return ok ? 0 : 1;
+                return (int)outcome;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Command callback error (type {0})", commandType);
-                return -1;
+                switch ((CommandType)commandType)
+                {
+                    case CommandType.NowPlayingQueue:
+                    case CommandType.LibraryPlayAll:
+                    case CommandType.PlaylistPlay:
+                        return (int)CommandOutcome.QueueUncertain;
+                    default:
+                        return -1;
+                }
             }
         }
 

@@ -10,13 +10,14 @@ use crate::protocol::messages::{
     AlbumCover, AlbumCoverItem, AlbumData, AlbumIdentifier, ArtistData, Cover, GenreData,
     LastfmStatus, Lyrics, NowPlayingListTrack, NowPlayingOrder, OutputDevices, Page,
     PlaybackPositionResponse, PlayerState, Playlist, PlaylistEntry, PlaylistFiles, PodcastEpisode,
-    PodcastSubscription, QueueType, RadioStation, RepeatMode, SyncDelta, Track, TrackDetails,
-    TrackInfo, TrackMetadata, TrackTags,
+    PodcastSubscription, RadioStation, RepeatMode, SyncDelta, Track, TrackDetails, TrackInfo,
+    TrackMetadata, TrackTags,
 };
 
 /// Test double: returns configurable canned data and records the calls made.
 #[derive(Default)]
 pub struct MockProviders {
+    pub queue_error: Option<HostError>,
     /// How long `output_devices` takes, standing in for a slow host call.
     pub output_devices_stall: Option<std::time::Duration>,
     pub player_state: PlayerState,
@@ -476,12 +477,17 @@ impl PlaylistHost for MockProviders {
         self.record("clear_list()".to_owned());
         Ok(())
     }
-    fn queue(&self, queue_type: QueueType, files: Vec<String>, play: &str) -> HostResult<()> {
+    fn queue(&self, plan: crate::queue::QueuePlan<'_>) -> HostResult<()> {
+        let crate::ffi::dtos::NowPlayingQueueParams {
+            queue_type,
+            files,
+            play,
+        } = plan.into();
         self.record(format!(
             "queue({queue_type:?},[{}],{play})",
             files.join(",")
         ));
-        Ok(())
+        self.queue_error.clone().map_or(Ok(()), Err)
     }
     fn play_all(&self, shuffle: bool) -> HostResult<()> {
         self.record(format!("play_all({shuffle})"));

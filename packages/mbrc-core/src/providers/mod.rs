@@ -38,8 +38,8 @@ use crate::protocol::messages::{
     AlbumCover, AlbumCoverItem, AlbumData, AlbumIdentifier, ArtistData, Cover, GenreData,
     LastfmStatus, Lyrics, NowPlayingListTrack, NowPlayingOrder, OutputDevices, Page,
     PlaybackPositionResponse, PlayerState, Playlist, PlaylistEntry, PlaylistFiles, PodcastEpisode,
-    PodcastSubscription, QueueType, RadioStation, RepeatMode, SyncDelta, Track, TrackDetails,
-    TrackInfo, TrackMetadata, TrackTags,
+    PodcastSubscription, RadioStation, RepeatMode, SyncDelta, Track, TrackDetails, TrackInfo,
+    TrackMetadata, TrackTags,
 };
 
 /// The provider traits, for a `use crate::providers::prelude::*`.
@@ -55,6 +55,7 @@ pub mod prelude {
 /// is what the error displays as.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostError {
+    QueueUncertain,
     /// MusicBee declined: a command it answered `false` to, such as playing a
     /// playlist that is gone or tagging a file it cannot write.
     Refused(String),
@@ -70,6 +71,9 @@ pub type HostResult<T> = Result<T, HostError>;
 impl HostError {
     pub fn detail(&self) -> &str {
         match self {
+            Self::QueueUncertain => {
+                "Queue or playback may have changed. Refresh before choosing another action."
+            }
             Self::Refused(detail) | Self::Unreachable(detail) | Self::Failed(detail) => detail,
         }
     }
@@ -100,6 +104,7 @@ impl From<&str> for HostError {
 impl From<HostError> for String {
     fn from(e: HostError) -> Self {
         match e {
+            HostError::QueueUncertain => e.to_string(),
             HostError::Refused(detail)
             | HostError::Unreachable(detail)
             | HostError::Failed(detail) => detail,
@@ -269,7 +274,7 @@ pub trait PlaylistHost {
     fn move_list_item(&self, from: i32, to: i32) -> HostResult<()>;
     fn search_list(&self, query: &str) -> HostResult<()>;
     fn clear_list(&self) -> HostResult<()>;
-    fn queue(&self, queue_type: QueueType, files: Vec<String>, play: &str) -> HostResult<()>;
+    fn queue(&self, plan: crate::queue::QueuePlan<'_>) -> HostResult<()>;
     fn play_all(&self, shuffle: bool) -> HostResult<()>;
 
     // Playlists.

@@ -5,6 +5,13 @@
 // </auto-generated>
 namespace MusicBeePlugin.Ffi.Generated
 {
+    public enum CommandOutcome
+    {
+        Applied = 0,
+        Refused = 1,
+        QueueUncertain = 2,
+    }
+
     public enum MbrcResult
     {
         Ok = 0,

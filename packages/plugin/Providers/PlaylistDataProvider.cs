@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
 using MusicBeePlugin.Providers;
 using MusicBeePlugin.Models;
 using MusicBeePlugin.Ffi;
@@ -67,69 +68,64 @@ namespace MusicBeePlugin.Providers
 
         #region Queue Operations
 
-        public bool QueueFiles(QueueType queueType, string[] fileUrls, string playFileUrl = null)
+        private static CommandOutcome BatchResult(bool accepted, int count) =>
+            accepted ? CommandOutcome.Applied : count > 1 ? CommandOutcome.QueueUncertain : CommandOutcome.Refused;
+
+        public CommandOutcome QueueFiles(QueuePlan plan)
         {
-            switch (queueType)
+            var fileUrls = plan.Files.ToArray();
+            switch (plan.Placement)
             {
                 case QueueType.Next:
-                    return _api.NowPlayingList_QueueFilesNext(fileUrls);
-
+                    return BatchResult(_api.NowPlayingList_QueueFilesNext(fileUrls), fileUrls.Length);
                 case QueueType.Last:
-                    return _api.NowPlayingList_QueueFilesLast(fileUrls);
-
+                    return BatchResult(_api.NowPlayingList_QueueFilesLast(fileUrls), fileUrls.Length);
                 case QueueType.PlayNow:
-                    _api.NowPlayingList_Clear();
-                    _api.NowPlayingList_QueueFilesLast(fileUrls);
-                    return _api.NowPlayingList_PlayNow(fileUrls[0]);
-
                 case QueueType.AddAndPlay:
-                    _api.NowPlayingList_Clear();
-                    _api.NowPlayingList_QueueFilesLast(fileUrls);
-                    return !string.IsNullOrEmpty(playFileUrl)
-                        ? _api.NowPlayingList_PlayNow(playFileUrl)
-                        : _api.NowPlayingList_PlayNow(fileUrls[0]);
-
+                    if (!_api.NowPlayingList_Clear())
+                        return CommandOutcome.Refused;
+                    if (!_api.NowPlayingList_QueueFilesLast(fileUrls))
+                        return CommandOutcome.QueueUncertain;
+                    return _api.NowPlayingList_PlayNow(plan.Start)
+                        ? CommandOutcome.Applied
+                        : CommandOutcome.QueueUncertain;
                 default:
-                    return false;
+                    return CommandOutcome.Refused;
             }
         }
 
-        public bool PlayAllLibrary(bool shuffle = false)
+        public CommandOutcome PlayAllLibrary(bool shuffle = false)
         {
+            if (!_api.Library_QueryFilesEx(XmlFilterHelper.AllOf(LibrarySource.Library), out var songs) || !QueuePlan.HasSources(songs))
+                return CommandOutcome.Refused;
             if (shuffle)
-                return _api.NowPlayingList_PlayLibraryShuffled();
+                return _api.NowPlayingList_PlayLibraryShuffled() ? CommandOutcome.Applied : CommandOutcome.QueueUncertain;
 
-            // End AutoDJ if enabled
-            if (_api.Player_GetAutoDjEnabled())
-                _api.Player_EndAutoDj();
-
-            // Set shuffle to false
-            _api.Player_SetShuffle(false);
-
-            // MusicBee's own list of the library, which leaves banned tracks out.
-            string[] songsList = null;
-            _api.Library_QueryFilesEx(XmlFilterHelper.AllOf(LibrarySource.Library), out songsList);
-
-            if (songsList != null && songsList.Length > 0)
-            {
-                // Clear now playing list and queue all files
-                _api.NowPlayingList_Clear();
-                var success = _api.NowPlayingList_QueueFilesNext(songsList);
-                if (success)
-                    _api.Player_PlayNextTrack();
-                return success;
-            }
-
-            return false;
+            var autoDj = _api.Player_GetAutoDjEnabled();
+            if (autoDj && !_api.Player_EndAutoDj())
+                return CommandOutcome.QueueUncertain;
+            var shuffled = _api.Player_GetShuffle();
+            if (shuffled && !_api.Player_SetShuffle(false))
+                return CommandOutcome.QueueUncertain;
+            if (!_api.NowPlayingList_Clear())
+                return autoDj || shuffled ? CommandOutcome.QueueUncertain : CommandOutcome.Refused;
+            if (!_api.NowPlayingList_QueueFilesNext(songs))
+                return CommandOutcome.QueueUncertain;
+            return _api.Player_PlayNextTrack() ? CommandOutcome.Applied : CommandOutcome.QueueUncertain;
         }
 
         #endregion
 
         #region Playlist Management
 
-        public bool PlayPlaylist(string playlistUrl)
+        public CommandOutcome PlayPlaylist(string playlistUrl)
         {
-            return _api.Playlist_PlayNow(playlistUrl);
+            if (string.IsNullOrWhiteSpace(playlistUrl)
+                || !_api.Playlist_QueryFilesEx(playlistUrl, out var files)
+                || !QueuePlan.HasSources(files))
+                return CommandOutcome.Refused;
+
+            return _api.Playlist_PlayNow(playlistUrl) ? CommandOutcome.Applied : CommandOutcome.QueueUncertain;
         }
 
         /// <summary>
