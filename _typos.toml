@@ -18,3 +18,7 @@ StrCpy = "StrCpy"
 # Both spellings are current English. This one is used consistently in thirteen
 # places, and a rename would be churn over a preference.
 unparseable = "unparseable"
+
+[type.playlist-golden]
+extend-glob = ["playlist.jsonl"]
+extend-ignore-re = ['\b[0-9a-f]{16}\b']
