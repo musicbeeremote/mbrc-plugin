@@ -109,7 +109,8 @@ namespace MusicBeeRemote.Core.Tests.Providers
         public void MissingExpectationsPreventWrites(CommandType operation, bool keepKind)
         {
             var change = Change();
-            if (!keepKind) change.expected_kind = null;
+            if (!keepKind)
+                change.expected_kind = null;
             change.expected_paths = null;
             change.files = operation == CommandType.PlaylistAppend ? new List<string> { "c" } : change.files;
             new PlaylistDataProvider(Host("a", "b", "a")).ApplyPlaylistChange(operation, change)
