@@ -117,28 +117,32 @@ export const usePlaylistStore = defineStore('playlist', () => {
     await load(from)
   }
 
+  function isCurrent(target: string) {
+    return target !== '' && target === playlistId.value && target === reading
+  }
+
   /** Reads the open playlist again, keeping a failure to read on screen rather than thrown. */
   async function reload(): Promise<void> {
-    if (playlistId.value === '') return
+    const target = playlistId.value
+    if (!isCurrent(target)) return
     try {
-      await load(playlistId.value)
+      await load(target)
     } catch (error) {
-      failure.value = reasonOf(error)
+      if (isCurrent(target)) failure.value = reasonOf(error)
     }
   }
 
   function sendOpenEdit(target: string, send: () => Promise<unknown>) {
-    const current = () => target === playlistId.value && target === reading
-    if (!current() || !version.value) return Promise.resolve(false)
+    if (!isCurrent(target) || !version.value) return Promise.resolve(false)
     return sendVersioned(send, {
       reread: async () => {
-        if (current()) await reload()
+        if (isCurrent(target)) await reload()
       },
       onStale: () => {
-        if (current()) stale.value = true
+        if (isCurrent(target)) stale.value = true
       },
       onFailure: (error) => {
-        if (current()) failure.value = reasonOf(error)
+        if (isCurrent(target)) failure.value = reasonOf(error)
       },
     })
   }
@@ -157,7 +161,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
     const applied = await sendOpenEdit(at.playlist_id, () =>
       client.call(op, { ...data, ...at } as OpRequests[K]),
     )
-    if (applied && at.playlist_id === playlistId.value) await reload()
+    if (applied && isCurrent(at.playlist_id)) await reload()
     return applied
   }
 
@@ -201,7 +205,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
       const { added } = await client.call(Op.PlaylistAddTracks, { playlist_id: target, ...source })
       return added
     } finally {
-      if (target === playlistId.value && reading === target) await reload()
+      if (isCurrent(target)) await reload()
     }
   }
 
@@ -242,7 +246,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
       client.call(Op.PlaylistDelete, { playlist_id: target, version: version.value }),
     )
     if (!applied) return false
-    if (target === playlistId.value) close()
+    if (isCurrent(target)) close()
     await relist()
     return true
   }

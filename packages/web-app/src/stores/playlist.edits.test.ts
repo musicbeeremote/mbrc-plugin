@@ -45,6 +45,26 @@ describe('playlist edits', () => {
     expect(store.version).toBe('def456')
   })
 
+  it('does not reload the old playlist while the next one is opening', async () => {
+    const store = await opened()
+    call.mockResolvedValueOnce({ version: 'edited' })
+    const removal = store.remove([0])
+    let finish: () => void = () => undefined
+    call.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve(page(2, 2))
+      }),
+    )
+    const opening = store.load('playlist://next')
+    await removal
+    finish()
+    await opening
+
+    expect(call).toHaveBeenCalledTimes(3)
+    expect(store.playlistId).toBe('playlist://next')
+    expect(store.total).toBe(2)
+  })
+
   it('moves one track so it lands at the order it was dropped on', async () => {
     const store = await opened()
     call.mockResolvedValueOnce({ version: 'def456' })
