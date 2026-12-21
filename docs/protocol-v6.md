@@ -1309,7 +1309,8 @@ empty, so a client parses one shape and the row keeps its place in the playlist.
 
 **Missing or unreadable playlists.** If MusicBee reports an unknown format,
 `playlist_tracks` returns an empty page with `editable: false`. Editing or deleting
-that playlist returns `not_found`. A failed read of a known playlist is an error.
+that playlist returns `not_found`. A failed read of a known playlist is an error, but
+`playlist_delete` without a `version` can still remove it.
 Only a successful read can supply the empty list used to authorize an edit.
 
 #### Editing a playlist
@@ -1336,7 +1337,8 @@ Naming two of them is `invalid_field`; naming none is `missing_field`, except on
 `playlist_remove_tracks` and `playlist_move_tracks`. Both require it. Append, replace
 and delete accept an optional version. Omitting it means applying the request to
 the current playlist, even if it changed since the client last read it. In particular,
-an unversioned replacement can discard another client's changes.
+an unversioned replacement can discard another client's changes. MusicBee evaluates
+auto and radio playlists itself, so deleting one ignores `version`.
 
 The plugin serializes V6 edits to the same playlist from the first read through
 completion. It checks the ordered contents again just before writing. A detected
@@ -1346,8 +1348,9 @@ decide whether the edit still applies. Never automatically replay positions.
 MusicBee exposes separate read and write calls. An edit made directly in MusicBee
 can still race the final check. The version describes ordered contents, so restoring
 the same contents restores the same version. After a content edit the plugin reads
-back the order, including duplicates, and returns its version. An unexpected order
-returns `precondition_failed`. A failed write or readback may leave partial changes.
+back the order, including duplicates, and returns its version. Paths that differ only
+in letter case or separators count as the same track. An unexpected order returns
+`precondition_failed`. A failed write or readback may leave partial changes.
 Refresh before deciding what to do next.
 
 **Positions are `order` values.** `playlist_remove_tracks` takes the `order`s of every
@@ -1360,9 +1363,10 @@ moving write the whole list in one host call, so a batch costs the same as a sin
 
 **`playlist_create`** takes a `name` (not blank, and none of `< > : " / \ | ? *`, since it
 becomes a file name) and an optional `folder` under the playlists root, and answers the
-new playlist's `playlist_id`. `folder` is a relative path, `\` or `/` between its parts: a leading
-separator, a drive, a `.` or `..` part, or a part holding those characters is
-`invalid_field`.
+new playlist's `playlist_id`. If the new playlist cannot be read back, the reply carries
+the requested name and the version of the requested tracks. `folder` is a relative path,
+`\` or `/` between its parts: a leading separator, a drive, a `.` or `..` part, or a
+part holding those characters is `invalid_field`.
 
 ### Podcast
 

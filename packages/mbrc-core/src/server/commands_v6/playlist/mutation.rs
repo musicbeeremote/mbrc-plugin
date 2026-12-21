@@ -12,9 +12,21 @@ static RELEASED: Condvar = Condvar::new();
 
 struct Permit(String);
 
+fn path_identity(path: &str) -> String {
+    path.replace('/', "\\").to_lowercase()
+}
+
+fn same_tracks(actual: &[String], expected: &[String]) -> bool {
+    actual.len() == expected.len()
+        && actual
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| a == b || path_identity(a) == path_identity(b))
+}
+
 impl Permit {
     fn acquire(url: &str) -> Self {
-        let key = url.replace('/', "\\").to_lowercase();
+        let key = path_identity(url);
         let active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
         let mut active = RELEASED
             .wait_while(active, |keys| keys.contains(&key))
@@ -43,6 +55,17 @@ impl<'a> VersionCheck<'a> {
 
     pub(super) fn optional(data: &'a Value) -> Result<Self, V6Error> {
         Ok(Self(opt_str(data, "version")?))
+    }
+
+    fn is_requested(&self) -> bool {
+        self.0.is_some()
+    }
+
+    fn check(&self, paths: &[String]) -> Result<(), V6Error> {
+        if self.0.is_some_and(|expected| expected != version_of(paths)) {
+            return Err(stale());
+        }
+        Ok(())
     }
 }
 
@@ -74,16 +97,6 @@ impl<'a> Mutation<'a> {
         })
     }
 
-    fn check_version(&self, check: VersionCheck<'_>) -> Result<(), V6Error> {
-        if check
-            .0
-            .is_some_and(|expected| expected != version_of(&self.before.paths))
-        {
-            return Err(stale());
-        }
-        Ok(())
-    }
-
     pub(super) fn editable(self, check: VersionCheck<'_>) -> Result<Editable<'a>, V6Error> {
         if !editable(&self.before.kind) {
             return Err(V6Error::new(
@@ -91,24 +104,19 @@ impl<'a> Mutation<'a> {
                 "playlist contents cannot be edited",
             ));
         }
-        self.check_version(check)?;
+        check.check(&self.before.paths)?;
         Ok(Editable(self))
     }
 
     fn apply(&self, change: PlaylistChange<'_>) -> Result<(), V6Error> {
         self.host
-            .apply_playlist_change(self.url, &self.before, change)
+            .apply_playlist_change(self.url, Some(&self.before), change)
             .map_err(host_error)
-    }
-
-    pub(super) fn delete(self, check: VersionCheck<'_>) -> Result<(), V6Error> {
-        self.check_version(check)?;
-        self.apply(PlaylistChange::Delete)
     }
 
     fn verify(&self, expected: &[String]) -> Result<String, V6Error> {
         let actual = known_files(self.host, self.url)?;
-        if actual.kind != self.before.kind || actual.paths != expected {
+        if actual.kind != self.before.kind || !same_tracks(&actual.paths, expected) {
             return Err(V6Error::new(
                 ErrorCode::PreconditionFailed,
                 "unexpected playlist contents after write; refresh before editing",
@@ -116,6 +124,23 @@ impl<'a> Mutation<'a> {
         }
         Ok(version_of(&actual.paths))
     }
+}
+
+pub(super) fn delete(
+    host: &dyn Providers,
+    url: &str,
+    check: VersionCheck<'_>,
+) -> Result<(), V6Error> {
+    let _permit = Permit::acquire(url);
+    let guard = match known_files(host, url) {
+        Err(e) if !check.is_requested() && e.code == ErrorCode::Internal => None,
+        read => Some(read?).filter(|files| check.is_requested() && editable(&files.kind)),
+    };
+    if let Some(files) = &guard {
+        check.check(&files.paths)?;
+    }
+    host.apply_playlist_change(url, guard.as_ref(), PlaylistChange::Delete)
+        .map_err(host_error)
 }
 
 impl Editable<'_> {

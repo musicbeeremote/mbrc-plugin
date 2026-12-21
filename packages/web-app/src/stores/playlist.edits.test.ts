@@ -166,6 +166,25 @@ describe('playlist edits', () => {
     ])
   })
 
+  it('deletes a playlist that could not be loaded, without a version', async () => {
+    const store = usePlaylistStore()
+    call.mockRejectedValueOnce(new Error('unreadable'))
+    await expect(store.load('playlist://x')).rejects.toThrow('unreadable')
+    call.mockResolvedValueOnce({})
+    call.mockResolvedValueOnce({ total: 0, offset: 0, items: [] })
+    await expect(store.deletePlaylist('playlist://x')).resolves.toBe(true)
+    expect(sent('playlist_delete')).toStrictEqual({ playlist_id: 'playlist://x' })
+  })
+
+  it('says why a playlist that could not be loaded was not deleted', async () => {
+    const store = usePlaylistStore()
+    call.mockRejectedValueOnce(new Error('unreadable'))
+    await expect(store.load('playlist://x')).rejects.toThrow('unreadable')
+    call.mockRejectedValueOnce(new OpError({ code: ErrorCode.Internal, message: 'host refused' }))
+    await expect(store.deletePlaylist('playlist://x')).resolves.toBe(false)
+    expect(store.failure).toBe('host refused')
+  })
+
   it('refreshes after a partial append and keeps the original error', async () => {
     const store = await opened()
     call.mockRejectedValueOnce(new Error('partial'))

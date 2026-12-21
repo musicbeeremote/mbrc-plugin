@@ -297,7 +297,7 @@ pub trait PlaylistHost {
     fn apply_playlist_change(
         &self,
         url: &str,
-        expected: &PlaylistFiles,
+        expected: Option<&PlaylistFiles>,
         change: PlaylistChange<'_>,
     ) -> HostResult<()>;
 }

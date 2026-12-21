@@ -139,12 +139,12 @@ namespace MusicBeePlugin.Providers
             var format = _api.Playlist_GetType(playlistUrl);
             var files = Array.Empty<string>();
             if (format != Plugin.PlaylistFormat.Unknown &&
-                (!_api.Playlist_QueryFilesEx(playlistUrl, out files) || files == null || files.Any(path => !ValidPath(path))))
+                (!_api.Playlist_QueryFilesEx(playlistUrl, out files) || files == null))
                 throw new InvalidOperationException(nameof(_api.Playlist_QueryFilesEx));
             return new PlaylistFiles
             {
                 name = _api.Playlist_GetName(playlistUrl) ?? string.Empty,
-                paths = new List<string>(files),
+                paths = ReadPaths(files),
                 kind = format.ToString()
             };
         }
@@ -174,22 +174,34 @@ namespace MusicBeePlugin.Providers
             return _api.Playlist_CreatePlaylist(folder ?? string.Empty, name, files) ?? string.Empty;
         }
 
+        private static List<string> ReadPaths(string[] files) => files.Select(path => path ?? string.Empty).ToList();
+
+        private static bool IsExistingEntry(PlaylistFilesParams change, string path) =>
+            change.expected_paths != null && change.expected_paths.Contains(path);
+
         private static bool ValidPath(string path) => !string.IsNullOrWhiteSpace(path) && path.IndexOf('\0') < 0;
 
         public CommandOutcome ApplyPlaylistChange(CommandType operation, PlaylistFilesParams change)
         {
-            if (change == null || !ValidPath(change.url) || change.expected_paths == null ||
-                change.files == null || !change.files.All(ValidPath)) return CommandOutcome.Refused;
+            if (change == null || !ValidPath(change.url) ||
+                change.files == null ||
+                !change.files.All(path => ValidPath(path) || IsExistingEntry(change, path))) return CommandOutcome.Refused;
+            var guarded = change.expected_kind != null && change.expected_paths != null;
+            if (!guarded && (operation != CommandType.PlaylistDelete || change.expected_kind != null || change.expected_paths != null))
+                return CommandOutcome.Refused;
             var url = change.url;
             var format = _api.Playlist_GetType(url);
             if (format == Plugin.PlaylistFormat.Unknown || !Enum.IsDefined(typeof(Plugin.PlaylistFormat), format) ||
-                format.ToString() != change.expected_kind) return CommandOutcome.StalePlaylist;
+                (guarded && format.ToString() != change.expected_kind)) return CommandOutcome.StalePlaylist;
             if (operation != CommandType.PlaylistDelete &&
                 (format == Plugin.PlaylistFormat.Auto || format == Plugin.PlaylistFormat.Radio))
                 return CommandOutcome.Refused;
             var files = change.files.ToArray();
-            if (!_api.Playlist_QueryFilesEx(url, out var current) || current == null) return CommandOutcome.Refused;
-            if (!current.SequenceEqual(change.expected_paths)) return CommandOutcome.StalePlaylist;
+            if (guarded)
+            {
+                if (!_api.Playlist_QueryFilesEx(url, out var current) || current == null) return CommandOutcome.Refused;
+                if (!ReadPaths(current).SequenceEqual(change.expected_paths)) return CommandOutcome.StalePlaylist;
+            }
             bool applied;
             switch (operation)
             {

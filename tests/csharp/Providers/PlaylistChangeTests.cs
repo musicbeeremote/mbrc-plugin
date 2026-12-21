@@ -64,6 +64,59 @@ namespace MusicBeeRemote.Core.Tests.Providers
         }
 
         [Fact]
+        public void BlankEntriesStayReadable()
+        {
+            var api = Host("a", "", null);
+            new PlaylistDataProvider(api).GetPlaylistFiles("test.mbp").paths.Should().Equal("a", "", "");
+        }
+
+        [Theory]
+        [InlineData("", CommandOutcome.Applied)]
+        [InlineData(" ", CommandOutcome.Refused)]
+        public void OnlyBlankEntriesAlreadyInThePlaylistCanBeWritten(string entry, CommandOutcome expected)
+        {
+            var api = Host("a", "");
+            api.Playlist_SetFiles = (url, files) => true;
+            var change = Change();
+            change.expected_paths = new List<string> { "a", "" };
+            change.files = new List<string> { entry, "a" };
+            new PlaylistDataProvider(api).ApplyPlaylistChange(CommandType.PlaylistSetFiles, change)
+                .Should().Be(expected);
+        }
+
+        [Fact]
+        public void UnguardedDeletionDoesNotReadContents()
+        {
+            var api = Host(null);
+            var calls = 0;
+            api.Playlist_DeletePlaylist = url =>
+            {
+                calls++;
+                return true;
+            };
+            var change = Change();
+            change.expected_kind = null;
+            change.expected_paths = null;
+            new PlaylistDataProvider(api).ApplyPlaylistChange(CommandType.PlaylistDelete, change)
+                .Should().Be(CommandOutcome.Applied);
+            calls.Should().Be(1);
+        }
+
+        [Theory]
+        [InlineData(CommandType.PlaylistAppend, false)]
+        [InlineData(CommandType.PlaylistSetFiles, false)]
+        [InlineData(CommandType.PlaylistDelete, true)]
+        public void MissingExpectationsPreventWrites(CommandType operation, bool keepKind)
+        {
+            var change = Change();
+            if (!keepKind) change.expected_kind = null;
+            change.expected_paths = null;
+            change.files = operation == CommandType.PlaylistAppend ? new List<string> { "c" } : change.files;
+            new PlaylistDataProvider(Host("a", "b", "a")).ApplyPlaylistChange(operation, change)
+                .Should().Be(CommandOutcome.Refused);
+        }
+
+        [Fact]
         public void MissingFilesCannotClearAPlaylist()
         {
             var change = Change();

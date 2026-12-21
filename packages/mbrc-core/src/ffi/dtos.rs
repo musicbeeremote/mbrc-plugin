@@ -79,8 +79,8 @@ pub struct PlaylistCreateParams {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PlaylistFilesParams {
-    pub expected_kind: String,
-    pub expected_paths: Vec<String>,
+    pub expected_kind: Option<String>,
+    pub expected_paths: Option<Vec<String>>,
     pub url: String,
     pub files: Vec<String>,
 }

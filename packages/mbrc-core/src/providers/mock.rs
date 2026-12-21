@@ -77,6 +77,8 @@ pub struct MockProviders {
     /// Refuse every playlist write, as a host would for a read-only file.
     pub refuse_playlist_writes: bool,
     pub playlist_write_limit: Option<usize>,
+    pub fail_playlist_reads: bool,
+    pub stored_playlist_separator: Option<char>,
     pub plugin_version: String,
     pub calls: std::sync::Mutex<Vec<String>>,
     /// The user's field names, by MusicBee field id.
@@ -504,6 +506,9 @@ impl PlaylistHost for MockProviders {
     }
     fn playlist_files(&self, url: &str) -> HostResult<PlaylistFiles> {
         self.record(format!("playlist_files({url})"));
+        if self.fail_playlist_reads {
+            return Err(HostError::Failed("unreadable".into()));
+        }
         let mut files = self.playlist_files.clone();
         if let Some(written) = self.written_playlist.lock().unwrap().clone() {
             files.paths = written;
@@ -528,13 +533,15 @@ impl PlaylistHost for MockProviders {
     fn apply_playlist_change(
         &self,
         url: &str,
-        expected: &PlaylistFiles,
+        expected: Option<&PlaylistFiles>,
         change: super::PlaylistChange<'_>,
     ) -> HostResult<()> {
         use super::PlaylistChange;
         let mut written = self.written_playlist.lock().unwrap();
         let paths = written.as_ref().unwrap_or(&self.playlist_files.paths);
-        if expected.kind != self.playlist_files.kind || expected.paths != *paths {
+        if expected
+            .is_some_and(|files| files.kind != self.playlist_files.kind || files.paths != *paths)
+        {
             return Err(HostError::StalePlaylist);
         }
         let mut next = match change {
@@ -556,6 +563,11 @@ impl PlaylistHost for MockProviders {
         }
         if let (Some(limit), Some(files)) = (self.playlist_write_limit, &mut next) {
             files.truncate(limit);
+        }
+        if let (Some(separator), Some(files)) = (self.stored_playlist_separator, &mut next) {
+            for file in files {
+                *file = file.replace(['/', '\\'], &separator.to_string());
+            }
         }
         *written = next;
         Ok(())

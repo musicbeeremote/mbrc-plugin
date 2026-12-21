@@ -169,8 +169,7 @@ const { armed: deleteArmed, press: pressDelete, disarm: disarmDelete } = useArme
 async function deleteOpen() {
   const url = openUrl.value
   if (!url || !pressDelete()) return
-  const origin = router.currentRoute.value
-  if (!(await playlist.deletePlaylist(url)) || router.currentRoute.value !== origin) return
+  if (!(await playlist.deletePlaylist(url)) || openUrl.value !== url) return
   announce(t('playlists.deleted'))
   await router.push(playlistsRoute(path.value))
 }
