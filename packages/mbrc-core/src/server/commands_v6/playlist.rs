@@ -448,12 +448,19 @@ fn create(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpR
         ));
     }
     let paths = named_tracks(data, p, cache)?.unwrap_or_default();
+    let requested_version = version_of(&paths);
     let url = p.create_playlist(folder, name, paths).map_err(host_error)?;
-    let files = known_files(p, &url)?;
+    let (name, version) = match known_files(p, &url) {
+        Ok(files) => (files.name, version_of(&files.paths)),
+        Err(error) => {
+            tracing::warn!(?error, "created playlist could not be read back");
+            (name.to_owned(), requested_version)
+        }
+    };
     reply(&Created {
-        version: version_of(&files.paths),
         playlist_id: url,
-        name: files.name,
+        name,
+        version,
     })
 }
 
@@ -483,7 +490,7 @@ fn is_folder_under_root(folder: &str) -> bool {
 fn delete(data: &Value, p: &dyn Providers) -> OpResult {
     let url = req_str(data, "playlist_id")?;
     let check = VersionCheck::optional(data)?;
-    Mutation::begin(p, url)?.delete(check)?;
+    mutation::delete(p, url, check)?;
     reply(&Empty {})
 }
 
@@ -1239,6 +1246,68 @@ mod tests {
                 .iter()
                 .any(|c| c.starts_with("delete_playlist"))
         );
+    }
+
+    #[test]
+    fn unversioned_delete_does_not_need_a_readable_playlist() {
+        let mut m = mbp(&[]);
+        m.fail_playlist_reads = true;
+        edit(&m, "playlist_delete", json!({"playlist_id": URL})).unwrap();
+        assert!(m.recorded().contains(&format!("delete_playlist({URL})")));
+    }
+
+    #[test]
+    fn versioned_delete_needs_a_readable_playlist() {
+        let mut m = mbp(&[]);
+        m.fail_playlist_reads = true;
+        let err = edit(
+            &m,
+            "playlist_delete",
+            json!({"playlist_id": URL, "version": "old"}),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Internal);
+        assert!(!m.recorded().contains(&format!("delete_playlist({URL})")));
+    }
+
+    #[test]
+    fn reevaluated_auto_playlist_can_be_deleted_with_an_old_version() {
+        let mut m = mbp(&["a", "b"]);
+        m.playlist_files.kind = "Auto".into();
+        edit(
+            &m,
+            "playlist_delete",
+            json!({"playlist_id": URL, "version": "old"}),
+        )
+        .unwrap();
+        assert!(m.recorded().contains(&format!("delete_playlist({URL})")));
+    }
+
+    #[test]
+    fn respelled_paths_after_a_write_are_the_same_tracks() {
+        let mut m = mbp(&["C:\\a.mp3"]);
+        m.stored_playlist_separator = Some('\\');
+        let out = edit(
+            &m,
+            "playlist_add_tracks",
+            json!({"playlist_id": URL, "srcs": ["C:/b.mp3"]}),
+        )
+        .unwrap();
+        assert_eq!(written(&m), ["C:\\a.mp3", "C:\\b.mp3"]);
+        assert_eq!(out["version"], version(&m));
+    }
+
+    #[test]
+    fn created_playlist_is_reported_when_it_cannot_be_read_back() {
+        for kind in ["Mbp", "Unknown"] {
+            let mut m = mbp(&[]);
+            m.playlist_files.kind = kind.into();
+            m.fail_playlist_reads = kind == "Mbp";
+            let out = edit(&m, "playlist_create", json!({"name": "New", "srcs": ["a"]})).unwrap();
+            assert_eq!(out["playlist_id"], "/New.mbp");
+            assert_eq!(out["name"], "New");
+            assert_eq!(out["version"], version_of(&["a".into()]));
+        }
     }
 
     #[test]

@@ -132,19 +132,27 @@ export const usePlaylistStore = defineStore('playlist', () => {
     }
   }
 
-  function sendOpenEdit(target: string, send: () => Promise<unknown>) {
-    if (!isCurrent(target) || !version.value) return Promise.resolve(false)
+  function isRequested(target: string) {
+    return target === reading && (playlistId.value === '' || playlistId.value === target)
+  }
+
+  function sendEdit(target: string, send: () => Promise<unknown>) {
     return sendVersioned(send, {
       reread: async () => {
         if (isCurrent(target)) await reload()
       },
       onStale: () => {
-        if (isCurrent(target)) stale.value = true
+        if (isRequested(target)) stale.value = true
       },
       onFailure: (error) => {
-        if (isCurrent(target)) failure.value = reasonOf(error)
+        if (isRequested(target)) failure.value = reasonOf(error)
       },
     })
+  }
+
+  function sendOpenEdit(target: string, send: () => Promise<unknown>) {
+    if (!isCurrent(target) || !version.value) return Promise.resolve(false)
+    return sendEdit(target, send)
   }
 
   /**
@@ -242,11 +250,12 @@ export const usePlaylistStore = defineStore('playlist', () => {
    * since the view that asked has nowhere else to show it.
    */
   async function deletePlaylist(target: string): Promise<boolean> {
-    const applied = await sendOpenEdit(target, () =>
-      client.call(Op.PlaylistDelete, { playlist_id: target, version: version.value }),
+    const held = isCurrent(target) ? version.value : ''
+    const applied = await sendEdit(target, () =>
+      client.call(Op.PlaylistDelete, { playlist_id: target, ...(held ? { version: held } : {}) }),
     )
     if (!applied) return false
-    if (isCurrent(target)) close()
+    if (isRequested(target)) close()
     await relist()
     return true
   }

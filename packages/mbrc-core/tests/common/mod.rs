@@ -546,13 +546,15 @@ impl PlaylistHost for FixtureProviders {
     fn apply_playlist_change(
         &self,
         _url: &str,
-        expected: &PlaylistFiles,
+        expected: Option<&PlaylistFiles>,
         change: mbrc_core::providers::PlaylistChange<'_>,
     ) -> HostResult<()> {
         use mbrc_core::providers::PlaylistChange;
         *self.playlist.lock().unwrap() = match change {
             PlaylistChange::Delete => None,
-            PlaylistChange::Append(paths) => Some([expected.paths.as_slice(), paths].concat()),
+            PlaylistChange::Append(paths) => {
+                Some([expected.unwrap().paths.as_slice(), paths].concat())
+            }
             PlaylistChange::Replace(paths) => Some(paths.to_vec()),
         };
         Ok(())

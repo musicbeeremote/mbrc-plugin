@@ -472,7 +472,7 @@ impl PlaylistHost for FfiProviders {
     fn apply_playlist_change(
         &self,
         url: &str,
-        expected: &PlaylistFiles,
+        expected: Option<&PlaylistFiles>,
         change: super::PlaylistChange<'_>,
     ) -> HostResult<()> {
         use super::PlaylistChange;
@@ -485,8 +485,8 @@ impl PlaylistHost for FfiProviders {
             command,
             &PlaylistFilesParams {
                 url: url.to_owned(),
-                expected_kind: expected.kind.clone(),
-                expected_paths: expected.paths.clone(),
+                expected_kind: expected.map(|files| files.kind.clone()),
+                expected_paths: expected.map(|files| files.paths.clone()),
                 files,
             },
         )

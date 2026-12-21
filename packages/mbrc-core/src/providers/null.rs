@@ -270,7 +270,7 @@ impl PlaylistHost for NullProviders {
     fn apply_playlist_change(
         &self,
         _url: &str,
-        _expected: &PlaylistFiles,
+        _expected: Option<&PlaylistFiles>,
         _change: super::PlaylistChange<'_>,
     ) -> HostResult<()> {
         Err("no host".into())
