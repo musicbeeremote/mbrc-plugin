@@ -223,6 +223,9 @@ so CI still has the last word - see [`tools/hooks/README.md`](tools/hooks/README
 
 ## Building
 
+On Linux, follow the [MBRC Runner setup guide](https://github.com/musicbeeremote/mbrc-runner/blob/main/docs/setup.md)
+to build and test a committed revision on a paired Windows VM.
+
 You can build the application using any of these methods:
 
 **Visual Studio:**
