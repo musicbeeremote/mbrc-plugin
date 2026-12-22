@@ -45,6 +45,26 @@ describe('playlist edits', () => {
     expect(store.version).toBe('def456')
   })
 
+  it('does not reload the old playlist while the next one is opening', async () => {
+    const store = await opened()
+    call.mockResolvedValueOnce({ version: 'edited' })
+    const removal = store.remove([0])
+    let finish: () => void = () => undefined
+    call.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve(page(2, 2))
+      }),
+    )
+    const opening = store.load('playlist://next')
+    await removal
+    finish()
+    await opening
+
+    expect(call).toHaveBeenCalledTimes(3)
+    expect(store.playlistId).toBe('playlist://next')
+    expect(store.total).toBe(2)
+  })
+
   it('moves one track so it lands at the order it was dropped on', async () => {
     const store = await opened()
     call.mockResolvedValueOnce({ version: 'def456' })
@@ -132,9 +152,52 @@ describe('playlist edits', () => {
     await expect(store.create('New')).resolves.toBe('C:/p/New.mbp')
   })
 
+  it('refreshes a stale delete once without replaying it', async () => {
+    const store = await opened()
+    call.mockRejectedValueOnce(new OpError({ code: ErrorCode.StaleList, message: 'stale' }))
+    call.mockResolvedValueOnce({ ...page(3, 3), version: 'changed' })
+    await expect(store.deletePlaylist('playlist://x')).resolves.toBe(false)
+    expect(store.stale).toBe(true)
+    expect(store.version).toBe('changed')
+    expect(call.mock.calls.map(([op]) => op)).toStrictEqual([
+      'playlist_tracks',
+      'playlist_delete',
+      'playlist_tracks',
+    ])
+  })
+
+  it('deletes a playlist that could not be loaded, without a version', async () => {
+    const store = usePlaylistStore()
+    call.mockRejectedValueOnce(new Error('unreadable'))
+    await expect(store.load('playlist://x')).rejects.toThrow('unreadable')
+    call.mockResolvedValueOnce({})
+    call.mockResolvedValueOnce({ total: 0, offset: 0, items: [] })
+    await expect(store.deletePlaylist('playlist://x')).resolves.toBe(true)
+    expect(sent('playlist_delete')).toStrictEqual({ playlist_id: 'playlist://x' })
+  })
+
+  it('says why a playlist that could not be loaded was not deleted', async () => {
+    const store = usePlaylistStore()
+    call.mockRejectedValueOnce(new Error('unreadable'))
+    await expect(store.load('playlist://x')).rejects.toThrow('unreadable')
+    call.mockRejectedValueOnce(new OpError({ code: ErrorCode.Internal, message: 'host refused' }))
+    await expect(store.deletePlaylist('playlist://x')).resolves.toBe(false)
+    expect(store.failure).toBe('host refused')
+  })
+
+  it('refreshes after a partial append and keeps the original error', async () => {
+    const store = await opened()
+    call.mockRejectedValueOnce(new Error('partial'))
+    call.mockResolvedValueOnce(page(6, 6))
+    await expect(store.addTo('playlist://x', { srcs: ['a', 'b'] })).rejects.toThrow('partial')
+    expect(store.total).toBe(6)
+    expect(call).toHaveBeenCalledTimes(3)
+  })
+
   it('keeps the open playlist and says why when a delete is refused', async () => {
     const store = await opened()
     call.mockRejectedValueOnce(new OpError({ code: ErrorCode.Internal, message: 'host refused' }))
+    call.mockResolvedValueOnce(page(5, 5))
     await expect(store.deletePlaylist('playlist://x')).resolves.toBe(false)
 
     expect(store.failure).toBe('host refused')
@@ -148,7 +211,7 @@ describe('playlist edits', () => {
     call.mockResolvedValueOnce({ total: 0, offset: 0, items: [] })
     await store.deletePlaylist('playlist://x')
 
-    expect(sent('playlist_delete')).toStrictEqual({ playlist_id: 'playlist://x' })
+    expect(sent('playlist_delete')).toStrictEqual({ playlist_id: 'playlist://x', version: 'abc123' })
     expect(store.playlistId).toBe('')
     expect(store.tracks).toStrictEqual([])
   })

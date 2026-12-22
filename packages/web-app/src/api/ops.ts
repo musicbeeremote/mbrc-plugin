@@ -169,7 +169,7 @@ export interface OpRequests {
   }
   // Without a source the playlist is created empty.
   playlist_create: { name: string; folder?: string } & (PlaylistSource | Empty)
-  playlist_delete: { playlist_id: string }
+  playlist_delete: PlaylistTarget
   playlist_add_tracks: PlaylistTarget & PlaylistSource
   playlist_remove_tracks: PlaylistGuard & { orders: number[] }
   playlist_move_tracks: PlaylistGuard & { orders: number[]; to: number }

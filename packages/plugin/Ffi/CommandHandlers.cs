@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using MusicBeePlugin.Providers;
 using MusicBeePlugin.Models;
 using MusicBeePlugin.Logging;
@@ -42,6 +41,10 @@ namespace MusicBeePlugin.Ffi
         {
             switch ((CommandType)commandType)
             {
+                case CommandType.PlaylistDelete:
+                case CommandType.PlaylistAppend:
+                case CommandType.PlaylistSetFiles:
+                    return _playlist.ApplyPlaylistChange((CommandType)commandType, Msgpack.Deserialize<PlaylistFilesParams>(p));
                 case CommandType.PlaylistPlay: return _playlist.PlayPlaylist(Str(p));
                 case CommandType.NowPlayingQueue: return ApplyQueue(p);
                 case CommandType.LibraryPlayAll: return _playlist.PlayAllLibrary(Bool(p));
@@ -78,9 +81,6 @@ namespace MusicBeePlugin.Ffi
                 case CommandType.NowPlayingListSearch: return ApplySearch(p);
                 case CommandType.NowPlayingTagChange: return ApplyTagChange(p);
                 case CommandType.SetBackgroundTaskMessage: return ApplyBackgroundTaskMessage(p);
-                case CommandType.PlaylistDelete: return _playlist.DeletePlaylist(Str(p));
-                case CommandType.PlaylistAppend: return ApplyPlaylistFiles(p, _playlist.AppendToPlaylist);
-                case CommandType.PlaylistSetFiles: return ApplyPlaylistFiles(p, _playlist.SetPlaylistFiles);
                 default:
                     _logger.Warn("Unknown command type {0}", commandType);
                     return false;
@@ -114,13 +114,6 @@ namespace MusicBeePlugin.Ffi
             var dto = Msgpack.Deserialize<MoveParams>(p);
             if (dto.@from < 0 || dto.to < 0) return false;
             return _playlist.MoveNowPlayingTrack(dto.@from, dto.to);
-        }
-
-        private static bool ApplyPlaylistFiles(byte[] p, Func<string, string[], bool> write)
-        {
-            var dto = Msgpack.Deserialize<PlaylistFilesParams>(p);
-            if (string.IsNullOrEmpty(dto.url)) return false;
-            return write(dto.url, (dto.files ?? new List<string>()).ToArray());
         }
 
         private bool ApplySearch(byte[] p)

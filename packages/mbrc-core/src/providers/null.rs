@@ -267,14 +267,13 @@ impl PlaylistHost for NullProviders {
     ) -> HostResult<String> {
         Err("no host".into())
     }
-    fn delete_playlist(&self, _url: &str) -> HostResult<()> {
-        Ok(())
-    }
-    fn append_to_playlist(&self, _url: &str, _paths: Vec<String>) -> HostResult<()> {
-        Ok(())
-    }
-    fn set_playlist_files(&self, _url: &str, _paths: Vec<String>) -> HostResult<()> {
-        Ok(())
+    fn apply_playlist_change(
+        &self,
+        _url: &str,
+        _expected: Option<&PlaylistFiles>,
+        _change: super::PlaylistChange<'_>,
+    ) -> HostResult<()> {
+        Err("no host".into())
     }
 }
 

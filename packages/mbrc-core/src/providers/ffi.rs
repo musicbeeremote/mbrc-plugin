@@ -469,29 +469,25 @@ impl PlaylistHost for FfiProviders {
         }
         Ok(url)
     }
-    fn delete_playlist(&self, url: &str) -> HostResult<()> {
+    fn apply_playlist_change(
+        &self,
+        url: &str,
+        expected: Option<&PlaylistFiles>,
+        change: super::PlaylistChange<'_>,
+    ) -> HostResult<()> {
+        use super::PlaylistChange;
+        let (command, files) = match change {
+            PlaylistChange::Delete => (CommandType::PlaylistDelete, Vec::new()),
+            PlaylistChange::Append(paths) => (CommandType::PlaylistAppend, paths.to_vec()),
+            PlaylistChange::Replace(paths) => (CommandType::PlaylistSetFiles, paths.to_vec()),
+        };
         self.callbacks.execute_command(
-            CommandType::PlaylistDelete,
-            &StringValueParams {
-                value: url.to_string(),
-            },
-        )
-    }
-    fn append_to_playlist(&self, url: &str, paths: Vec<String>) -> HostResult<()> {
-        self.callbacks.execute_command(
-            CommandType::PlaylistAppend,
+            command,
             &PlaylistFilesParams {
-                url: url.to_string(),
-                files: paths,
-            },
-        )
-    }
-    fn set_playlist_files(&self, url: &str, paths: Vec<String>) -> HostResult<()> {
-        self.callbacks.execute_command(
-            CommandType::PlaylistSetFiles,
-            &PlaylistFilesParams {
-                url: url.to_string(),
-                files: paths,
+                url: url.to_owned(),
+                expected_kind: expected.map(|files| files.kind.clone()),
+                expected_paths: expected.map(|files| files.paths.clone()),
+                files,
             },
         )
     }

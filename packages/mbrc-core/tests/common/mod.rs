@@ -13,7 +13,10 @@ use mbrc_core::providers::prelude::*;
 
 /// A provider returning fully-populated representative data so every field of
 /// every response schema is observable.
-pub struct FixtureProviders;
+#[derive(Default)]
+pub struct FixtureProviders {
+    playlist: std::sync::Mutex<Option<Vec<String>>>,
+}
 
 fn track() -> Track {
     Track {
@@ -520,7 +523,12 @@ impl PlaylistHost for FixtureProviders {
     fn playlist_files(&self, _u: &str) -> HostResult<mbrc_core::protocol::messages::PlaylistFiles> {
         Ok(PlaylistFiles {
             name: "X".into(),
-            paths: vec!["C:\\Music\\a.mp3".into(), "C:\\Music\\b.mp3".into()],
+            paths: self
+                .playlist
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_else(|| vec!["C:\\Music\\a.mp3".into(), "C:\\Music\\b.mp3".into()]),
             kind: "Mbp".into(),
         })
     }
@@ -531,16 +539,24 @@ impl PlaylistHost for FixtureProviders {
             kind: "Mbp".into(),
         }])
     }
-    fn create_playlist(&self, _f: &str, n: &str, _p: Vec<String>) -> HostResult<String> {
+    fn create_playlist(&self, _f: &str, n: &str, paths: Vec<String>) -> HostResult<String> {
+        *self.playlist.lock().unwrap() = Some(paths);
         Ok(format!("playlist://{n}"))
     }
-    fn delete_playlist(&self, _u: &str) -> HostResult<()> {
-        Ok(())
-    }
-    fn append_to_playlist(&self, _u: &str, _p: Vec<String>) -> HostResult<()> {
-        Ok(())
-    }
-    fn set_playlist_files(&self, _u: &str, _p: Vec<String>) -> HostResult<()> {
+    fn apply_playlist_change(
+        &self,
+        _url: &str,
+        expected: Option<&PlaylistFiles>,
+        change: mbrc_core::providers::PlaylistChange<'_>,
+    ) -> HostResult<()> {
+        use mbrc_core::providers::PlaylistChange;
+        *self.playlist.lock().unwrap() = match change {
+            PlaylistChange::Delete => None,
+            PlaylistChange::Append(paths) => {
+                Some([expected.unwrap().paths.as_slice(), paths].concat())
+            }
+            PlaylistChange::Replace(paths) => Some(paths.to_vec()),
+        };
         Ok(())
     }
 }

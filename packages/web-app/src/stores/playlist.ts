@@ -117,14 +117,42 @@ export const usePlaylistStore = defineStore('playlist', () => {
     await load(from)
   }
 
+  function isCurrent(target: string) {
+    return target !== '' && target === playlistId.value && target === reading
+  }
+
   /** Reads the open playlist again, keeping a failure to read on screen rather than thrown. */
   async function reload(): Promise<void> {
-    if (playlistId.value === '') return
+    const target = playlistId.value
+    if (!isCurrent(target)) return
     try {
-      await load(playlistId.value)
+      await load(target)
     } catch (error) {
-      failure.value = reasonOf(error)
+      if (isCurrent(target)) failure.value = reasonOf(error)
     }
+  }
+
+  function isRequested(target: string) {
+    return target === reading && (playlistId.value === '' || playlistId.value === target)
+  }
+
+  function sendEdit(target: string, send: () => Promise<unknown>) {
+    return sendVersioned(send, {
+      reread: async () => {
+        if (isCurrent(target)) await reload()
+      },
+      onStale: () => {
+        if (isRequested(target)) stale.value = true
+      },
+      onFailure: (error) => {
+        if (isRequested(target)) failure.value = reasonOf(error)
+      },
+    })
+  }
+
+  function sendOpenEdit(target: string, send: () => Promise<unknown>) {
+    if (!isCurrent(target) || !version.value) return Promise.resolve(false)
+    return sendEdit(target, send)
   }
 
   /**
@@ -138,12 +166,10 @@ export const usePlaylistStore = defineStore('playlist', () => {
     data: Omit<OpRequests[K], 'playlist_id' | 'version'>,
   ): Promise<boolean> {
     const at = { playlist_id: playlistId.value, version: version.value }
-    const applied = await sendVersioned(() => client.call(op, { ...data, ...at } as OpRequests[K]), {
-      reread: reload,
-      onStale: () => (stale.value = true),
-      onFailure: (error) => (failure.value = reasonOf(error)),
-    })
-    if (applied) await reload()
+    const applied = await sendOpenEdit(at.playlist_id, () =>
+      client.call(op, { ...data, ...at } as OpRequests[K]),
+    )
+    if (applied && isCurrent(at.playlist_id)) await reload()
     return applied
   }
 
@@ -183,9 +209,12 @@ export const usePlaylistStore = defineStore('playlist', () => {
    * the one that grew.
    */
   async function addTo(target: string, source: PlaylistSource): Promise<number> {
-    const { added } = await client.call(Op.PlaylistAddTracks, { playlist_id: target, ...source })
-    if (target === playlistId.value) await reload()
-    return added
+    try {
+      const { added } = await client.call(Op.PlaylistAddTracks, { playlist_id: target, ...source })
+      return added
+    } finally {
+      if (isCurrent(target)) await reload()
+    }
   }
 
   /**
@@ -221,13 +250,12 @@ export const usePlaylistStore = defineStore('playlist', () => {
    * since the view that asked has nowhere else to show it.
    */
   async function deletePlaylist(target: string): Promise<boolean> {
-    try {
-      await client.call(Op.PlaylistDelete, { playlist_id: target })
-    } catch (error) {
-      failure.value = reasonOf(error)
-      return false
-    }
-    if (target === playlistId.value) close()
+    const held = isCurrent(target) ? version.value : ''
+    const applied = await sendEdit(target, () =>
+      client.call(Op.PlaylistDelete, { playlist_id: target, ...(held ? { version: held } : {}) }),
+    )
+    if (!applied) return false
+    if (isRequested(target)) close()
     await relist()
     return true
   }

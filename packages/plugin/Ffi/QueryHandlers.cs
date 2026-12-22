@@ -166,8 +166,8 @@ namespace MusicBeePlugin.Ffi
         /// <summary>A write answered as a query, because the caller needs the new url back.</summary>
         private string BuildCreatedPlaylist(PlaylistCreateParams p)
         {
-            if (string.IsNullOrWhiteSpace(p.name)) return string.Empty;
-            var files = (p.files ?? new List<string>()).ToArray();
+            if (p?.files == null || string.IsNullOrWhiteSpace(p.name)) return string.Empty;
+            var files = p.files.ToArray();
             return _playlist.CreatePlaylist(p.folder, p.name, files);
         }
 

@@ -76,6 +76,9 @@ pub struct MockProviders {
     pub written_playlist: std::sync::Mutex<Option<Vec<String>>>,
     /// Refuse every playlist write, as a host would for a read-only file.
     pub refuse_playlist_writes: bool,
+    pub playlist_write_limit: Option<usize>,
+    pub fail_playlist_reads: bool,
+    pub stored_playlist_separator: Option<char>,
     pub plugin_version: String,
     pub calls: std::sync::Mutex<Vec<String>>,
     /// The user's field names, by MusicBee field id.
@@ -503,6 +506,9 @@ impl PlaylistHost for MockProviders {
     }
     fn playlist_files(&self, url: &str) -> HostResult<PlaylistFiles> {
         self.record(format!("playlist_files({url})"));
+        if self.fail_playlist_reads {
+            return Err(HostError::Failed("unreadable".into()));
+        }
         let mut files = self.playlist_files.clone();
         if let Some(written) = self.written_playlist.lock().unwrap().clone() {
             files.paths = written;
@@ -524,29 +530,46 @@ impl PlaylistHost for MockProviders {
         *self.written_playlist.lock().unwrap() = Some(paths);
         Ok(format!("{folder}/{name}.mbp"))
     }
-    fn delete_playlist(&self, url: &str) -> HostResult<()> {
-        self.record(format!("delete_playlist({url})"));
-        Ok(())
-    }
-    fn append_to_playlist(&self, url: &str, paths: Vec<String>) -> HostResult<()> {
-        self.record(format!("append_to_playlist({url}, {})", paths.len()));
-        if self.refuse_playlist_writes {
-            return Err(HostError::Refused("refused".into()));
-        }
+    fn apply_playlist_change(
+        &self,
+        url: &str,
+        expected: Option<&PlaylistFiles>,
+        change: super::PlaylistChange<'_>,
+    ) -> HostResult<()> {
+        use super::PlaylistChange;
         let mut written = self.written_playlist.lock().unwrap();
-        let mut now = written
-            .clone()
-            .unwrap_or_else(|| self.playlist_files.paths.clone());
-        now.extend(paths);
-        *written = Some(now);
-        Ok(())
-    }
-    fn set_playlist_files(&self, url: &str, paths: Vec<String>) -> HostResult<()> {
-        self.record(format!("set_playlist_files({url})"));
+        let paths = written.as_ref().unwrap_or(&self.playlist_files.paths);
+        if expected
+            .is_some_and(|files| files.kind != self.playlist_files.kind || files.paths != *paths)
+        {
+            return Err(HostError::StalePlaylist);
+        }
+        let mut next = match change {
+            PlaylistChange::Delete => {
+                self.record(format!("delete_playlist({url})"));
+                None
+            }
+            PlaylistChange::Append(extra) => {
+                self.record(format!("append_to_playlist({url}, {})", extra.len()));
+                Some([paths.as_slice(), extra].concat())
+            }
+            PlaylistChange::Replace(files) => {
+                self.record(format!("set_playlist_files({url})"));
+                Some(files.to_vec())
+            }
+        };
         if self.refuse_playlist_writes {
             return Err(HostError::Refused("refused".into()));
         }
-        *self.written_playlist.lock().unwrap() = Some(paths);
+        if let (Some(limit), Some(files)) = (self.playlist_write_limit, &mut next) {
+            files.truncate(limit);
+        }
+        if let (Some(separator), Some(files)) = (self.stored_playlist_separator, &mut next) {
+            for file in files {
+                *file = file.replace(['/', '\\'], &separator.to_string());
+            }
+        }
+        *written = next;
         Ok(())
     }
 }

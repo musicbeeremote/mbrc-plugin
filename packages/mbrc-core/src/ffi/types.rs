@@ -15,7 +15,7 @@
 /// Bump this on ANY incompatible change to the exports, `MbrcCallbacks`, or the
 /// enum numbering, so a mismatched `mbrc_core.dll` next to the shim (or a dev
 /// build skew) is rejected up front.
-pub const MBRC_ABI_VERSION: i32 = 2;
+pub const MBRC_ABI_VERSION: i32 = 3;
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +23,7 @@ pub enum CommandOutcome {
     Applied = 0,
     Refused = 1,
     QueueUncertain = 2,
+    StalePlaylist = 3,
 }
 
 /// Result codes for all FFI functions. `0` = success, negative = error.

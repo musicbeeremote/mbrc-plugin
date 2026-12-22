@@ -143,11 +143,14 @@ struct Created {
 /// An auto playlist is a rule MusicBee evaluates, and a radio playlist a set of
 /// streams. `Unknown` is what the host answers for a url it does not know.
 fn editable(kind: &str) -> bool {
-    !matches!(kind, "Auto" | "Radio") && known(kind)
+    matches!(
+        kind,
+        "Mbp" | "M3u" | "Xspf" | "Asx" | "Wpl" | "Pls" | "M3uAscii" | "AsxFile" | "M3uExtended"
+    )
 }
 
 fn known(kind: &str) -> bool {
-    !matches!(kind, "Unknown" | "")
+    editable(kind) || matches!(kind, "Auto" | "Radio")
 }
 
 /// The token a client echoes to say which contents it read.
@@ -350,37 +353,8 @@ fn play(data: &Value, ctx: &Ctx) -> OpResult {
     reply(&Empty {})
 }
 
-/// A playlist read for an edit.
-///
-/// Refused `not_found` for a url the host does not know, `unavailable` when its
-/// format cannot be written, and `stale_list` when the request carries a
-/// `version` its contents have moved past. Sending no `version` skips the
-/// guard, as on the queue.
-fn editable_files(data: &Value, p: &dyn Providers, url: &str) -> Result<PlaylistFiles, V6Error> {
-    let files = known_files(p, url)?;
-    if !editable(&files.kind) {
-        return Err(V6Error::new(
-            ErrorCode::PreconditionFailed,
-            "this playlist is not a list of tracks that can be edited",
-        ));
-    }
-    if let Some(expected) = opt_str(data, "version")?
-        && expected != version_of(&files.paths)
-    {
-        return Err(V6Error::new(
-            ErrorCode::StaleList,
-            "the playlist changed; re-read it and retry",
-        ));
-    }
-    Ok(files)
-}
-
-/// [`editable_files`] for an edit that names `order`s, which only mean what the
-/// client read while the playlist is unchanged, so `version` is required.
-fn indexed_files(data: &Value, p: &dyn Providers, url: &str) -> Result<PlaylistFiles, V6Error> {
-    req_str(data, "version")?;
-    editable_files(data, p, url)
-}
+mod mutation;
+use mutation::{Mutation, VersionCheck};
 
 /// A playlist the host knows, or `not_found`: nothing reaches a host write
 /// with a url MusicBee has not listed as a playlist.
@@ -394,14 +368,6 @@ fn known_files(p: &dyn Providers, url: &str) -> Result<PlaylistFiles, V6Error> {
         ));
     }
     Ok(files)
-}
-
-/// The version after a write, read back rather than predicted, so it is the
-/// token the next `playlist_tracks` will serve.
-fn written_version(p: &dyn Providers, url: &str) -> Result<String, V6Error> {
-    Ok(version_of(
-        &p.playlist_files(url).map_err(host_error)?.paths,
-    ))
 }
 
 /// The tracks a request names, or `None` when it names none.
@@ -424,7 +390,20 @@ fn named_tracks(
     let by_queue = opt_bool(data, "now_playing")?.unwrap_or(false);
     match (by_paths, by_scope, by_queue) {
         (false, false, false) => Ok(None),
-        (true, false, false) => req_str_array(data, "srcs").map(Some),
+        (true, false, false) => {
+            let paths = req_str_array(data, "srcs")?;
+            if paths
+                .iter()
+                .any(|path| path.trim().is_empty() || path.contains('\0'))
+            {
+                return Err(V6Error::field(
+                    ErrorCode::InvalidField,
+                    "srcs",
+                    "invalid playlist source",
+                ));
+            }
+            Ok(Some(paths))
+        }
         (false, true, false) => super::library::scope_paths(data, p, cache).map(Some),
         (false, false, true) => p.now_playing_list_paths().map(Some).map_err(host_error),
         _ => Err(V6Error::new(
@@ -469,12 +448,19 @@ fn create(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpR
         ));
     }
     let paths = named_tracks(data, p, cache)?.unwrap_or_default();
+    let requested_version = version_of(&paths);
     let url = p.create_playlist(folder, name, paths).map_err(host_error)?;
-    let files = p.playlist_files(&url).map_err(host_error)?;
+    let (name, version) = match known_files(p, &url) {
+        Ok(files) => (files.name, version_of(&files.paths)),
+        Err(error) => {
+            tracing::warn!(?error, "created playlist could not be read back");
+            (name.to_owned(), requested_version)
+        }
+    };
     reply(&Created {
-        version: version_of(&files.paths),
         playlist_id: url,
-        name: files.name,
+        name,
+        version,
     })
 }
 
@@ -503,22 +489,21 @@ fn is_folder_under_root(folder: &str) -> bool {
 /// rule is a thing a user can mean, where rewriting its tracks is not.
 fn delete(data: &Value, p: &dyn Providers) -> OpResult {
     let url = req_str(data, "playlist_id")?;
-    known_files(p, url)?;
-    p.delete_playlist(url).map_err(host_error)?;
+    let check = VersionCheck::optional(data)?;
+    mutation::delete(p, url, check)?;
     reply(&Empty {})
 }
 
 fn add_tracks(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
     let url = req_str(data, "playlist_id")?;
-    editable_files(data, p, url)?;
+    let check = VersionCheck::optional(data)?;
     let paths = required_tracks(data, p, cache)?;
+    let edit = Mutation::begin(p, url)?.editable(check)?;
     let added = paths.len();
-    if added > 0 {
-        p.append_to_playlist(url, paths).map_err(host_error)?;
-    }
+    let version = edit.append(paths)?;
     reply(&Edited {
         added: Some(added),
-        ..Edited::version(written_version(p, url)?)
+        ..Edited::version(version)
     })
 }
 
@@ -537,20 +522,21 @@ fn check_in_range(highest: i32, len: usize, field: &str) -> Result<(), V6Error> 
 fn remove_tracks(data: &Value, p: &dyn Providers) -> OpResult {
     let url = req_str(data, "playlist_id")?;
     let orders = orders_highest_first(data, "orders")?;
-    let files = indexed_files(data, p, url)?;
-    check_in_range(orders[0], files.paths.len(), "orders")?;
+    let check = VersionCheck::indexed(data)?;
+    let edit = Mutation::begin(p, url)?.editable(check)?;
+    check_in_range(orders[0], edit.paths().len(), "orders")?;
     let gone: BTreeSet<usize> = orders.iter().map(|&o| o as usize).collect();
-    let kept = files
-        .paths
-        .into_iter()
+    let kept = edit
+        .paths()
+        .iter()
         .enumerate()
         .filter(|(i, _)| !gone.contains(i))
-        .map(|(_, path)| path)
+        .map(|(_, path)| path.clone())
         .collect();
-    p.set_playlist_files(url, kept).map_err(host_error)?;
+    let version = edit.replace(kept)?;
     reply(&Edited {
         removed: Some(orders.len()),
-        ..Edited::version(written_version(p, url)?)
+        ..Edited::version(version)
     })
 }
 
@@ -559,8 +545,9 @@ fn move_tracks(data: &Value, p: &dyn Providers) -> OpResult {
     let mut from = orders_highest_first(data, "orders")?;
     from.reverse();
     let to = req_i64(data, "to")?;
-    let files = indexed_files(data, p, url)?;
-    let len = files.paths.len();
+    let check = VersionCheck::indexed(data)?;
+    let edit = Mutation::begin(p, url)?.editable(check)?;
+    let len = edit.paths().len();
     check_in_range(from[from.len() - 1], len, "orders")?;
     let room = len - from.len();
     if !(0..=room as i64).contains(&to) {
@@ -570,9 +557,9 @@ fn move_tracks(data: &Value, p: &dyn Providers) -> OpResult {
             format!("to must be 0..={room} when moving {} tracks", from.len()),
         ));
     }
-    p.set_playlist_files(url, moved_to(files.paths, &from, to as usize))
-        .map_err(host_error)?;
-    reply(&Edited::version(written_version(p, url)?))
+    let paths = moved_to(edit.paths().to_vec(), &from, to as usize);
+    let version = edit.replace(paths)?;
+    reply(&Edited::version(version))
 }
 
 /// The list with the slots in `from` lifted out, keeping their own order, and
@@ -593,10 +580,10 @@ fn moved_to(paths: Vec<String>, from: &[i32], to: usize) -> Vec<String> {
 
 fn set_tracks(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
     let url = req_str(data, "playlist_id")?;
-    editable_files(data, p, url)?;
+    let check = VersionCheck::optional(data)?;
     let paths = required_tracks(data, p, cache)?;
-    p.set_playlist_files(url, paths).map_err(host_error)?;
-    reply(&Edited::version(written_version(p, url)?))
+    let edit = Mutation::begin(p, url)?.editable(check)?;
+    reply(&Edited::version(edit.replace(paths)?))
 }
 
 #[cfg(test)]
@@ -1151,6 +1138,191 @@ mod tests {
 
     fn version(m: &MockProviders) -> Value {
         tracks_of(m, json!({ "playlist_id": URL }), None)["version"].clone()
+    }
+
+    #[test]
+    fn unrelated_playlist_can_commit_while_an_edit_is_pending() {
+        let first = mbp(&["a"]);
+        let second = mbp(&["b"]);
+        let _held = Mutation::begin(&first, "one.mbp").unwrap();
+        edit(
+            &second,
+            "playlist_add_tracks",
+            json!({"playlist_id": "two.mbp", "srcs": ["c"]}),
+        )
+        .unwrap();
+        assert_eq!(written(&second), ["b", "c"]);
+        assert_eq!(writes(&first), 0);
+    }
+
+    #[test]
+    fn malformed_sources_do_not_clear_a_playlist() {
+        let m = mbp(&["a"]);
+        for source in ["", " ", "a\0b"] {
+            let err = edit(
+                &m,
+                "playlist_set_tracks",
+                json!({"playlist_id": URL, "srcs": [source]}),
+            )
+            .unwrap_err();
+            assert_eq!(err.code, ErrorCode::InvalidField);
+        }
+        assert_eq!(writes(&m), 0);
+    }
+
+    #[test]
+    fn incomplete_snapshot_cannot_be_decoded_as_an_empty_playlist() {
+        let missing = json!({"kind": "Mbp", "name": "Test"});
+        assert!(serde_json::from_value::<PlaylistFiles>(missing).is_err());
+    }
+
+    #[test]
+    fn swapping_tracks_sixty_four_slots_apart_invalidates_the_version() {
+        let mut m = mbp(&[]);
+        m.playlist_files.paths = (0..65).map(|i| i.to_string()).collect();
+        let token = version(&m);
+        m.playlist_files.paths.swap(0, 64);
+        let err = edit(
+            &m,
+            "playlist_remove_tracks",
+            json!({"playlist_id": URL, "version": token, "orders": [0]}),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::StaleList);
+        assert_eq!(writes(&m), 0);
+    }
+
+    #[test]
+    fn concurrent_removals_from_one_version_commit_once() {
+        let m = mbp(&["a", "b", "a"]);
+        let token = version(&m);
+        let barrier = std::sync::Barrier::new(2);
+        let run = |order: usize| {
+            let data = json!({"playlist_id": URL, "version": token, "orders": [order]});
+            barrier.wait();
+            edit(&m, "playlist_remove_tracks", data)
+        };
+        let (first, last) = std::thread::scope(|scope| {
+            let first = scope.spawn(|| run(0));
+            let last = run(2);
+            (first.join().unwrap(), last)
+        });
+        let (success, failure, expected) = if first.is_ok() {
+            (first, last, ["b", "a"])
+        } else {
+            (last, first, ["a", "b"])
+        };
+        assert_eq!(failure.unwrap_err().code, ErrorCode::StaleList);
+        assert_eq!(success.unwrap()["version"], version(&m));
+        assert_eq!(written(&m), expected);
+        assert_eq!(writes(&m), 1);
+    }
+
+    #[test]
+    fn external_change_after_planning_prevents_replacement() {
+        let m = mbp(&["a"]);
+        let edit = Mutation::begin(&m, URL)
+            .unwrap()
+            .editable(VersionCheck::optional(&json!({})).unwrap())
+            .unwrap();
+        *m.written_playlist.lock().unwrap() = Some(vec!["external".into()]);
+        assert_eq!(edit.replace(vec![]).unwrap_err().code, ErrorCode::StaleList);
+        assert_eq!(written(&m), ["external"]);
+        assert_eq!(writes(&m), 0);
+    }
+
+    #[test]
+    fn stale_delete_leaves_the_playlist_intact() {
+        let m = mbp(&["a"]);
+        let err = edit(
+            &m,
+            "playlist_delete",
+            json!({"playlist_id": URL, "version": "old"}),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::StaleList);
+        assert!(
+            !m.recorded()
+                .iter()
+                .any(|c| c.starts_with("delete_playlist"))
+        );
+    }
+
+    #[test]
+    fn unversioned_delete_does_not_need_a_readable_playlist() {
+        let mut m = mbp(&[]);
+        m.fail_playlist_reads = true;
+        edit(&m, "playlist_delete", json!({"playlist_id": URL})).unwrap();
+        assert!(m.recorded().contains(&format!("delete_playlist({URL})")));
+    }
+
+    #[test]
+    fn versioned_delete_needs_a_readable_playlist() {
+        let mut m = mbp(&[]);
+        m.fail_playlist_reads = true;
+        let err = edit(
+            &m,
+            "playlist_delete",
+            json!({"playlist_id": URL, "version": "old"}),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Internal);
+        assert!(!m.recorded().contains(&format!("delete_playlist({URL})")));
+    }
+
+    #[test]
+    fn reevaluated_auto_playlist_can_be_deleted_with_an_old_version() {
+        let mut m = mbp(&["a", "b"]);
+        m.playlist_files.kind = "Auto".into();
+        edit(
+            &m,
+            "playlist_delete",
+            json!({"playlist_id": URL, "version": "old"}),
+        )
+        .unwrap();
+        assert!(m.recorded().contains(&format!("delete_playlist({URL})")));
+    }
+
+    #[test]
+    fn respelled_paths_after_a_write_are_the_same_tracks() {
+        let mut m = mbp(&["C:\\a.mp3"]);
+        m.stored_playlist_separator = Some('\\');
+        let out = edit(
+            &m,
+            "playlist_add_tracks",
+            json!({"playlist_id": URL, "srcs": ["C:/b.mp3"]}),
+        )
+        .unwrap();
+        assert_eq!(written(&m), ["C:\\a.mp3", "C:\\b.mp3"]);
+        assert_eq!(out["version"], version(&m));
+    }
+
+    #[test]
+    fn created_playlist_is_reported_when_it_cannot_be_read_back() {
+        for kind in ["Mbp", "Unknown"] {
+            let mut m = mbp(&[]);
+            m.playlist_files.kind = kind.into();
+            m.fail_playlist_reads = kind == "Mbp";
+            let out = edit(&m, "playlist_create", json!({"name": "New", "srcs": ["a"]})).unwrap();
+            assert_eq!(out["playlist_id"], "/New.mbp");
+            assert_eq!(out["name"], "New");
+            assert_eq!(out["version"], version_of(&["a".into()]));
+        }
+    }
+
+    #[test]
+    fn incomplete_replacement_is_reported_without_replay() {
+        let mut m = mbp(&["a"]);
+        m.playlist_write_limit = Some(1);
+        let err = edit(
+            &m,
+            "playlist_set_tracks",
+            json!({"playlist_id": URL, "srcs": ["b", "a"]}),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::PreconditionFailed);
+        assert_eq!(written(&m), ["b"]);
+        assert_eq!(writes(&m), 1);
     }
 
     #[test]
