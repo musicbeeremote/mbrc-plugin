@@ -9,7 +9,7 @@
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "minimumReleaseAge": null,
-    "dependencyDashboardApproval": true,
+    "dependencyDashboardApproval": false,
     "addLabels": ["security"]
   },
   "dependencyDashboard": {
@@ -25,10 +25,6 @@
   "labels": ["dependencies"],
   "packageRules": [
     {
-      "description": "Group all Avalonia UI packages (must move in lockstep)",
-      "matchPackageNames": ["/^Avalonia/"],
-      "groupName": "Avalonia"
-    },
     {
       "description": "Group test/dev dependencies",
       "matchPackageNames": [
