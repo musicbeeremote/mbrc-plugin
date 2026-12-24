@@ -13,6 +13,7 @@ afterEach(() => {
 describe('pair status', () => {
   it('reads the three flags', async () => {
     answer({ auth_required: true, paired: false, party_mode: true })
+
     await expect(readPairStatus()).resolves.toStrictEqual({
       auth_required: true,
       paired: false,
@@ -22,6 +23,7 @@ describe('pair status', () => {
 
   it('is null for a body of another shape', async () => {
     answer({ auth_required: 'yes' })
+
     await expect(readPairStatus()).resolves.toBeNull()
   })
 
@@ -30,11 +32,13 @@ describe('pair status', () => {
         throw new TypeError('offline')
       }),
     )
+
     await expect(readPairStatus()).resolves.toBeNull()
   })
 
   it('asks to pair only when pairing is enforced and this browser holds no token', () => {
     const status = { auth_required: true, paired: false, party_mode: false }
+
     expect(mustPair(status)).toBe(true)
     expect(mustPair({ ...status, paired: true })).toBe(false)
     expect(mustPair({ ...status, auth_required: false })).toBe(false)

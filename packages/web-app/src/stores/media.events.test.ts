@@ -46,6 +46,7 @@ describe('while media is turned off', () => {
     usePreferences().setShowMedia(true)
 
     await vi.waitFor(() => expect(media.sources).toHaveLength(1))
+
     expect(lastCall()[0]).toBe('media_sources')
   })
 
@@ -59,6 +60,7 @@ describe('while media is turned off', () => {
     usePreferences().setShowMedia(false)
 
     await vi.waitFor(() => expect(media.sources).toStrictEqual([]))
+
     expect(call).toHaveBeenCalledTimes(1)
   })
 })
@@ -82,6 +84,7 @@ describe('media_changed', () => {
     handler('media_changed')({ source: 'inbox' })
 
     await vi.waitFor(() => expect(media.tracks).toHaveLength(3))
+
     expect(media.albums).toHaveLength(2)
     expect(media.sources).toStrictEqual([{ source: 'inbox', count: 3 }])
   })
@@ -99,6 +102,7 @@ describe('media_changed', () => {
 
     await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(1))
     await Promise.resolve()
+
     expect(call).toHaveBeenCalledTimes(1)
     expect(lastCall()[0]).toBe('media_sources')
   })
@@ -114,6 +118,7 @@ describe('media_changed', () => {
     handler('media_changed')({ source: 'videos' })
 
     await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(1))
+
     expect(lastCall()[0]).toBe('media_sources')
     expect(media.albums).toHaveLength(1)
   })

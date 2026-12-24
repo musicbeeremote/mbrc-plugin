@@ -18,12 +18,15 @@ describe('the queued notice', () => {
     const notice = queuedNotice
 
     noteQueued(12, QueueMode.Last)
+
     expect(notice.value).toStrictEqual({ count: 12 })
 
     vi.advanceTimersByTime(QUEUED_NOTICE_MS)
+
     expect(notice.value).toBeNull()
 
     noteQueued(1, QueueMode.Next)
+
     expect(notice.value).toStrictEqual({ count: 1 })
   })
 

@@ -31,6 +31,7 @@ describe('the handshake', () => {
   it('opens with a V6 handshake naming this client as web', () => {
     const { socket } = connectHandshaked()
     const frame = JSON.parse(socket.sent[0]) as Record<string, never>
+
     expect(frame).toMatchObject({ id: 0, kind: 'request', op: 'handshake' })
     expect(frame.data).toMatchObject({ protocol_version: 6, client_type: 'web' })
   })
@@ -53,8 +54,11 @@ describe('the handshake', () => {
     client.connect()
     const socket = FakeSocket.last as FakeSocket
     socket.open()
+
     expect(client.connected).toBe(false)
+
     socket.receive({ id: 0, kind: 'response', data: {} })
+
     expect(client.connected).toBe(true)
     expect(seen).toStrictEqual([true])
   })
@@ -65,12 +69,14 @@ describe('the handshake', () => {
     const socket = FakeSocket.last as FakeSocket
     socket.open()
     socket.receive({ id: 0, kind: 'response', error: { code: 'pairing_required', message: 'no' } })
+
     expect(client.connected).toBe(false)
   })
 
   it('stays connected after an error that answers no request', () => {
     const { client, socket } = connectHandshaked()
     socket.receive({ id: null, kind: 'response', error: { code: 'malformed_frame', message: 'x' } })
+
     expect(client.connected).toBe(true)
   })
 })
@@ -80,8 +86,11 @@ describe('op correlation', () => {
     const { client, socket } = connectHandshaked()
     const pending = client.call('player_status')
     const frame = JSON.parse(socket.sent[1]) as { id: number; op: string }
+
     expect(frame.op).toBe('player_status')
+
     socket.receive({ id: frame.id, kind: 'response', data: STATUS })
+
     await expect(pending).resolves.toStrictEqual(STATUS)
   })
 
@@ -109,6 +118,7 @@ describe('op correlation', () => {
     const pending = client.call('now_playing_queue', { mode: 'now', srcs: ['a'] })
     const { id } = JSON.parse(socket.sent[1]) as { id: number }
     socket.receive({ id, kind: 'response', error: { code: 'queue_uncertain', message: 'check queue' } })
+
     await expect(pending).rejects.toMatchObject({ code: 'queue_uncertain' })
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(socket.sent).toHaveLength(2)
@@ -123,6 +133,7 @@ describe('op correlation', () => {
       kind: 'response',
       error: { code: 'stale_list', message: 'the queue moved' },
     })
+
     await expect(pending).rejects.toBeInstanceOf(OpError)
     await expect(pending).rejects.toMatchObject({ code: 'stale_list' })
   })
@@ -131,6 +142,7 @@ describe('op correlation', () => {
     const { client, socket } = connectHandshaked()
     const pending = client.call('player_status')
     socket.close()
+
     await expect(pending).rejects.toThrow('connection closed')
   })
 })
@@ -141,6 +153,7 @@ describe('events', () => {
     const seen: unknown[] = []
     client.on('volume_changed', (data) => seen.push(data))
     socket.receive({ kind: 'event', event: 'volume_changed', data: { volume: 10 } })
+
     expect(seen).toStrictEqual([{ volume: 10 }])
   })
 
@@ -148,6 +161,7 @@ describe('events', () => {
   // an error could never have one added to it.
   it('ignores an unrecognised event instead of failing', () => {
     const { client, socket } = connectHandshaked()
+
     expect(() =>
       socket.receive({ kind: 'event', event: 'something_added_later', data: {} }),
     ).not.toThrow()
@@ -156,6 +170,7 @@ describe('events', () => {
 
   it('ignores a frame that is not JSON', () => {
     const { client, socket } = connectHandshaked()
+
     expect(() => socket.fire('message', { data: 'not json' })).not.toThrow()
     expect(client.connected).toBe(true)
   })
@@ -187,6 +202,7 @@ describe('a refused token', () => {
     // Spied only now, so the assertion is about the reconnect and nothing else.
     const timeout = vi.spyOn(window, 'setTimeout')
     socket.fire('close', {})
+
     expect(timeout).not.toHaveBeenCalled()
   })
 })
@@ -201,6 +217,7 @@ describe('permissions', () => {
     socket.open()
     const permissions = { party_mode: true, role: 'guest', allowed: ['queue_add'], max_tracks_per_add: 1 }
     socket.receive({ id: 0, kind: 'response', data: { permissions } })
+
     expect(seen).toStrictEqual([permissions])
   })
 
@@ -210,6 +227,7 @@ describe('permissions', () => {
     const { client, socket } = connectHandshaked()
     const timeout = vi.spyOn(window, 'setTimeout')
     client.reconnect()
+
     expect(FakeSocket.last).not.toBe(socket)
     expect(timeout).not.toHaveBeenCalled()
     expect(client.connected).toBe(false)
@@ -292,6 +310,7 @@ describe('disconnect', () => {
     const timeout = vi.spyOn(window, 'setTimeout')
     client.disconnect()
     socket.fire('close', {})
+
     expect(timeout).not.toHaveBeenCalled()
   })
 })

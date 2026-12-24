@@ -18,6 +18,7 @@ describe('the audio output', () => {
     call.mockResolvedValue({ active: 'Speakers', devices: ['Speakers', 'Headphones'] })
 
     await output.refreshOutputs()
+
     expect(output.outputs.devices).toStrictEqual(['Speakers', 'Headphones'])
 
     call.mockResolvedValue({ active: 'Headphones', devices: ['Speakers', 'Headphones'] })

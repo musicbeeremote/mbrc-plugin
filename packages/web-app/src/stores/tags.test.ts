@@ -105,6 +105,7 @@ describe('the tag editor store', () => {
     const changed = handler('now_playing_tags_changed')
 
     changed()
+
     expect(ops()).not.toContain('now_playing_tags')
 
     tags.show()
@@ -119,13 +120,16 @@ describe('the tag editor store', () => {
     serve({ title: 'A' })
     const tags = useTagsStore()
     await tags.load()
+
     expect(tags.canEdit).toBe(true)
 
     usePermissionsStore().apply({ party_mode: true, role: 'guest', allowed: ['queue_add'] })
 
     expect(tags.canEdit).toBe(false)
     expect(tags.lockReason).toBe('party')
+
     usePermissionsStore().apply({ party_mode: false, role: 'host', allowed: [] })
+
     expect(tags.lockReason).toBe('denied')
   })
 

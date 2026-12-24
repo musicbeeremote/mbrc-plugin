@@ -17,6 +17,7 @@ describe('the pairing token', () => {
   it('is thrown away where an older build left one', () => {
     localStorage.setItem('mbrc.token', 'paired-before-the-cookie')
     forgetLegacyToken()
+
     expect(localStorage.getItem('mbrc.token')).toBeNull()
   })
 })
@@ -24,6 +25,7 @@ describe('the pairing token', () => {
 describe('the install id', () => {
   it('is minted once and returned unchanged after that', () => {
     const first = installId()
+
     expect(first).not.toBe('')
     expect(installId()).toBe(first)
   })
@@ -36,6 +38,7 @@ describe('the install id', () => {
     vi.stubGlobal('crypto', { getRandomValues: getRandomValues.bind(globalThis.crypto) })
 
     const minted = installId()
+
     expect(minted).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u)
   })
 })
@@ -43,6 +46,7 @@ describe('the install id', () => {
 describe('the identity token', () => {
   it('is kept out of a handshake reply that carries one', () => {
     keepIssuedToken({ client_token: 'issued' })
+
     expect(storedClientToken()).toBe('issued')
   })
 
@@ -52,6 +56,7 @@ describe('the identity token', () => {
     keepIssuedToken({ client_token: 'issued' })
     keepIssuedToken({})
     keepIssuedToken(undefined)
+
     expect(storedClientToken()).toBe('issued')
   })
 

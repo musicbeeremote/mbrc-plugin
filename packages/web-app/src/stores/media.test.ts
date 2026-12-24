@@ -53,6 +53,7 @@ describe('media sources', () => {
 
     call.mockRejectedValueOnce(new Error('unknown_op'))
     await media.loadSources()
+
     expect(media.sources).toStrictEqual([])
   })
 })
@@ -71,6 +72,7 @@ describe('books', () => {
 
     call.mockResolvedValueOnce(albums(3, 5))
     await media.loadAlbums(true)
+
     expect(lastCall()[1]).toMatchObject({ offset: 2 })
     expect(media.albums).toHaveLength(5)
   })
@@ -89,6 +91,7 @@ describe('books', () => {
     call.mockRejectedValueOnce(new Error('timed out'))
     const media = useMediaStore()
     await media.showSource(MediaSource.Audiobooks)
+
     expect(media.error).toBe('Error: timed out')
 
     call.mockResolvedValueOnce(albums(2))
@@ -123,6 +126,7 @@ describe('books', () => {
     await media.openBook({ album: 'Dune', artist: 'Herbert' })
 
     const [op, data] = lastCall()
+
     expect(op).toBe('media_tracks')
     expect(data).toStrictEqual({
       source: 'audiobooks',
@@ -142,6 +146,7 @@ describe('books', () => {
 
     call.mockRejectedValueOnce(new Error('timed out'))
     await media.openBook({ album: 'Dune' })
+
     expect(media.error).toBe('Error: timed out')
   })
 })
@@ -202,6 +207,7 @@ describe('queueing', () => {
 
   it('queues nothing before a category is shown', async () => {
     const media = useMediaStore()
+
     await expect(media.queue({ album: 'Dune' })).resolves.toBe(0)
     expect(call).not.toHaveBeenCalled()
   })

@@ -28,6 +28,7 @@ describe('reading a long queue', () => {
     expect(queue.hasMore).toBe(true)
 
     await queue.load(true)
+
     expect(lastCall()[1]).toMatchObject({ offset: 200 })
     expect(queue.items).toHaveLength(400)
   })
@@ -167,11 +168,13 @@ describe('queue run time', () => {
     const queue = useQueueStore()
     call.mockResolvedValueOnce({ ...page(200, 400), total_duration_ms: 900_000 })
     await queue.load()
+
     expect(lastCall()[1]).toMatchObject({ totals: true })
     expect(queue.totalDurationMs).toBe(900_000)
 
     call.mockResolvedValueOnce(page(200, 400))
     await queue.load(true)
+
     expect(lastCall()[1].totals).toBeUndefined()
     expect(queue.totalDurationMs).toBe(900_000)
   })
@@ -181,6 +184,7 @@ describe('queue run time', () => {
     const queue = useQueueStore()
     call.mockResolvedValueOnce(page(1, 1))
     await queue.load()
+
     expect(queue.totalDurationMs).toBe(0)
   })
 })

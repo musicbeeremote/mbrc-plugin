@@ -39,6 +39,7 @@ describe('the parts of an artist line', () => {
       { name: 'Wisin & Yandel', role: 'guest' },
       { name: 'Gadiel', role: 'guest' },
     ])
+
     expect(show(t)).toBe('[Tico] feat. [Wisin & Yandel], [Gadiel]')
   })
 
@@ -47,6 +48,7 @@ describe('the parts of an artist line', () => {
       { name: 'A', role: 'artist' },
       { name: 'B', role: 'artist' },
     ])
+
     expect(show(t)).toBe('[A], [B]')
   })
 
@@ -56,6 +58,7 @@ describe('the parts of an artist line', () => {
       { name: 'ProleteR & Mister Colfer', role: 'artist' },
       { name: 'Engineer', role: 'performer', detail: 'mix' },
     ])
+
     expect(artistParts(t)).toStrictEqual([
       { name: 'ProleteR & Mister Colfer', label: 'ProleteR & Mister Colfer', joiner: 'none' },
     ])

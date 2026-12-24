@@ -75,6 +75,7 @@ describe('podcast store', () => {
     call.mockResolvedValueOnce(episodes(3))
     const podcast = usePodcastStore()
     await podcast.openSubscription('sub-0')
+
     expect(podcast.episodes).toHaveLength(3)
 
     let held: number | undefined = undefined
@@ -92,10 +93,12 @@ describe('podcast store', () => {
     call.mockResolvedValueOnce(episodes(2, 4))
     const podcast = usePodcastStore()
     await podcast.openSubscription('sub-0')
+
     expect(podcast.hasMoreEpisodes).toBe(true)
 
     call.mockResolvedValueOnce(episodes(2, 4))
     await podcast.openSubscription('sub-0', true)
+
     expect(lastCall()[1]).toMatchObject({ id: 'sub-0', offset: 2 })
     expect(podcast.episodes).toHaveLength(4)
   })
@@ -107,6 +110,7 @@ describe('podcast store', () => {
 
     call.mockResolvedValueOnce({})
     await podcast.play(1)
+
     expect(lastCall()).toStrictEqual([
       'podcast_episode_play',
       { id: 'sub-0', index: 1, mode: QueueMode.Now },
@@ -114,6 +118,7 @@ describe('podcast store', () => {
 
     call.mockResolvedValueOnce({})
     await podcast.play(0, QueueMode.Last)
+
     expect(lastCall()[1]).toMatchObject({ mode: QueueMode.Last })
   })
 
@@ -121,6 +126,7 @@ describe('podcast store', () => {
   it('plays nothing when no subscription is open', async () => {
     const podcast = usePodcastStore()
     await podcast.play(0)
+
     expect(call).not.toHaveBeenCalled()
   })
 })

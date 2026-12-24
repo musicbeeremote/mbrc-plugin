@@ -88,6 +88,7 @@ describe('the sleep timer', () => {
 
     expect(sleep.timer?.final_countdown).toBe(true)
     expect(sleep.remainingAt(10_000)).toBe(60_000)
+
     vi.restoreAllMocks()
   })
 
@@ -127,6 +128,7 @@ describe('the sleep timer', () => {
 
     call.mockResolvedValue({ ...OFF, power_allowed: true })
     await sleep.cancel()
+
     expect(sleep.failure).toBeNull()
   })
 
@@ -210,9 +212,11 @@ describe('what the sleep timer offers', () => {
   it('stays off screen for a role that can neither set nor see a timer', () => {
     const sleep = useSleepTimerStore()
     usePermissionsStore().apply({ party_mode: true, role: 'guest', allowed: [] })
+
     expect(sleep.relevant).toBe(false)
 
     sleep.apply(SLEEP)
+
     expect(sleep.relevant).toBe(true)
   })
 
@@ -225,6 +229,7 @@ describe('what the sleep timer offers', () => {
 
     call.mockResolvedValue({ ...SLEEP, power_allowed: true })
     await sleep.refresh()
+
     expect(sleep.guarded).toBe(false)
     expect(sleep.offered).toStrictEqual(['stop', 'close', 'sleep', 'shutdown'])
   })
@@ -232,12 +237,15 @@ describe('what the sleep timer offers', () => {
   it('cancels a power timer only with the grant, and a stop timer only with playback', () => {
     const sleep = useSleepTimerStore()
     sleep.apply(SLEEP)
+
     expect(sleep.mayCancel).toBe(false)
 
     sleep.apply({ ...SLEEP, action: PowerAction.Stop })
+
     expect(sleep.mayCancel).toBe(true)
 
     usePermissionsStore().apply({ party_mode: true, role: 'guest', allowed: [] })
+
     expect(sleep.mayCancel).toBe(false)
   })
 })

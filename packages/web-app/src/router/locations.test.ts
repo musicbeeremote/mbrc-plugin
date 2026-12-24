@@ -53,6 +53,7 @@ describe('a library address', () => {
     const route = libraryRoute({ level: LibraryLevel.Genres, scope: {} }) as {
       query: Record<string, string>
     }
+
     expect(route.query).toStrictEqual({})
   })
 
@@ -64,6 +65,7 @@ describe('a library address', () => {
     }
 
     const back = positionFromRoute(route.params.level, route.query)
+
     expect(back.level).toBe(position.level)
     expect(back.scope).toStrictEqual(position.scope)
     expect(back.query).toBe('blue')
@@ -124,6 +126,7 @@ describe('the order carried between levels', () => {
     ) as { params: { level: string }; query: Record<string, string> }
 
     const back = positionFromRoute(route.params.level, route.query)
+
     expect(back.sort).toBe('year')
     expect(back.descending).toBe(true)
     expect(back.scope).toStrictEqual({ artist: 'Bob Mould' })
@@ -151,6 +154,7 @@ describe('now playing on a wide window', () => {
 describe('a playlist folder address', () => {
   it('round-trips a folder path', () => {
     const route = playlistsRoute(['tracks', 'subplaylst']) as { query: Record<string, string> }
+
     expect(route.query).toStrictEqual({ path: 'tracks/subplaylst' })
     expect(playlistPathFromRoute(route.query)).toStrictEqual(['tracks', 'subplaylst'])
   })
@@ -167,6 +171,7 @@ describe('an open playlist address', () => {
 
   it('carries the playlist and the folder it was opened from', () => {
     const route = playlistTracksRoute(url, ['tracks']) as { query: Record<string, string> }
+
     expect(route.query).toStrictEqual({ playlist: url, path: 'tracks' })
     expect(openPlaylistFromRoute(route.query)).toBe(url)
     expect(playlistPathFromRoute(route.query)).toStrictEqual(['tracks'])
@@ -174,6 +179,7 @@ describe('an open playlist address', () => {
 
   it('round-trips a search, so a reload and a shared link keep it', () => {
     const route = playlistTracksRoute(url, [], { search: 'phone' }) as { query: Record<string, string> }
+
     expect(route.query.q).toBe('phone')
     expect(playlistQueryFromRoute(route.query)).toBe('phone')
   })
@@ -181,6 +187,7 @@ describe('an open playlist address', () => {
   /** An empty box is no search, and a URL should not carry one that says nothing. */
   it('leaves a blank search out of the address', () => {
     const blank = playlistTracksRoute(url, [], { search: '   ' }) as { query: Record<string, string> }
+
     expect(blank.query.q).toBeUndefined()
     expect(playlistQueryFromRoute(blank.query)).toBe('')
     expect(playlistQueryFromRoute({})).toBe('')
@@ -188,6 +195,7 @@ describe('an open playlist address', () => {
 
   it('trims what it carries, so two spellings of one search are one address', () => {
     const route = playlistTracksRoute(url, [], { search: '  phone  ' }) as { query: Record<string, string> }
+
     expect(route.query.q).toBe('phone')
   })
 
@@ -204,6 +212,7 @@ describe('a playlist search field', () => {
       search: 'caravan',
       field: 'artist',
     }) as { query: Record<string, string> }
+
     expect(route.query.qf).toBe('artist')
     expect(playlistQueryFieldFromRoute(route.query)).toBe('artist')
   })
@@ -213,6 +222,7 @@ describe('a playlist search field', () => {
     const route = playlistTracksRoute(url, [], { search: 'caravan', field: 'any' }) as {
       query: Record<string, string>
     }
+
     expect(route.query.qf).toBeUndefined()
     expect(playlistQueryFieldFromRoute({})).toBe('any')
   })
@@ -222,6 +232,7 @@ describe('a playlist search field', () => {
     const route = playlistTracksRoute(url, [], { field: 'title' }) as {
       query: Record<string, string>
     }
+
     expect(route.query.q).toBeUndefined()
     expect(route.query.qf).toBeUndefined()
   })
@@ -253,6 +264,7 @@ describe('a media address', () => {
     const route = mediaRoute({ source: MediaSource.Inbox, all: true }) as {
       query: Record<string, string>
     }
+
     expect(mediaFromRoute(route.query)).toStrictEqual({ source: MediaSource.Inbox, all: true })
   })
 

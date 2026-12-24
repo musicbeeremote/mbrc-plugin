@@ -39,6 +39,7 @@ describe('queueing a library track', () => {
   it('sends what the role allows', async () => {
     usePermissionsStore().apply(GUEST)
     await queueTrack('a.mp3', QueueMode.Last)
+
     expect(call).toHaveBeenCalledWith('now_playing_queue', { srcs: ['a.mp3'], mode: 'last' })
   })
 
@@ -58,16 +59,19 @@ describe('queueing a library track', () => {
     usePermissionsStore().apply(GUEST)
     await queueTrack('a.mp3', QueueMode.Now)
     await queueTrack('a.mp3', QueueMode.AddAll)
+
     expect(call).not.toHaveBeenCalled()
   })
 
   it('says the track was queued once the server took it', async () => {
     await queueTrack('a.mp3', QueueMode.Next)
+
     expect(queuedNotice.value).toStrictEqual({ count: 1 })
   })
 
   it('says nothing when the server refused it', async () => {
     call.mockRejectedValue(new Error('refused'))
+
     await expect(queueTrack('a.mp3', QueueMode.Last)).rejects.toThrow('refused')
     expect(queuedNotice.value).toBeNull()
   })

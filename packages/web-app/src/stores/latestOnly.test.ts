@@ -33,6 +33,7 @@ describe('latestOnly', () => {
     )
     await refresh()
     await refresh()
+
     expect(shown).toStrictEqual([1, 2])
   })
 })
