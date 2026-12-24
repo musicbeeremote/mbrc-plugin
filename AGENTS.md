@@ -49,12 +49,14 @@ and core target x86. Keep C# compatible with .NET Framework 4.8 and C# 7.3.
 
 Run `.\build.ps1` for Release. It builds the web bundle, Rust core and helper,
 and C# plugin. Release uses the Rust `plugin` profile with panic unwinding
-and stages artifacts in `build\bin\plugin\`.
+and stages artifacts in `build\bin\plugin\Release\net48\`.
 
 - `.\build.ps1 -Configuration Debug` installs into `app\MusicBee\Plugins\`.
-- `.\build.ps1 -Rust` builds the web bundle, core, and helper.
-- `.\build.ps1 -Plugin` runs the managed build. MSBuild can invoke the Rust build.
-- `.\build.ps1 -Clean` clears build output first.
+- `.\build.ps1 -Target Web` builds the embedded web app.
+- `.\build.ps1 -Target Rust` builds Web, the core and the helper.
+- `.\build.ps1 -Target Plugin` is the default. MSBuild invokes Rust and stages all three files.
+- `.\build.ps1 -Target Test` builds Plugin and runs web, x86 Rust and managed tests.
+- `-Clean` removes the entire `build\` directory first. `-Log` enables MSBuild file logging.
 
 ### Verification
 

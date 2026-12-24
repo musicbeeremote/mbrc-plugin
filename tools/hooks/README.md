@@ -4,7 +4,7 @@ Committed here rather than left in `.git/hooks`, which is per-clone, unversioned
 and invisible to review. Git is pointed at this directory instead:
 
 ```powershell
-.\build.ps1 -SetupHooks      # sets core.hooksPath to tools/hooks
+git config --local core.hooksPath tools/hooks
 ```
 
 One command per clone. Until it is run, no hooks fire.

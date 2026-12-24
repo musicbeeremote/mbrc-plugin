@@ -222,7 +222,7 @@ The contribution guide should follow soon.
 ## Git hooks
 
 ```powershell
-.uild.ps1 -SetupHooks
+git config --local core.hooksPath tools/hooks
 ```
 
 One command per clone. Points `core.hooksPath` at [`tools/hooks`](tools/hooks),
@@ -239,37 +239,40 @@ so CI still has the last word - see [`tools/hooks/README.md`](tools/hooks/README
 On Linux, follow the [MBRC Runner setup guide](https://github.com/musicbeeremote/mbrc-runner/blob/main/docs/setup.md)
 to build and test a committed revision on a paired Windows VM.
 
-You can build the application using any of these methods:
+From PowerShell, run `.\build.ps1` for a Release build. The default target is
+`Plugin`. Each target includes its prerequisites.
 
-**Visual Studio:**
-Open `MBRC.sln` and build the solution.
+| Command | Result |
+| --- | --- |
+| `.\build.ps1 -Target Web` | Install with the frozen pnpm lockfile and build `packages/web-app/dist`. |
+| `.\build.ps1 -Target Rust` | Build Web and compile the x86 Rust core and helper under `target/i686-pc-windows-msvc/`. |
+| `.\build.ps1 -Target Plugin` | Restore the locked solution, build Rust and the managed projects, and stage all three plugin files. |
+| `.\build.ps1 -Target Test` | Build Plugin and run the web, x86 Rust workspace and managed test suites. |
 
-**Command Line:**
-```bash
-dotnet build -c Release
-```
+Release uses the Rust `plugin` profile and stages `mb_remote.dll`, `mbrc_core.dll`
+and `mbrc-helper.exe` in `build\bin\plugin\Release\net48`.
+`.\build.ps1 -Configuration Debug` uses the Rust development profile, stages
+the files under `Debug\net48`, and copies them into `app\MusicBee\Plugins`.
+Close the portable player before replacing its files.
 
-**Build Script (Windows / PowerShell):**
-```powershell
-.\build.ps1                       # both halves, Release
-.\build.ps1 -Configuration Debug  # both halves, Debug
-.\build.ps1 -Rust                 # just the Rust core + helper
-.\build.ps1 -Plugin               # just the C# plugin
-.\build.ps1 -Clean                # remove build output first
-```
+Builds reuse existing outputs. Add `-Clean` to remove the entire repository
+`build\` directory first, including any logs or artifacts kept there. Cargo's
+`target\` directory and the pnpm store are retained. For the old
+`build-msbuild.ps1` behavior, run `.\build.ps1 -Clean -Log`. The `-Log` switch
+writes `msbuild.log` in the repository root for Plugin and Test.
+The legacy `-Rust` and `-Plugin` switches still select their respective targets.
+Use Plugin to refresh staged files after a native change. Rust alone leaves
+the staged plugin untouched. The [one-time Git command](#git-hooks) replaces
+`-SetupHooks`.
 
-The build process:
-1. Builds the Rust core and helper for `i686-pc-windows-msvc`
-2. Compiles the plugin project into `mb_remote.dll`, with Costura embedding the
-   managed NuGet dependencies
-3. In Debug mode, copies `mb_remote.dll`, `mbrc_core.dll` and `mbrc-helper.exe`
-   to MusicBee's Plugins folder for a live test install; Release only stages them
-   under `build\bin\plugin\`
+### How the build fits together
 
-`build-msbuild.ps1` is the C#-solution entry point, but it is not Rust-free: the
-plugin project has an MSBuild target that invokes `build.ps1 -Rust`, so the core
-and helper are built either way. That target is also why `dotnet build` and
-Visual Studio produce a complete set of binaries.
+The script runs MSBuild for Plugin. The plugin project invokes
+`build.ps1 -Target Rust` before compilation, so Rust generates the C# bindings
+and embeds the fresh web bundle. This target stops after Cargo. MSBuild
+then compiles the managed projects and copies both native files beside
+the managed DLL. Building `MBRC.sln` directly in Visual Studio or through
+MSBuild uses the same project targets. CI packages the staged files.
 
 ## Testing
 
