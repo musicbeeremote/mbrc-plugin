@@ -21,5 +21,5 @@ strictDepBuilds: true
 trustPolicy: no-downgrade
 
 overrides:
-  "js-beautify@2.0.3>glob": 14.0.9
-  "editorconfig@3.0.2>minimatch": 11.0.12
+  "js-beautify@2.0.3>glob": 15.0.5
+  "editorconfig@3.0.2>minimatch": 11.0.13
