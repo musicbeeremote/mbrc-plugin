@@ -77,6 +77,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
     </PackageReference>
     <PackageReference Include="MessagePack" />
+    <PackageReference Include="System.Text.Json" />
   </ItemGroup>
 
   <!-- Framework References. System.Drawing + System.Windows.Forms: the settings
