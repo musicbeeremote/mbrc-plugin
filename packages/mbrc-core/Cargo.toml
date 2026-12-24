@@ -38,7 +38,7 @@ fast_image_resize = "=6.2.0"
 jpeg-decoder = { version = "=0.3.2", default-features = false }
 # Reads embedded artwork from a track's tags, so the cover build fetches it
 # off MusicBee's thread instead of through its API lock (#232).
-lofty = "=0.25.5"
+lofty = "=0.26.0"
 base64 = "=0.23.1"
 # Embedded key-value store backing the durable caches (album-cover index +
 # library metadata cache) in one `mbrc.redb` file. Pure Rust, no C
