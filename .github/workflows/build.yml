@@ -116,9 +116,6 @@ jobs:
           cache: pnpm
           cache-dependency-path: packages/web-app/pnpm-lock.yaml
 
-      # The plugin build invokes build.ps1 -Rust (MSBuild BuildRustCore target),
-      # which compiles mbrc_core.dll for i686. The runner ships Rust; we just add
-      # the 32-bit target the plugin links against.
       - name: setup Rust (i686 target)
         run: rustup target add i686-pc-windows-msvc
 
@@ -245,11 +242,8 @@ jobs:
         run: |
           mkdir -p build/dist
           cp build/bin/plugin/Release/net48/mb_remote.dll build/dist
-          # Native core (Release -> the `plugin` cargo profile); must ship next to
-          # mb_remote.dll. Not embedded by Costura (managed-only).
-          cp target/i686-pc-windows-msvc/plugin/mbrc_core.dll build/dist
-          # Elevated helper, built alongside the core by build.ps1 -Rust.
-          cp target/i686-pc-windows-msvc/plugin/mbrc-helper.exe build/dist
+          cp build/bin/plugin/Release/net48/mbrc_core.dll build/dist
+          cp build/bin/plugin/Release/net48/mbrc-helper.exe build/dist
           # Prefixed, and not because it is tidier: the zip is extracted straight
           # into MusicBee's Plugins folder, where a `README.txt` lands on top of
           # MusicBee's own `readme.txt` - same file, Windows being
