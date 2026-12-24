@@ -166,7 +166,8 @@ As a developer there are a few steps you need to follow to get started:
 
 ### Prerequisites
 
-* [Visual Studio 2026 Community](https://visualstudio.microsoft.com/vs/community/) (2022 also supported)
+* [Visual Studio 2026 Community](https://visualstudio.microsoft.com/vs/community/) or Build Tools with MSBuild 18.11 or later
+* The [.NET SDK](https://dotnet.microsoft.com/download/dotnet/11.0) pinned in [global.json](global.json)
 * [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) SDK
 * [Rust](https://rustup.rs/) with the 32-bit Windows target - the core and the
   helper are Rust, and the plugin is x86, so they must be built for

@@ -42,7 +42,8 @@ and elevated helper together in the MusicBee plugins directory.
 
 ### Building on Windows
 
-Use Visual Studio 2026 or 2022 MSBuild, the pinned Rust toolchain with
+Use MSBuild 18.11 or later from Visual Studio 2026 or Build Tools, the
+.NET SDK pinned in `global.json`, the pinned Rust toolchain with
 `i686-pc-windows-msvc`, and pnpm for the embedded web app. Both the plugin
 and core target x86. Keep C# compatible with .NET Framework 4.8 and C# 7.3.
 

@@ -121,22 +121,20 @@ if ($buildPlugin) {
     $msbuild = $null
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (Test-Path $vswhere) {
-        $msbuild = & $vswhere -latest -prerelease -products * `
+        $msbuild = & $vswhere -latest -prerelease -version "[18.11,)" -products * `
             -requires Microsoft.Component.MSBuild `
             -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
     }
     if (-not $msbuild -or -not (Test-Path $msbuild)) {
         $editions = "Community", "Professional", "Enterprise", "BuildTools"
         $candidates = foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
-            foreach ($ver in "18", "2022") {
-                foreach ($edition in $editions) {
-                    "$base\Microsoft Visual Studio\$ver\$edition\MSBuild\Current\Bin\MSBuild.exe"
-                }
+            foreach ($edition in $editions) {
+                "$base\Microsoft Visual Studio\18\$edition\MSBuild\Current\Bin\MSBuild.exe"
             }
         }
         $msbuild = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
     }
-    if (-not $msbuild) { Write-Error "MSBuild not found. Install Visual Studio 2026 (or 2022) with the MSBuild component."; exit 1 }
+    if (-not $msbuild) { Write-Error "MSBuild not found. Install Visual Studio 2026 or Build Tools with MSBuild 18.11 or later."; exit 1 }
     Write-Host "Using MSBuild: $msbuild" -ForegroundColor Green
 
     Write-Step "Restoring NuGet packages"
