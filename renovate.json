@@ -9,13 +9,15 @@
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "minimumReleaseAge": null,
-    "dependencyDashboardApproval": false,
+    "dependencyDashboardApproval": true,
+    "dependencyDashboardCategory": "Security fixes",
     "addLabels": ["security"]
   },
   "dependencyDashboard": {
     "enabled": true
   },
   "dependencyDashboardApproval": true,
+  "configMigration": false,
   "automerge": false,
   "rangeStrategy": "pin",
   "minimumReleaseAge": "7 days",
@@ -24,7 +26,6 @@
   "prHourlyLimit": 2,
   "labels": ["dependencies"],
   "packageRules": [
-    {
     {
       "description": "Group test/dev dependencies",
       "matchPackageNames": [
