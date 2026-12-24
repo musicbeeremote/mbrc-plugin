@@ -51,8 +51,8 @@ sha1 = "=0.11.0"
 # OS entropy for the V6 handshake token. A predictable token would be worse than
 # no token at all, so this is not a place for a hand-rolled generator.
 getrandom = "=0.4.4"
-tracing = "=0.1.44"
-tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
+tracing = "=0.1.45"
+tracing-subscriber = { version = "=0.3.24", features = ["env-filter"] }
 # gzip for rolled log generations. `rust_backend` (miniz_oxide) is pure Rust, so
 # i686-msvc cross-compiles with no C/zlib toolchain.
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
