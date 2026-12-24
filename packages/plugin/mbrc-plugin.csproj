@@ -98,24 +98,23 @@
     <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\'))</RepoRoot>
   </PropertyGroup>
 
-  <!-- Build the Rust side (mbrc_core.dll and mbrc-helper.exe) as part of the
-       plugin build, so a single "Build"/Run in the IDE produces every half.
-       build.ps1 -Rust also stages both next to the plugin in
-       app\MusicBee\Plugins. -->
-  <Target Name="BuildRustCore" BeforeTargets="BeforeBuild">
-    <Message Text="Building Rust core and helper (mbrc_core.dll, mbrc-helper.exe, $(Configuration))..." Importance="high" />
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepoRoot)build.ps1&quot; -Rust -Configuration $(Configuration)"
+  <Target Name="BuildRustCore" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepoRoot)build.ps1&quot; -Target Rust -Configuration $(Configuration)"
           WorkingDirectory="$(RepoRoot)" />
   </Target>
 
-  <!-- Post-build: stage the plugin next to MusicBee for Debug runs, so a Run from
-       the IDE (Build before-launch) or a CLI build always deploys the C# DLL too.
-       Keyed on $(RepoRoot), not $(SolutionDir), so it works even when the project
-       is built without a solution context (Rider LaunchSettings run config). Core
-       is folded into this project (no ILRepack); Costura embeds the managed NuGet
-       deps into mb_remote.dll. -->
-  <Target AfterTargets="Build" Condition="'$(Configuration)'=='Debug'" Name="PostBuild">
-    <Exec Command="XCOPY /Q /E /I /Y /C /R &quot;$(TargetDir)mb_remote.dll&quot; &quot;$(RepoRoot)app\MusicBee\Plugins&quot;" />
+  <Target Name="StagePlugin" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <NativeProfile Condition="'$(Configuration)' == 'Debug'">debug</NativeProfile>
+      <NativeProfile Condition="'$(Configuration)' == 'Release'">plugin</NativeProfile>
+      <NativeOutput>$(RepoRoot)target\i686-pc-windows-msvc\$(NativeProfile)</NativeOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <NativePluginFile Include="$(NativeOutput)\mbrc_core.dll;$(NativeOutput)\mbrc-helper.exe" />
+    </ItemGroup>
+    <Copy SourceFiles="@(NativePluginFile)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+    <Copy Condition="'$(Configuration)' == 'Debug'" SourceFiles="$(TargetPath);@(NativePluginFile)"
+          DestinationFolder="$(RepoRoot)app\MusicBee\Plugins" SkipUnchangedFiles="true" />
   </Target>
 
   <!-- Include additional files -->
