@@ -11,9 +11,6 @@ using FfiGen = MusicBeePlugin.Ffi.Generated;
 
 namespace MusicBeePlugin
 {
-    /// <summary>
-    ///     The MusicBee Plugin class. Used to communicate with the MusicBee API.
-    /// </summary>
 #pragma warning disable CA1001 // Types that own disposable fields should be disposable
     public partial class Plugin
 #pragma warning restore CA1001 // Types that own disposable fields should be disposable
