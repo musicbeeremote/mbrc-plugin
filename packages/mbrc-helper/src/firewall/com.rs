@@ -141,7 +141,7 @@ impl FirewallPolicy for ComPolicy {
                     continue;
                 };
 
-                found.push((name.to_string(), rule));
+                found.push((name.display().to_string(), rule));
             }
 
             Ok(found)
@@ -204,7 +204,7 @@ impl FirewallPolicy for ComPolicy {
                 enabled: rule.Enabled().map_err(map_err)?.as_bool(),
                 allows_inbound: rule.Action().map_err(map_err)? == NET_FW_ACTION_ALLOW
                     && rule.Direction().map_err(map_err)? == NET_FW_RULE_DIR_IN,
-                local_ports: rule.LocalPorts().map_err(map_err)?.to_string(),
+                local_ports: rule.LocalPorts().map_err(map_err)?.display().to_string(),
                 profiles: rule.Profiles().map_err(map_err)?,
             })
         }

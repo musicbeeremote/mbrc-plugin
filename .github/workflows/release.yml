@@ -37,6 +37,7 @@ jobs:
     outputs:
       installer: ${{ steps.package.outputs.installer }}
       zip: ${{ steps.package.outputs.zip }}
+      sbom: build/dist/musicbee_remote_${{ needs.build.outputs.version }}.cdx.json
       manifest: ${{ steps.package.outputs.manifest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,16 +87,25 @@ jobs:
           INSTALLER: ${{ needs.package.outputs.installer }}
           ZIP: ${{ needs.package.outputs.zip }}
           MANIFEST: ${{ needs.package.outputs.manifest }}
+          SBOM: ${{ needs.package.outputs.sbom }}
         run: |
           test -s "$INSTALLER"
           test -s "$ZIP"
           test -s "$MANIFEST"
+          test -s "$SBOM"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
           subject-path: |
             ${{ needs.package.outputs.installer }}
             ${{ needs.package.outputs.zip }}
             ${{ needs.package.outputs.manifest }}
+            ${{ needs.package.outputs.sbom }}
+
+      - name: Attest the plugin ZIP with its CycloneDX SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ needs.package.outputs.zip }}
+          sbom-path: ${{ needs.package.outputs.sbom }}
 
   sign:
     name: sign manifest
@@ -185,6 +195,9 @@ jobs:
           NOTES: |
             See the [CHANGELOG](https://github.com/musicbeeremote/mbrc-plugin/blob/main/CHANGELOG.md) for details.
 
+            The attached `.cdx.json` file lists plugin dependencies in CycloneDX format.
+            GitHub attestations cover the inventory and link it to the ZIP.
+
             ## MusicBee Microsoft Store version
 
             If you are using the Microsoft Store version of MusicBee, install the plugin using the zip file.
@@ -207,7 +220,7 @@ jobs:
             A hash only proves the download was not corrupted. To prove the files came
             from this project, verify a signature.
 
-            `manifest.json` lists the SHA512 of every published artifact and is signed
+            `manifest.json` lists the SHA512 of the ZIP and installer and is signed
             with the project's release key. This is what the plugin's own updater checks
             automatically; the key is built into the plugin, so it needs nothing extra.
 
@@ -238,6 +251,7 @@ jobs:
           assets=(
             "$base.exe" "$base.exe.sha512"
             "$base.zip" "$base.zip.sha512"
+            "$base.cdx.json"
             build/dist/manifest.json build/dist/manifest.json.minisig
           )
           for asset in "${assets[@]}"; do

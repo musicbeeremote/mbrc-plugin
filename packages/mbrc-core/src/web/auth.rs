@@ -657,6 +657,51 @@ mod tests {
     const LAN: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 1, 20));
 
     #[test]
+    fn redb4_pairing_survives_upgrade_and_last_seen_is_readable_after_rollback() {
+        use redb4::ReadableDatabase as _;
+
+        let dir = crate::test_dir::TestDir::new("pairing-redb4");
+        let path = dir.join(crate::store::security::SECURITY_FILE);
+        let browsers = redb4::TableDefinition::<&str, &[u8]>::new("paired_browsers");
+        let token = "existing-browser";
+        let id = PairingId::of(token);
+        let record = Record {
+            id: id.to_string(),
+            label: "Browser".into(),
+            paired_at: UnixSecs::now(),
+            last_seen: 0,
+            address: String::new(),
+        };
+        {
+            let db = redb4::Database::create(&path).unwrap();
+            let tx = db.begin_write().unwrap();
+            let bytes = rmp_serde::to_vec_named(&record).unwrap();
+            tx.open_table(browsers)
+                .unwrap()
+                .insert(id.as_str(), bytes.as_slice())
+                .unwrap();
+            tx.commit().unwrap();
+        }
+        {
+            let pairing = Pairing::default();
+            pairing.open(SecurityDb::open_alone(dir.to_str().unwrap()));
+            assert_eq!(pairing.paired_id(token, Some(LAN)), Some(id.clone()));
+        }
+        let db = redb4::Database::open(path).unwrap();
+        let tx = db.begin_read().unwrap();
+        let row = tx
+            .open_table(browsers)
+            .unwrap()
+            .get(id.as_str())
+            .unwrap()
+            .unwrap();
+        let saved: Record = rmp_serde::from_slice(row.value()).unwrap();
+        assert_eq!(saved.label, record.label);
+        assert_eq!(saved.address, LAN.to_string());
+        assert!(saved.last_seen > 0);
+    }
+
+    #[test]
     fn a_new_pairing_logged_by_debug_shows_no_token() {
         let pairing = Pairing::default();
         let paired = pairing.redeem(&pairing.new_code(), "phone", LAN).unwrap();

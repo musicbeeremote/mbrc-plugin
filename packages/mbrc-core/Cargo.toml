@@ -38,21 +38,21 @@ fast_image_resize = "=6.2.0"
 jpeg-decoder = { version = "=0.3.2", default-features = false }
 # Reads embedded artwork from a track's tags, so the cover build fetches it
 # off MusicBee's thread instead of through its API lock (#232).
-lofty = "=0.25.5"
+lofty = "=0.26.0"
 base64 = "=0.23.1"
 # Embedded key-value store backing the durable caches (album-cover index +
 # library metadata cache) in one `mbrc.redb` file. Pure Rust, no C
 # toolchain, and redb removed mmap in 2.0 so it does its own buffered/paged I/O
 # - a good fit for the 32-bit i686 target (no mmap address-space ceiling).
-redb = "=4.6.0"
+redb = "=5.0.1"
 # SHA1 for cover cache identities (album key + content hash). Not cryptographic;
 # must byte-match the C# HashingUtilities (lowercase hex). Pure Rust, i686 OK.
 sha1 = "=0.11.0"
 # OS entropy for the V6 handshake token. A predictable token would be worse than
 # no token at all, so this is not a place for a hand-rolled generator.
 getrandom = "=0.4.4"
-tracing = "=0.1.44"
-tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
+tracing = "=0.1.45"
+tracing-subscriber = { version = "=0.3.24", features = ["env-filter"] }
 # gzip for rolled log generations. `rust_backend` (miniz_oxide) is pure Rust, so
 # i686-msvc cross-compiles with no C/zlib toolchain.
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
@@ -79,7 +79,7 @@ socket2 = "=0.6.7"
 # Rust with no async-runtime dependency of its own - it runs its own daemon
 # thread - so i686-msvc stays free of a C toolchain. `logging` is left off: the
 # crate would pull in `log`, and the core's logging goes through `tracing`.
-mdns-sd = { version = "=0.22.1", default-features = false }
+mdns-sd = { version = "=0.23.0", default-features = false }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "ws", "json", "query", "matched-path"] }
 tower-http = { version = "=0.7.1", default-features = false, features = ["set-header"] }
 # Only for the SSE body's `Stream`; already in the tree under axum.
@@ -93,7 +93,7 @@ hyper = { version = "=1.13.1", default-features = false, features = ["server", "
 # plugins directory is derived rather than taken from the caller. `windows-sys`
 # and not `windows`: flat C API, no COM.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = [
+windows-sys = { version = "=0.101.0", features = [
     "Win32_Foundation",
     "Win32_System_LibraryLoader",
     # FILE_SHARE_READ: the staged helper is opened denying write and delete
@@ -131,6 +131,7 @@ csbindgen = "=1.9.8"
 syn = { version = "=3.0.10", features = ["full"] }
 
 [dev-dependencies]
+redb4 = { package = "redb", version = "=4.6.0" }
 mbrc-capture = { workspace = true }
 serde_json = { workspace = true }
 # Property-based fuzzing of the untrusted decode paths (cover artwork + settings

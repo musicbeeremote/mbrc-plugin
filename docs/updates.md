@@ -5,14 +5,34 @@ plugin checks before it applies one.
 
 ## The short version
 
-Every release publishes a `manifest.json` listing the SHA512 of each artifact and
-of each file inside the zip, plus a `manifest.json.minisig` signature over it. The
+Every release publishes a `manifest.json` listing SHA512 hashes for the installer,
+the ZIP and the three plugin binaries, plus a `manifest.json.minisig` signature over it. The
 plugin has the release public keys compiled in, so it verifies updates offline
 with no user action and nothing extra to install.
 
 A `.sha512` sidecar proves only that a download was not corrupted: whoever can
 serve a bad zip can serve a matching hash file. The signature is what proves
 origin.
+
+## Release dependency inventory
+
+The release workflow publishes `musicbee_remote_<version>.cdx.json` alongside
+the ZIP. This CycloneDX 1.6 SBOM records SHA256 hashes of the three staged
+binaries, the Windows x86 Cargo runtime graph for the core and helper, NuGet
+runtime assemblies selected for the plugin, and the production pnpm graph
+for the embedded web app. The graph describes resolved inputs. Bundling and
+linking may remove unused code. The inventory excludes the installer tooling,
+test projects, CLI and API debugger.
+
+GitHub build provenance covers the inventory itself. A separate SBOM
+attestation binds the inventory to the ZIP. The updater continues to use the
+signed manifest. Nightly artifacts include the inventory without attestations.
+
+To verify a downloaded inventory, replace the version in this command.
+
+```sh
+gh attestation verify musicbee_remote_1.5.0.cdx.json --repo musicbeeremote/mbrc-plugin
+```
 
 ## Manifest schema
 

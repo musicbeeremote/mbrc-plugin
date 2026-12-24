@@ -1,13 +1,5 @@
 name: supply-chain
 
-# Advisories, licences, duplicate versions and source registries, over both
-# Cargo workspaces. The api-debugger is excluded from the root workspace and
-# resolves its own graph, so a single run would miss most of its dependencies.
-#
-# This overlaps Dependabot without replacing it, in both directions: cargo-deny
-# reads the RustSec database and filters by build target, so it catches Rust
-# advisories Dependabot has not mirrored and skips crates that never compile for
-# Windows; Dependabot covers the npm lockfile, which cargo-deny cannot see.
 on:
   pull_request:
   push:
@@ -80,3 +72,38 @@ jobs:
       # unused; those are recorded per crate under
       # `[package.metadata.cargo-machete]`.
       - uses: bnjbvr/cargo-machete@431e75731b681a69a4cfdeb1315b505778bb5c70 # v0.10.1
+
+  npm:
+    name: pnpm audit (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [packages/web-app, tools/api-debugger]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: ${{ matrix.project }}/package.json
+      - run: pnpm audit
+        working-directory: ${{ matrix.project }}
+
+  nuget:
+    name: NuGet audit including transitive packages
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: >-
+          msbuild MBRC.sln /t:Restore /p:RestoreLockedMode=true
+          /p:NuGetAudit=true /p:NuGetAuditMode=all /p:NuGetAuditLevel=low
+          "/warnAsError:NU1900;NU1901;NU1902;NU1903;NU1904;NU1905"

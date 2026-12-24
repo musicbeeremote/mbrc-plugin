@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use redb::Durability;
+use redb::{Durability, ReadableTable};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 

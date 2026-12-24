@@ -6,7 +6,6 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using MessagePack;
-using MessagePack.Resolvers;
 using MusicBeePlugin;
 using MusicBeePlugin.Ffi;
 using MusicBeePlugin.Ffi.Generated;
@@ -70,7 +69,6 @@ namespace MusicBeeRemote.Core.Tests.Ffi
         /// </summary>
         private static IEnumerable<byte[]> Payloads()
         {
-            var options = MessagePackSerializerOptions.Standard.WithResolver(ContractlessStandardResolver.Instance);
             foreach (var value in new object[] { "x", "3", true, false, 1 })
             {
                 var fields = new Dictionary<string, object>
@@ -101,7 +99,7 @@ namespace MusicBeeRemote.Core.Tests.Ffi
                     ["field"] = 46,
                     ["fields"] = new[] { 46 },
                 };
-                yield return MessagePackSerializer.Serialize(fields, options);
+                yield return Msgpack.Serialize(fields);
             }
         }
 

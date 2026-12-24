@@ -19,7 +19,3 @@ strictDepBuilds: true
 
 # Never silently accept a version downgrade.
 trustPolicy: no-downgrade
-
-# The only dependency permitted to run its install script.
-allowBuilds:
-  esbuild: true

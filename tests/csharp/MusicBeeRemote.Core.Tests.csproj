@@ -30,11 +30,13 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+    <PackageReference Include="System.Text.Json" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="AwesomeAssertions" />
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\golden\ffi-move.msgpack" Link="ffi-move.msgpack" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\packages\plugin\mbrc-plugin.csproj" />
   </ItemGroup>
 

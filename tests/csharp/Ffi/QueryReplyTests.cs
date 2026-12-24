@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using AwesomeAssertions;
 using MusicBeePlugin.Ffi;
@@ -13,6 +14,17 @@ namespace MusicBeeRemote.Core.Tests.Ffi
     /// </summary>
     public class QueryReplyTests
     {
+        [Fact]
+        public void RustMoveParametersKeepTheirNamedFieldsAcrossTheManagedBoundary()
+        {
+            byte[] bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "ffi-move.msgpack"));
+            var move = Msgpack.Deserialize<MoveParams>(bytes);
+
+            move.@from.Should().Be(0);
+            move.to.Should().Be(300);
+            QueryReply.Of(move).Pack().Should().Equal(bytes);
+        }
+
         [Fact]
         public void Of_RefusesALazySequence()
         {
@@ -30,8 +42,7 @@ namespace MusicBeeRemote.Core.Tests.Ffi
         {
             var paths = new List<string> { "a.mp3", "b.mp3" };
 
-            MessagePack.MessagePackSerializer.Deserialize<List<string>>(
-                    QueryReply.Of(paths).Pack(), cancellationToken: TestContext.Current.CancellationToken)
+            Msgpack.Deserialize<List<string>>(QueryReply.Of(paths).Pack())
                 .Should().Equal(paths);
         }
 

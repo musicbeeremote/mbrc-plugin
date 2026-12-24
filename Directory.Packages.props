@@ -8,12 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Runtime / shared. MessagePack is the load-bearing FFI serializer (dynamic
-         formatter emit on net48 + Costura). v3.x targets net472/netstandard2.0, so
-         it stays net48-compatible; the contractless resolver + Serialize/Deserialize
-         surface is unchanged from 2.5.x. Needs a live FFI round-trip smoke test in
-         MusicBee to confirm the merged single-DLL still deserializes core payloads. -->
-    <PackageVersion Include="MessagePack" Version="3.1.12" />
+    <PackageVersion Include="MessagePack" Version="4.1.1" />
 
     <!-- Plugin packaging (Costura embeds managed deps into mb_remote.dll) -->
     <PackageVersion Include="Costura.Fody" Version="6.2.0" />
@@ -37,6 +32,7 @@
          points `dotnet test` at that runner. -->
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
   </ItemGroup>

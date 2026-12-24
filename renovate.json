@@ -10,12 +10,14 @@
   "vulnerabilityAlerts": {
     "minimumReleaseAge": null,
     "dependencyDashboardApproval": true,
+    "dependencyDashboardCategory": "Security fixes",
     "addLabels": ["security"]
   },
   "dependencyDashboard": {
     "enabled": true
   },
   "dependencyDashboardApproval": true,
+  "configMigration": false,
   "automerge": false,
   "rangeStrategy": "pin",
   "minimumReleaseAge": "7 days",
@@ -24,11 +26,6 @@
   "prHourlyLimit": 2,
   "labels": ["dependencies"],
   "packageRules": [
-    {
-      "description": "Group all Avalonia UI packages (must move in lockstep)",
-      "matchPackageNames": ["/^Avalonia/"],
-      "groupName": "Avalonia"
-    },
     {
       "description": "Group test/dev dependencies",
       "matchPackageNames": [
