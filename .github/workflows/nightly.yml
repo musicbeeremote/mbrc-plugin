@@ -93,5 +93,6 @@ jobs:
           path: |
             build/dist/*.exe
             build/dist/*.zip
+            build/dist/*.cdx.json
             build/dist/*.sha512
           retention-days: 7

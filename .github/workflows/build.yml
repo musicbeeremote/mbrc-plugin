@@ -258,6 +258,13 @@ jobs:
           cp LICENSE build/dist/MBRC_LICENSE.txt
           cp installer/README.txt build/dist/MBRC_README.txt
 
+      - name: Inventory production web dependencies
+        working-directory: packages/web-app
+        run: pnpm sbom --prod --lockfile-only --sbom-format cyclonedx --sbom-spec-version 1.6 --out ../../build/web.cdx.json
+
+      - name: Generate the plugin CycloneDX SBOM
+        run: python tools/release_sbom.py "$env:MBRC_VERSION"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.artifact-name }}
