@@ -37,7 +37,7 @@ mbrc-buildinfo.workspace = true
 # graph -- Cargo dependencies are per-crate, not per-target. Nothing depends on
 # this crate, so mbrc_core.dll does not grow.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "=0.62.2", features = [
+windows = { version = "=0.101.0", features = [
     "Win32_System_Threading",
     # GetCurrentPackageFamilyName: the helper records whether it is running
     # inside a package container, because a helper that broke out of one logs to

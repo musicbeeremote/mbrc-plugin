@@ -872,7 +872,7 @@ mod windows {
     pub fn sleep() -> Result<(), String> {
         enable_shutdown_privilege()?;
         // SAFETY: no pointers; sleep, not hibernate, not forced, wake events left on.
-        if unsafe { SetSuspendState(false, false, false) } {
+        if unsafe { SetSuspendState(0, 0, 0) } != 0 {
             Ok(())
         } else {
             Err(format!("Windows refused to sleep ({})", last_error()))
