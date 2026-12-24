@@ -36,6 +36,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\golden\ffi-move.msgpack" Link="ffi-move.msgpack" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\packages\plugin\mbrc-plugin.csproj" />
   </ItemGroup>
 

@@ -65,3 +65,12 @@ proptest! {
         );
     }
 }
+
+#[test]
+fn managed_move_fixture_matches_the_rust_named_map() {
+    let bytes = include_bytes!("../../../tests/golden/ffi-move.msgpack");
+    let params = MoveParams { from: 0, to: 300 };
+    assert_eq!(rmp_serde::to_vec_named(&params).unwrap(), bytes);
+    let decoded: MoveParams = rmp_serde::from_slice(bytes).unwrap();
+    assert_eq!((decoded.from, decoded.to), (params.from, params.to));
+}
