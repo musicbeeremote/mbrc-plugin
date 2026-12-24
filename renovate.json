@@ -27,6 +27,12 @@
   "labels": ["dependencies"],
   "packageRules": [
     {
+      "description": "Keep the redb4 test alias on the 4.x release line for upgrade and rollback tests",
+      "matchManagers": ["cargo"],
+      "matchDepNames": ["redb4"],
+      "allowedVersions": "<5"
+    },
+    {
       "description": "Group test/dev dependencies",
       "matchPackageNames": [
         "xunit.v3",
