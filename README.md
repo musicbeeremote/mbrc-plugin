@@ -33,7 +33,8 @@
 * [Reporting a Problem](#reporting-a-problem)
 * [Installation](#installation)
 * [Getting Started](#getting-started)
-  * [Prerequisites](#prerequisites)
+  * [Minimum Windows build setup](#minimum-windows-build-setup)
+  * [First build](#first-build)
 * [Usage](#usage)
 * [Contributing](#contributing)
 * [Building](#building)
@@ -162,37 +163,48 @@ the next time it starts, so the folder is only fully clear after a restart.
 
 ## Getting Started
 
-As a developer there are a few steps you need to follow to get started:
+### Minimum Windows build setup
 
-### Prerequisites
+You can build the x86 plugin from PowerShell with standalone Build Tools.
+The Visual Studio IDE is optional. You only need MusicBee for live testing.
 
-* [Visual Studio 2026 Community](https://visualstudio.microsoft.com/vs/community/) or Build Tools with MSBuild 18.11 or later
-* The [.NET SDK](https://dotnet.microsoft.com/download/dotnet/11.0) pinned in [global.json](global.json)
-* [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) SDK
-* [Rust](https://rustup.rs/) with the 32-bit Windows target - the core and the
-  helper are Rust, and the plugin is x86, so they must be built for
-  `i686-pc-windows-msvc`:
+1. Install [Build Tools for Visual Studio 2026](https://visualstudio.microsoft.com/downloads/).
+   In **Individual components**, select the following and accept any required dependencies.
+   * MSBuild 18.11 or later
+   * MSVC Build Tools for x64/x86 (Latest) and a Windows SDK
+   * .NET Framework 4.8 SDK and .NET Framework 4.8 targeting pack
+2. Install the [.NET SDK](https://dotnet.microsoft.com/download/dotnet/11.0) pinned in
+   [global.json](global.json). This runs the build tools. MusicBee still loads a
+   .NET Framework 4.8 plugin.
+3. Install [Git for Windows](https://git-scm.com/download/win), [rustup](https://rustup.rs/)
+   with the MSVC host, and [Node.js](https://nodejs.org/en/download) matching
+   [packages/web-app/.nvmrc](packages/web-app/.nvmrc). The Rust core embeds the web app,
+   so every full build needs Node.js and pnpm.
 
-  ```bash
-  rustup target add i686-pc-windows-msvc
-  ```
+### First build
 
-  The toolchain version itself is pinned by `rust-toolchain.toml`, so rustup
-  fetches the right one on the first build.
-* [MusicBee](http://getmusicbee.com/) installed (for testing)
+Open a new PowerShell window. Skip the first two commands if you are already in the repository root.
+Run the remaining commands from its root so the SDK and Rust version pins apply.
 
-After getting the basic environment setup you just need to clone the project from command line:
-
-```bash
+```powershell
 git clone https://github.com/musicbeeremote/mbrc-plugin.git
+Set-Location mbrc-plugin
+dotnet --version
+rustup show active-toolchain
+rustup target list --installed
+node --version
+$pnpm = (Get-Content .\packages\web-app\package.json -Raw | ConvertFrom-Json).packageManager
+npm install --global $pnpm
+pnpm --version
+.\build.ps1
+Get-ChildItem .\build\bin\plugin\Release\net48
 ```
 
-or you could use your visual Git interface to clone the repository.
-
-### Installation
-
-After cloning the project you can go and open the `MBRC.sln` solution in `Visual Studio`. The first
-thing you need to do is to restore the `NuGet` dependencies so that you can start build the solution.
+Rustup reads [rust-toolchain.toml](rust-toolchain.toml) and installs the pinned
+toolchain and `i686-pc-windows-msvc` target. If you already have the pinned pnpm
+version, skip the global install. The build script restores dependencies and stages
+`mb_remote.dll`, `mbrc_core.dll` and `mbrc-helper.exe` together. See [Building](#building)
+for debug builds and other entry points.
 
 ## Usage
 
