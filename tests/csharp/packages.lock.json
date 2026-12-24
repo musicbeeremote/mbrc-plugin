@@ -343,7 +343,8 @@
       "mb_remote": {
         "type": "Project",
         "dependencies": {
-          "MessagePack": "[4.1.1, )"
+          "MessagePack": "[4.1.1, )",
+          "System.Text.Json": "[11.0.1, )"
         }
       },
       "MessagePack": {
