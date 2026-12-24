@@ -835,7 +835,8 @@ dependencies = [
  "memory-stats",
  "proptest",
  "qrcodegen",
- "redb",
+ "redb 4.6.0",
+ "redb 5.0.1",
  "rmp-serde",
  "rust-embed",
  "serde",
@@ -1236,6 +1237,15 @@ name = "redb"
 version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "096b1dd5ec053c9c2a5a26a93aafeadf73ebcb710ea54dc3151f17a8e20535ef"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "redb"
+version = "5.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef6032b210f6fbd634cb44e40f960d25b7b48f93f7e6a7d4b4e30692f5c7717c"
 dependencies = [
  "libc",
 ]

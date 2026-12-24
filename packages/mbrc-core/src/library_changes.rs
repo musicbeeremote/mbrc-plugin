@@ -271,12 +271,12 @@ impl ChangeLog {
 
                 let total = match from {
                     ReadFrom::Start => live,
-                    ReadFrom::Since(_) => log.range::<(u64, &str)>((lower, upper))?.count() as u64,
+                    ReadFrom::Since(_) => log.range((lower, upper))?.count() as u64,
                     ReadFrom::Resume(c) => c.total,
                 };
                 let mut changes = Vec::new();
                 let mut more = false;
-                for row in log.range::<(u64, &str)>((lower, upper))? {
+                for row in log.range((lower, upper))? {
                     let (key, live) = row?;
                     let (generation, src) = key.value();
                     let live = live.value();

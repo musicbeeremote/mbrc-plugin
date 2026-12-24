@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use redb::{
     Builder, Database, DatabaseError, Durability, Key, ReadOnlyTable, ReadTransaction,
-    ReadableDatabase, TableDefinition, Value, WriteTransaction,
+    ReadableDatabase, ReadableTable, TableDefinition, Value, WriteTransaction,
 };
 
 /// Opens `table` to read, or `None` when nothing was ever written to it.
@@ -394,6 +394,37 @@ mod tests {
 
     fn temp_dir(name: &str) -> crate::test_dir::TestDir {
         crate::test_dir::TestDir::new(&format!("store-{name}"))
+    }
+
+    #[test]
+    fn redb4_track_sort_index_survives_upgrade_and_rollback() {
+        use redb4::ReadableDatabase as _;
+
+        let dir = temp_dir("redb4-index");
+        let path = dir.join(CACHE_FILE);
+        let index = redb4::TableDefinition::<(&str, u32), &str>::new("track_sort");
+        {
+            let db = redb4::Database::create(&path).unwrap();
+            let tx = db.begin_write().unwrap();
+            tx.open_table(index)
+                .unwrap()
+                .insert(("title", 0), "a.mp3")
+                .unwrap();
+            tx.commit().unwrap();
+        }
+        {
+            let db = Db::open(dir.to_str().unwrap());
+            db.write(Durability::Immediate, |tx| {
+                let mut table = tx.open_table(TRACK_SORT)?;
+                assert_eq!(table.get(("title", 0))?.unwrap().value(), "a.mp3");
+                table.insert(("title", 1), "b.mp3")?;
+                Ok(())
+            });
+        }
+        let db = redb4::Database::open(path).unwrap();
+        let tx = db.begin_read().unwrap();
+        let table = tx.open_table(index).unwrap();
+        assert_eq!(table.get(("title", 1)).unwrap().unwrap().value(), "b.mp3");
     }
 
     #[test]

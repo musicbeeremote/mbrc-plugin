@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use redb::Durability;
+use redb::{Durability, ReadableTable};
 
 use super::{CachedTags, MetadataCache};
 use crate::store::TRACK_SORT;

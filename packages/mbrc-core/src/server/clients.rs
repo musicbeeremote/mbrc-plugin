@@ -197,7 +197,7 @@ impl ClientIdentities {
                     Err(_) => return Ok(Vec::new()),
                 };
                 let mut out = Vec::new();
-                for entry in table.range::<&str>(..)? {
+                for entry in table.range(..)? {
                     let (id, value) = entry?;
                     if let Ok(record) = rmp_serde::from_slice::<Record>(value.value()) {
                         out.push(KnownApp {
@@ -226,7 +226,7 @@ fn prune(txn: &redb::WriteTransaction, now: UnixMillis) -> Result<(), redb::Erro
     let mut table = txn.open_table(CLIENT_IDENTITIES)?;
     let mut live: Vec<(String, UnixMillis)> = Vec::new();
     let mut expired: Vec<String> = Vec::new();
-    for entry in table.range::<&str>(..)? {
+    for entry in table.range(..)? {
         let (id, value) = entry?;
         let id = id.value().to_owned();
         match rmp_serde::from_slice::<Record>(value.value()) {

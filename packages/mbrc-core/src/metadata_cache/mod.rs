@@ -31,7 +31,7 @@ mod track_index;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use redb::Durability;
+use redb::{Durability, ReadableTable};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
