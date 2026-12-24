@@ -28,26 +28,30 @@ def add_rust(components, edges, binary, package):
         ],
         text=True,
     )
+    inventory = {binary}
     parents = [binary]
     for line in tree.splitlines():
         depth, name, version, license_name = re.fullmatch(
             r"(\d+)([\w-]+) v(\S+)[^|]*\|(.*)", line.removesuffix(" (*)")
         ).groups()
         depth = int(depth)
-        ref = f"pkg:cargo/{name}@{version}"
+        local = name.startswith("mbrc-")
+        ref = f"{binary}:{name}@{version}" if local else f"pkg:cargo/{name}@{version}"
         component = {
             "type": "library",
             "name": name,
             "version": version,
             "bom-ref": ref,
         }
-        if not name.startswith("mbrc-"):
+        if not local:
             component["purl"] = ref
         if license_name:
             component["licenses"] = [{"license": {"name": license_name}}]
         components[ref] = component
+        inventory.add(ref)
         edges[parents[depth]].add(ref)
         parents[depth + 1 :] = [ref]
+    return inventory
 
 
 def add_managed(components, edges):
@@ -78,12 +82,7 @@ def add_managed(components, edges):
                 edges["mb_remote.dll"].add(runtime[name])
 
 
-def validate(bom):
-    root = bom["metadata"]["component"]["bom-ref"]
-    refs = {item["bom-ref"] for item in bom["components"]} | {root}
-    graph = {edge["ref"]: edge["dependsOn"] for edge in bom["dependencies"]}
-    if len(refs) != len(bom["components"]) + 1 or refs != graph.keys():
-        raise ValueError("Invalid component references")
+def reachable(graph, root):
     seen = set()
     pending = [root]
     while pending:
@@ -91,6 +90,16 @@ def validate(bom):
         if ref not in seen:
             seen.add(ref)
             pending.extend(graph[ref])
+    return seen
+
+
+def validate(bom):
+    root = bom["metadata"]["component"]["bom-ref"]
+    refs = {item["bom-ref"] for item in bom["components"]} | {root}
+    graph = {edge["ref"]: edge["dependsOn"] for edge in bom["dependencies"]}
+    if len(refs) != len(bom["components"]) + 1 or refs != graph.keys():
+        raise ValueError("Invalid component references")
+    seen = reachable(graph, root)
     if seen != refs:
         raise ValueError(f"Unreachable components: {refs - seen}")
     for ecosystem in ("cargo", "nuget", "npm"):
@@ -126,9 +135,16 @@ def generate(version, web, dist):
             "hashes": [{"alg": "SHA-256", "content": digest}],
         }
         edges[root].add(binary)
+    packages = {"mbrc_core.dll": "mbrc-core", "mbrc-helper.exe": "mbrc-helper"}
+    inventories = {
+        binary: add_rust(components, edges, binary, package)
+        for binary, package in packages.items()
+    }
+    for binary, expected in inventories.items():
+        differences = reachable(edges, binary) ^ expected
+        if differences:
+            raise ValueError(f"Cargo inventory mismatch for {binary}: {differences}")
     edges["mbrc_core.dll"].add(web_app["bom-ref"])
-    add_rust(components, edges, "mbrc_core.dll", "mbrc-core")
-    add_rust(components, edges, "mbrc-helper.exe", "mbrc-helper")
     add_managed(components, edges)
     bom["components"] = list(components.values())
     bom["dependencies"] = [
