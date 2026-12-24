@@ -8,9 +8,6 @@
     values (addresses, cache counts, update status) read as unavailable. A page
     that scrolls at any scale fails the run.
 
-    Build the solution first (build-msbuild.ps1 or build.ps1) in the same
-    configuration; this script does not build.
-
 .PARAMETER Configuration
     Which test build to run: Release (default) or Debug.
 
@@ -41,7 +38,7 @@ $ErrorActionPreference = 'Stop'
 
 $runner = Join-Path $PSScriptRoot "..\build\bin\tests\$Configuration\net48\MusicBeeRemote.Core.Tests.exe"
 if (-not (Test-Path $runner)) {
-    throw "No $Configuration test build at $runner. Run .\build-msbuild.ps1 -Configuration $Configuration first."
+    throw "No $Configuration test build at $runner. Run .\build.ps1 -Configuration $Configuration first."
 }
 
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)

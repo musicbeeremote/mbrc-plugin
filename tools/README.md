@@ -20,6 +20,6 @@ Renders every settings page and setup-wizard step to PNG without MusicBee, at
 solution first; live values read as unavailable because the core never starts.
 
 ```powershell
-.\build-msbuild.ps1 -Configuration Release
+.\build.ps1 -Configuration Release
 .\tools\render-ui.ps1
 ```
