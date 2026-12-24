@@ -24,6 +24,7 @@ describe('playlist segments', () => {
 describe('browsing the playlist tree', () => {
   it('shows the top folders and the playlists at the root', () => {
     const root = browsePlaylists(LIBRARY, [])
+
     expect(root.folders).toStrictEqual(['tracks', 'mixes'])
     expect(root.playlists.map(playlistLabel)).toStrictEqual(['Playlist'])
   })
@@ -31,12 +32,14 @@ describe('browsing the playlist tree', () => {
   // A folder holds both: the folders below it and the playlists directly in it.
   it('shows a folder that holds both a subfolder and a playlist', () => {
     const tracks = browsePlaylists(LIBRARY, ['tracks'])
+
     expect(tracks.folders).toStrictEqual(['subplaylst'])
     expect(tracks.playlists.map(playlistLabel)).toStrictEqual(['Loose'])
   })
 
   it('reaches the playlists at the bottom of a nested folder', () => {
     const nested = browsePlaylists(LIBRARY, ['tracks', 'subplaylst'])
+
     expect(nested.folders).toStrictEqual([])
     expect(nested.playlists.map(playlistLabel)).toStrictEqual(['Caraven', 'Deeper'])
   })
@@ -47,6 +50,7 @@ describe('browsing the playlist tree', () => {
       [entry(String.raw`a\1`), entry(String.raw`a\2`), entry(String.raw`a\3`)],
       [],
     )
+
     expect(many.folders).toStrictEqual(['a'])
   })
 

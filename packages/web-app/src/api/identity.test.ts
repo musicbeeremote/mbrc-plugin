@@ -29,13 +29,16 @@ describe('the identity token', () => {
     first.connect()
     const opening = FakeSocket.last as FakeSocket
     opening.open()
+
     expect(JSON.parse(opening.sent[0]).data).not.toHaveProperty('client_token')
+
     opening.receive({ id: 0, kind: 'response', data: { client_token: 'issued-1' } })
 
     const second = new V6Client()
     second.connect()
     const again = FakeSocket.last as FakeSocket
     again.open()
+
     expect(JSON.parse(again.sent[0]).data.client_token).toBe('issued-1')
   })
 
@@ -67,6 +70,7 @@ describe('the identity token', () => {
     // The reconnect the closing socket schedules is what carries the new id.
     const timeout = vi.spyOn(window, 'setTimeout').mockReturnValue(0 as never)
     socket.fire('close', {})
+
     expect(timeout).toHaveBeenCalledWith(expect.any(Function), 500)
   })
 })

@@ -28,6 +28,7 @@ describe('the accent taken from cover art', () => {
     ['blue', flat([0, 0, 255]), 264],
   ])('follows the hue of %s art', (_name, pixels, expected) => {
     const accent = accentFromPixels(pixels)
+
     expect(accent).not.toBeNull()
     expect(accent?.hue).toBeCloseTo(expected, -1)
   })
@@ -37,6 +38,7 @@ describe('the accent taken from cover art', () => {
   // a flat mean would return the grey.
   it('takes its hue from the coloured part of a mostly grey sleeve', () => {
     const accent = accentFromPixels(mix(flat([128, 128, 128], { alpha: 255, count: 60 }), flat([0, 0, 255], { alpha: 255, count: 4 })))
+
     expect(accent?.hue).toBeCloseTo(264, -1)
   })
 

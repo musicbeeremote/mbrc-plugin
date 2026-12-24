@@ -13,7 +13,9 @@ describe('a swipe on the mini player', () => {
 
     swipe.start(at(100, 500))
     swipe.move(at(100, 440))
+
     expect(swipe.offset.value).toBe(-60)
+
     swipe.end()
 
     expect(up).toHaveBeenCalledTimes(1)

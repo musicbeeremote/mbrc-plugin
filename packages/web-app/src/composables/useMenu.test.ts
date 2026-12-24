@@ -65,6 +65,7 @@ describe('a menu on the keyboard', () => {
   it('puts focus on the first item when it opens', async () => {
     const menu = setUp()
     await menu.openMenu()
+
     expect(menu.focused()).toBe('First')
   })
 
@@ -73,12 +74,19 @@ describe('a menu on the keyboard', () => {
     await menu.openMenu()
 
     await menu.press('ArrowDown')
+
     expect(menu.focused()).toBe('Second')
+
     await menu.press('ArrowDown')
+
     expect(menu.focused()).toBe('Last')
+
     await menu.press('ArrowDown')
+
     expect(menu.focused()).toBe('First')
+
     await menu.press('ArrowUp')
+
     expect(menu.focused()).toBe('Last')
   })
 
@@ -87,8 +95,11 @@ describe('a menu on the keyboard', () => {
     await menu.openMenu()
 
     await menu.press('End')
+
     expect(menu.focused()).toBe('Last')
+
     await menu.press('Home')
+
     expect(menu.focused()).toBe('First')
   })
 
@@ -142,6 +153,7 @@ describe('a menu on the keyboard', () => {
   it('moves focus in when its items arrive after it opened', async () => {
     const menu = setUp([])
     await menu.openMenu()
+
     expect(document.activeElement?.id).toBe('trigger')
 
     menu.shown.value = ['Speakers']

@@ -27,7 +27,9 @@ describe('pagedList', () => {
     pending[0].settle(page(0, 2, 4))
     await first
     const second = list.load(true)
+
     expect(pending[1].offset).toBe(2)
+
     pending[1].settle(page(2, 2, 4))
     await second
 

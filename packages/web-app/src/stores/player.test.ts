@@ -47,11 +47,14 @@ describe('the volume readout', () => {
     player.volume = 80
 
     expect(player.shownVolume).toBe(80)
+
     await player.setMuted(true)
+
     expect(player.shownVolume).toBe(0)
 
     call.mockResolvedValue({ muted: false })
     await player.setMuted(false)
+
     // The level survives the mute rather than being turned down to reach it.
     expect(player.shownVolume).toBe(80)
   })
@@ -71,6 +74,7 @@ describe('the rating', () => {
     const player = usePlayerStore()
     const stale = new OpError({ code: ErrorCode.StaleTrack, message: 'changed' })
     call.mockRejectedValueOnce(stale).mockResolvedValueOnce({ track: { src: 'next', rating: 2 } })
+
     await expect(edit()).rejects.toBe(stale)
     expect(ops()).toStrictEqual([op, 'now_playing_state'])
     expect(player.track?.src).toBe('next')
@@ -85,6 +89,7 @@ describe('the rating', () => {
     })
     call.mockResolvedValueOnce({ track: { src: 'next', rating: 2 } })
     await player.setRating(4)
+
     expect(player.rating).toBe(2)
   })
 
@@ -144,6 +149,7 @@ describe('the track panels', () => {
     call.mockResolvedValue({ position_ms: 0, duration_ms: 0, track: null, list_order: null })
 
     await player.refreshNowPlaying()
+
     expect(ops()).not.toContain('now_playing_details')
   })
 
@@ -154,6 +160,7 @@ describe('the track panels', () => {
     call.mockResolvedValue({ type: LyricsType.Plain, lines: [{ text: 'hello' }] })
 
     await player.refreshAll()
+
     expect(ops()).toContain('now_playing_lyrics')
     expect(player.lyrics.lines).toHaveLength(1)
   })
@@ -172,6 +179,7 @@ describe('the track panels', () => {
 
   it('starts with no lyrics rather than an empty synced set', () => {
     const player = usePlayerStore()
+
     expect(player.lyrics.type).toBe(LyricsType.None)
     expect(player.details).toBeNull()
   })
@@ -191,6 +199,7 @@ describe('love and ban', () => {
     })
 
     await player.refreshNowPlaying()
+
     expect(player.lastfm).toBe('love')
   })
 
@@ -226,6 +235,7 @@ describe('scrobbling', () => {
     })
 
     await player.refreshStatus()
+
     expect(player.scrobbling).toBe(true)
   })
 
@@ -250,6 +260,7 @@ describe('scrobbling', () => {
     const player = usePlayerStore()
     call.mockRejectedValue(new OpError({ code: ErrorCode.Unavailable, message: 'no account' }))
     await player.setScrobbling(true)
+
     expect(player.scrobblingRefusal).toBe('no account')
 
     call.mockResolvedValue({ stop_after_current: true, scrobbling: true })
@@ -268,6 +279,7 @@ describe('the elapsed clock', () => {
     player.positionMs = 900
 
     player.advance(250)
+
     expect(player.positionMs).toBe(1000)
   })
 
@@ -281,6 +293,7 @@ describe('the elapsed clock', () => {
 
     player.advance(250)
     player.advance(250)
+
     expect(player.positionMs).toBe(5500)
   })
 
@@ -291,6 +304,7 @@ describe('the elapsed clock', () => {
     player.positionMs = 5000
 
     player.advance(250)
+
     expect(player.positionMs).toBe(5000)
   })
 })

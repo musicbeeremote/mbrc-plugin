@@ -23,12 +23,15 @@ describe('the keepalive', () => {
     const pings = (): number => socket.sent.filter((f) => JSON.parse(f).op === 'ping').length
 
     vi.advanceTimersByTime(4000)
+
     expect(pings()).toBe(2)
     expect(JSON.parse(socket.sent.at(-1) as string).id).toBeGreaterThan(0)
 
     client.disconnect()
     vi.advanceTimersByTime(10_000)
+
     expect(pings()).toBe(2)
+
     vi.useRealTimers()
   })
 })

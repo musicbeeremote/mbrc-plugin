@@ -11,8 +11,11 @@ describe('picking rows', () => {
   it('toggles a row on and off', () => {
     const selection = useQueueSelection(rowsOf(0, 1, 2), ref(1), ref(''))
     selection.toggle(1)
+
     expect(selection.orders.value).toStrictEqual([1])
+
     selection.toggle(1)
+
     expect(selection.count.value).toBe(0)
   })
 
@@ -20,18 +23,21 @@ describe('picking rows', () => {
     const selection = useQueueSelection(rowsOf(0, 1, 2, 3, 4), ref(1), ref(''))
     selection.toggle(3)
     selection.toggle(1, true)
+
     expect(new Set(selection.orders.value)).toStrictEqual(new Set([1, 2, 3]))
   })
 
   it('treats an extend with nothing toggled yet as a plain toggle', () => {
     const selection = useQueueSelection(rowsOf(0, 1, 2), ref(1), ref(''))
     selection.toggle(2, true)
+
     expect(selection.orders.value).toStrictEqual([2])
   })
 
   it('selects every row shown', () => {
     const selection = useQueueSelection(rowsOf(4, 5), ref(1), ref(''))
     selection.selectAll()
+
     expect(selection.allPicked.value).toBe(true)
     expect(selection.count.value).toBe(2)
   })
@@ -62,6 +68,7 @@ describe('a queue that moves', () => {
     await nextTick()
 
     selection.toggle(3, true)
+
     expect(selection.orders.value).toStrictEqual([3])
   })
 })
@@ -87,6 +94,7 @@ describe('leaving select mode', () => {
     selection.start()
     selection.toggle(1)
     selection.stop()
+
     expect(selection.active.value).toBe(false)
     expect(selection.count.value).toBe(0)
   })

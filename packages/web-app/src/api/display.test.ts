@@ -39,6 +39,7 @@ describe('nowPlayingCoverUrl', () => {
   // from it: this route renders the source artwork at the size the pane wants.
   it('asks the now-playing route rather than the album cache', () => {
     const url = nowPlayingCoverUrl('da39a3ee5e6b4b0d3255bfef95601890afd80709')
+
     expect(url).toBe(
       '/api/cover/now-playing?v=da39a3ee5e6b4b0d3255bfef95601890afd80709',
     )
@@ -109,8 +110,10 @@ describe('placeholderHue', () => {
   // The same artist must be the same colour in the queue and in the library.
   it('is stable for a name and within the colour wheel', () => {
     expect(placeholderHue('Dontknower')).toBe(placeholderHue('Dontknower'))
+
     for (const name of ['', 'a', 'Dibby Dougherty', 'Ñengo Flow']) {
       const hue = placeholderHue(name)
+
       expect(hue).toBeGreaterThanOrEqual(0)
       expect(hue).toBeLessThan(360)
     }
@@ -118,6 +121,7 @@ describe('placeholderHue', () => {
 
   it('spreads different names apart', () => {
     const names = ['Dibby Dougherty', 'Dontknower', 'GusGus', 'Moonbeam', 'Apparat']
+
     expect(new Set(names.map((name) => placeholderHue(name))).size).toBe(names.length)
   })
 })

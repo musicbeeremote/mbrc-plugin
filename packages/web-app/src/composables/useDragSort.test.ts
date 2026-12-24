@@ -45,9 +45,11 @@ describe('dragging a row to a new place', () => {
 
     drag.start(1, pointer(0))
     drag.move(pointer(ROW * 2))
+
     expect(drag.to.value).toBe(3)
 
     drag.drop()
+
     expect(onDrop).toHaveBeenCalledWith(1, 3)
   })
 
@@ -82,9 +84,11 @@ describe('dragging a row to a new place', () => {
 
     drag.start(0, pointer(0))
     drag.move(pointer(-ROW * 4))
+
     expect(drag.to.value).toBe(0)
 
     drag.move(pointer(ROW * 9))
+
     expect(drag.to.value).toBe(2)
   })
 
@@ -211,6 +215,7 @@ describe('moving a row from the keyboard', () => {
     await nextTick()
 
     const reread = [...document.querySelectorAll<HTMLElement>('[data-drag-handle]')]
+
     expect(document.activeElement).toBe(handleAt(reread, 3))
     expect(onSettled).toHaveBeenCalledWith(4, 5)
   })

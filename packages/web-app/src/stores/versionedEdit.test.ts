@@ -23,6 +23,7 @@ describe('sendVersioned', () => {
     const sent = sendVersioned(async () => {
       throw new OpError({ code: ErrorCode.StaleList, message: 'moved' })
     }, o)
+
     await expect(sent).resolves.toBe(false)
     expect(o.seen).toStrictEqual(['reread', 'stale'])
   })
@@ -33,12 +34,14 @@ describe('sendVersioned', () => {
     const sent = sendVersioned(async () => {
       throw new OpError({ code: ErrorCode.Unavailable, message: 'host' })
     }, o)
+
     await expect(sent).resolves.toBe(false)
     expect(o.seen).toStrictEqual(['failure'])
   })
 
   it('leaves the list alone when the edit went through', async () => {
     const o = outcome()
+
     await expect(sendVersioned(async () => undefined, o)).resolves.toBe(true)
     expect(o.reread).not.toHaveBeenCalled()
   })

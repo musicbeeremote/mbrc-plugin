@@ -48,6 +48,7 @@ describe('the transport shortcuts', () => {
     expect(t.next).toHaveBeenCalledTimes(1)
     expect(t.previous).toHaveBeenCalledTimes(1)
     expect(t.toggleMute).toHaveBeenCalledTimes(1)
+
     unmount()
   })
 
@@ -55,13 +56,17 @@ describe('the transport shortcuts', () => {
     const loud = transport(98)
     const unmountLoud = bound(loud)
     press('ArrowUp')
+
     expect(loud.setVolume).toHaveBeenCalledWith(100)
+
     unmountLoud()
 
     const quiet = transport(2)
     const unmountQuiet = bound(quiet)
     press('ArrowDown')
+
     expect(quiet.setVolume).toHaveBeenCalledWith(0)
+
     unmountQuiet()
   })
 
@@ -75,6 +80,7 @@ describe('the transport shortcuts', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
 
     expect(t.playPause).not.toHaveBeenCalled()
+
     input.remove()
     unmount()
   })
@@ -96,6 +102,7 @@ describe('the transport shortcuts', () => {
     expect(t.next).not.toHaveBeenCalled()
     expect(space.defaultPrevented).toBe(false)
     expect(t.toggleMute).toHaveBeenCalledTimes(1)
+
     button.remove()
     unmount()
   })
@@ -110,6 +117,7 @@ describe('the transport shortcuts', () => {
 
     expect(t.next).not.toHaveBeenCalled()
     expect(t.playPause).not.toHaveBeenCalled()
+
     unmount()
   })
 
@@ -125,6 +133,7 @@ describe('the transport shortcuts', () => {
     item.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
 
     expect(t.setVolume).not.toHaveBeenCalled()
+
     item.remove()
     unmount()
   })
@@ -137,6 +146,7 @@ describe('the transport shortcuts', () => {
 
     expect(press(' ').defaultPrevented).toBe(true)
     expect(press('j').defaultPrevented).toBe(false)
+
     unmount()
   })
 
@@ -145,6 +155,7 @@ describe('the transport shortcuts', () => {
     bound(t)()
 
     press(' ')
+
     expect(t.playPause).not.toHaveBeenCalled()
   })
 })

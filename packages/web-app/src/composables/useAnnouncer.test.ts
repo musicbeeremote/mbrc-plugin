@@ -15,7 +15,9 @@ describe('useAnnouncer', () => {
     const { message, announce } = useAnnouncer()
 
     announce('Moved to position 2 of 3.')
+
     expect(message.value).toBe('')
+
     vi.advanceTimersToNextFrame()
 
     expect(message.value).toBe('Moved to position 2 of 3.')

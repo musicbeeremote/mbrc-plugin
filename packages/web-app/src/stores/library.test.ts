@@ -25,6 +25,7 @@ describe('browsing', () => {
     await openTab(library, LibraryLevel.Genres)
 
     const [op, data] = lastCall()
+
     expect(op).toBe('library_genres')
     expect(data).toMatchObject({ offset: 0 })
   })
@@ -40,6 +41,7 @@ describe('browsing', () => {
     expect(lastCall()[1]).toMatchObject({ genre: 'Jazz' })
 
     await drill(library, LibraryLevel.Albums, { artist: 'Miles Davis' })
+
     expect(lastCall()[1]).toMatchObject({ artist: 'Miles Davis' })
     expect(library.scope).toStrictEqual({ genre: 'Jazz', artist: 'Miles Davis' })
 
@@ -73,9 +75,11 @@ describe('browsing', () => {
     const items = Array.from({ length: 100 }, (_, i) => ({ artist: `Artist ${i}`, count: 1 }))
     call.mockResolvedValue({ total: 300, offset: 0, items })
     await openTab(library, LibraryLevel.Artists)
+
     expect(library.hasMore).toBe(true)
 
     await library.load(true)
+
     expect(lastCall()[1]).toMatchObject({ offset: 100 })
   })
 })
@@ -99,10 +103,12 @@ describe('a request the server refuses', () => {
     const library = useLibraryStore()
     call.mockRejectedValue(new OpError({ code: ErrorCode.Internal, message: 'boom' }))
     await openTab(library, LibraryLevel.Albums)
+
     expect(library.error).toBe('boom')
 
     call.mockResolvedValue({ total: 0, offset: 0, items: [] })
     await openTab(library, LibraryLevel.Albums)
+
     expect(library.error).toBeNull()
   })
 })
@@ -117,6 +123,7 @@ describe('the order a level opens in', () => {
   ])('opens %s sorted by name', async (level, op, sort) => {
     const library = useLibraryStore()
     await openTab(library, level)
+
     expect(lastCall()[0]).toBe(op)
     expect(lastCall()[1]).toMatchObject({ sort })
   })
@@ -126,6 +133,7 @@ describe('the order a level opens in', () => {
   it('opens a flat track list grouped by album', async () => {
     const library = useLibraryStore()
     await openTab(library, LibraryLevel.Tracks)
+
     expect(lastCall()[1]).toMatchObject({ sort: 'album' })
   })
 
@@ -133,6 +141,7 @@ describe('the order a level opens in', () => {
     const library = useLibraryStore()
     await openTab(library, LibraryLevel.Albums)
     await drill(library, LibraryLevel.Tracks, { album: 'Kind of Blue' })
+
     expect(lastCall()[1]).toMatchObject({ album: 'Kind of Blue', sort: 'track' })
   })
 })
@@ -148,6 +157,7 @@ describe('opening an album', () => {
     })
 
     const [op, data] = lastCall()
+
     expect(op).toBe('library_tracks')
     expect(data).toMatchObject({ album: 'Live', artist: 'AC/DC' })
   })
@@ -160,6 +170,7 @@ describe('search', () => {
     await search(library, 'blue')
 
     const [op, data] = lastCall()
+
     expect(op).toBe('library_albums')
     expect(data).toMatchObject({ query: 'blue' })
   })

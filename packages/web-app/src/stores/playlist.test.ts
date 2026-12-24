@@ -68,10 +68,12 @@ describe('playlist store', () => {
     call.mockResolvedValueOnce(page(2, 5))
     const store = usePlaylistStore()
     await store.load('p')
+
     expect(store.hasMore).toBe(true)
 
     call.mockResolvedValueOnce(page(3, 5, 2))
     await store.load('p', true)
+
     expect(store.hasMore).toBe(false)
   })
 
@@ -111,6 +113,7 @@ describe('playlist store', () => {
   it('stops loading when a read fails', async () => {
     call.mockRejectedValueOnce(new Error('gone'))
     const store = usePlaylistStore()
+
     await expect(store.load('p')).rejects.toThrow('gone')
     expect(store.loading).toBe(false)
   })
@@ -127,11 +130,13 @@ describe('playlist search and totals', () => {
     call.mockResolvedValueOnce({ ...page(2, 5), total_duration_ms: 300_000 })
     const store = usePlaylistStore()
     await store.load('p')
+
     expect(lastCall()[1]).toMatchObject({ totals: true })
     expect(store.totalDurationMs).toBe(300_000)
 
     call.mockResolvedValueOnce(page(2, 5, 2))
     await store.load('p', true)
+
     expect(lastCall()[1].totals).toBeUndefined()
     expect(store.totalDurationMs).toBe(300_000)
   })
@@ -154,6 +159,7 @@ describe('playlist search and totals', () => {
     call.mockResolvedValueOnce(page(2, 2))
     const store = usePlaylistStore()
     await store.search('p', '   ')
+
     expect(lastCall()[1].query).toBeUndefined()
   })
 
@@ -162,6 +168,7 @@ describe('playlist search and totals', () => {
     const store = usePlaylistStore()
     await store.search('p', 'x')
     store.close()
+
     expect(store.query).toBe('')
     expect(store.totalDurationMs).toBe(0)
   })

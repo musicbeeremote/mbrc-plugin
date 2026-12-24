@@ -12,6 +12,7 @@ afterEach(() => {
 describe('describeFailure', () => {
   it('says a Party Mode or permission refusal was not allowed', () => {
     const error = new OpError({ code: ErrorCode.Forbidden, message: 'needs playback' })
+
     expect(describeFailure(error)?.key).toBe('common.failure.notAllowed')
   })
 
@@ -23,6 +24,7 @@ describe('describeFailure', () => {
 
   it('gives any other refusal with the server reason', () => {
     const error = new OpError({ code: ErrorCode.Unavailable, message: 'no track' })
+
     expect(describeFailure(error)).toStrictEqual({
       key: 'common.failure.generic',
       params: { reason: 'no track' },
@@ -38,9 +40,12 @@ describe('reportFailure', () => {
   it('shows the notice for a while, then clears it', () => {
     vi.useFakeTimers()
     const { failure } = useActionFailure()
+
     expect(reportFailure(new TransportError('reconnecting'))).toBe(true)
     expect(failure.value?.key).toBe('common.failure.offline')
+
     vi.advanceTimersByTime(FAILURE_SHOWN_MS)
+
     expect(failure.value).toBeNull()
   })
 

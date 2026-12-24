@@ -49,6 +49,7 @@ describe('parsing an op response', () => {
 
   it('parses a page by parsing every item in it', () => {
     const page = { total: 1, offset: 0, items: [{ genre: 'Jazz', count: 5 }] }
+
     expect(parseResponse('library_genres', page)).toStrictEqual(page)
     expect(() => parseResponse('library_genres', { total: 1, offset: 0, items: [{}] })).toThrow(
       OpError,
@@ -57,6 +58,7 @@ describe('parsing an op response', () => {
 
   it('reads lyrics with nothing to show as an empty list', () => {
     const none = { type: 'none', lines: [] }
+
     expect(parseResponse('now_playing_lyrics', none)).toStrictEqual(none)
   })
 })
@@ -74,6 +76,7 @@ describe('parsing the auto-shutdown status', () => {
 
   it('reads a running timer with the power grant', () => {
     const status = { ...TIMER, power_allowed: true }
+
     expect(parseResponse('system_auto_shutdown', status)).toStrictEqual(status)
     expect(parseResponse('system_set_auto_shutdown', status)).toStrictEqual(status)
   })
@@ -81,6 +84,7 @@ describe('parsing the auto-shutdown status', () => {
   // A null action is how the server says no timer is set; it is not a missing field.
   it('reads no timer as a null action', () => {
     const off = { ...TIMER, active: false, action: null, remaining_ms: 0, power_allowed: false }
+
     expect(parseResponse('system_auto_shutdown', off).action).toBeNull()
     expect(() => parseResponse('system_auto_shutdown', { ...off, action: undefined })).toThrow(
       expect.objectContaining({ field: 'action' }),
@@ -101,6 +105,7 @@ describe('parsing the auto-shutdown status', () => {
 
   it('reads the event, which leaves the power grant out', () => {
     const parsed = EventPayloadSchemas.auto_shutdown_changed.parse({ ...TIMER, power_allowed: true })
+
     expect(parsed).toStrictEqual(TIMER)
   })
 })
@@ -164,6 +169,7 @@ describe('a stream playing', () => {
       duration_ms: null,
       lfm_status: 'normal',
     })
+
     expect(state.track?.title).toBe('Live song')
     expect(state.duration_ms).toBeNull()
   })
@@ -173,6 +179,7 @@ describe('a stream playing', () => {
       position_ms: 1000,
       duration_ms: null,
     })
+
     expect(position.duration_ms).toBeNull()
   })
 })

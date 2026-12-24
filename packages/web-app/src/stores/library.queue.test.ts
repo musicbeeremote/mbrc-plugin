@@ -28,6 +28,7 @@ describe('queueing', () => {
     const queued = await library.queueScope({ album: 'Kind of Blue' }, { mode: QueueMode.Next })
 
     const [op, data] = lastCall()
+
     expect(op).toBe('library_queue')
     expect(data).toStrictEqual({
       artist: 'Miles Davis',
@@ -44,6 +45,7 @@ describe('queueing', () => {
     call.mockResolvedValue({ count: 3 })
 
     await library.queueScope({}, { mode: QueueMode.Last })
+
     expect(lastCall()[1]).toMatchObject({ query: 'blue' })
   })
 
@@ -53,6 +55,7 @@ describe('queueing', () => {
     call.mockResolvedValue({ count: 9 })
 
     await library.queueScope({}, { mode: QueueMode.AddAll, play: 'c:/music/track.mp3' })
+
     expect(lastCall()[1]).toMatchObject({
       mode: QueueMode.AddAll,
       play: 'c:/music/track.mp3',
@@ -65,6 +68,7 @@ describe('queueing', () => {
     const library = useLibraryStore()
     await openTab(library, LibraryLevel.Artists)
     await library.playAll(false)
+
     expect(lastCall()).toStrictEqual(['library_play_all', { shuffled: false }])
   })
 
@@ -77,6 +81,7 @@ describe('queueing', () => {
     await library.playAll(true)
 
     const [op, data] = lastCall()
+
     expect(op).toBe('library_queue')
     expect(data).toStrictEqual({
       genre: 'Power Metal',
@@ -118,6 +123,7 @@ describe('queueing', () => {
     await library.playAll(false)
 
     const [op, data] = lastCall()
+
     expect(op).toBe('library_queue')
     expect(data).toMatchObject({ query: 'emerald', mode: QueueMode.Now })
   })

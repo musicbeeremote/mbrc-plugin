@@ -30,6 +30,7 @@ describe('the line being sung', () => {
   // would highlight words the singer is not on.
   it('points at nothing for lyrics that carry no timings', () => {
     const plain = { type: LyricsType.Plain, lines: [{ text: 'a' }, { text: 'b' }] }
+
     expect(activeLyricLine(plain, 5000)).toBe(-1)
   })
 
@@ -40,6 +41,7 @@ describe('the line being sung', () => {
   // A track whose first line starts after the intro has no line before it.
   it('points at nothing before the first line is due', () => {
     const late = { type: LyricsType.Synced, lines: [{ text: 'late', at_ms: 8000 }] }
+
     expect(activeLyricLine(late, 7999)).toBe(-1)
     expect(activeLyricLine(late, 8000)).toBe(0)
   })

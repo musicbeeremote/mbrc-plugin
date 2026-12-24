@@ -58,5 +58,13 @@
     "eslint/no-redeclare": "off",
     "import/no-default-export": "off"
   },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts"],
+      "rules": {
+        "eslint/max-lines": ["error", { "max": 300, "skipBlankLines": true }]
+      }
+    }
+  ],
   "ignorePatterns": ["dist"]
 }

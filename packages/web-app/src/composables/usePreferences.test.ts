@@ -21,6 +21,7 @@ describe('showing media', () => {
     usePreferences().setShowMedia(true)
 
     setActivePinia(createPinia())
+
     expect(usePreferences().showMedia).toBe(true)
   })
 
@@ -28,6 +29,7 @@ describe('showing media', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('denied')
     })
+
     expect(usePreferences().showMedia).toBe(false)
   })
 
@@ -38,6 +40,7 @@ describe('showing media', () => {
     })
     const preferences = usePreferences()
     preferences.setShowMedia(true)
+
     expect(preferences.showMedia).toBe(true)
   })
 })

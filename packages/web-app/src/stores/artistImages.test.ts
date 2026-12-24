@@ -63,11 +63,13 @@ describe('asking for pictures', () => {
 
     images.want(['Gadiel', 'Tico'])
     await settle()
+
     expect(call).toHaveBeenCalledTimes(1)
 
     vi.advanceTimersByTime(10 * 60 * 1000)
     images.want(['Tico'])
     await settle()
+
     expect(lastCall()[1]).toStrictEqual({ artists: ['Tico'] })
   })
 
@@ -92,14 +94,17 @@ describe('asking for pictures', () => {
 
     images.want(['Tico', 'Gadiel', 'Yandel'])
     await settle()
+
     expect(call).toHaveBeenCalledTimes(1)
     expect(images.showsPictures).toBe(false)
 
     await vi.advanceTimersByTimeAsync(60 * 1000)
+
     expect(lastCall()[1]).toStrictEqual({ artists: ['Tico'] })
 
     answer({ Tico: 't1' })
     await vi.advanceTimersByTimeAsync(60 * 1000)
+
     expect(call.mock.calls.slice(-2).map(([, data]) => data)).toStrictEqual([
       { artists: ['Tico'] },
       { artists: ['Gadiel', 'Yandel'] },
@@ -165,7 +170,9 @@ describe('events and connections', () => {
 
     answer({ Tico: 't2' })
     handler('library_artist_images_cleared')({})
+
     expect(images.hashFor('Tico')).toBeUndefined()
+
     await settle()
 
     expect(call).toHaveBeenCalledTimes(2)
@@ -233,9 +240,11 @@ describe('events and connections', () => {
     await settle()
 
     handler('connection_changed')({ connected: true, retrying: false })
+
     expect(images.showsPictures).toBe(true)
 
     setActivePinia(createPinia())
+
     expect(useArtistImagesStore().showsPictures).toBe(true)
   })
 })
@@ -271,6 +280,7 @@ describe('a picture that is gone', () => {
 
     handler('connection_changed')({ connected: true, retrying: false })
     await settle()
+
     expect(images.isBroken('t1')).toBe(false)
     expect(images.hashFor('Tico')).toBe('t1')
   })
@@ -290,6 +300,7 @@ describe('library pages', () => {
     await library.show({ level: LibraryLevel.Artists, scope: {} })
 
     const images = useArtistImagesStore()
+
     expect(images.hashFor('gadiel')).toBe('g1')
     expect(images.hashFor('Tico')).toBeUndefined()
   })

@@ -34,6 +34,7 @@ describe('what an album says beyond its name', () => {
   // reissue year must not redate the record.
   it('takes the earliest year its tracks carry', () => {
     const tracks = [track({ year: 2020 }), track({ year: 1998 }), track({ year: null })]
+
     expect(albumSummary(tracks)).toBe('Album Artist · 1998')
   })
 

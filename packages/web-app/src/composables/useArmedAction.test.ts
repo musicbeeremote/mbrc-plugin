@@ -24,6 +24,7 @@ describe('useArmedAction', () => {
 
     press()
     vi.advanceTimersByTime(ARMED_MS)
+
     expect(armed.value).toBe(false)
     expect(press()).toBe(false)
   })
@@ -33,6 +34,7 @@ describe('useArmedAction', () => {
 
     press()
     disarm()
+
     expect(armed.value).toBe(false)
     expect(press()).toBe(false)
   })
@@ -43,6 +45,7 @@ describe('useArmedAction', () => {
 
     press()
     vi.advanceTimersByTime(ARMED_MS - 1)
+
     expect(press()).toBe(true)
   })
 })
