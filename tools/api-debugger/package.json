@@ -15,7 +15,6 @@
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
-    "@tauri-apps/plugin-opener": "2.7.3",
     "@vueuse/core": "15.1.0",
     "pinia": "4.1.0",
     "vue": "3.5.47"
