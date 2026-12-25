@@ -542,11 +542,19 @@ namespace MusicBeePlugin.Ffi
 
     public class FirewallRequest
     {
+        public int migrate { get; set; }
+        public bool mdns_enabled { get; set; }
+        public bool allow_public { get; set; }
+        public bool remove { get; set; }
         public int port { get; set; }
     }
 
     public class FirewallStatus
     {
+        public int legacy_port { get; set; }
+        public string discovery { get; set; }
+        public string mdns { get; set; }
+        public bool managed { get; set; }
         public string rule { get; set; }
         public string firewall { get; set; }
         public string public_network { get; set; }
