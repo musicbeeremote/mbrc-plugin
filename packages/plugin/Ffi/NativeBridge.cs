@@ -360,34 +360,63 @@ namespace MusicBeePlugin.Ffi
         ///     reply to <typeparamref name="T"/>. Returns null when the core is not
         ///     initialized, the query is unknown, or the read fails.
         /// </summary>
-        public unsafe T Query<T>(HostQueryType kind, byte[] paramsBytes = null) where T : class
+        public T Query<T>(HostQueryType kind, byte[] paramsBytes = null) where T : class
         {
             if (!_initialized) return null;
             try
             {
-                uint len;
-                fixed (byte* p = paramsBytes)
-                {
-                    var ptr = NativeMethods.mbrc_query(
-                        (int)kind, p, (uint)(paramsBytes?.Length ?? 0), &len);
-                    if (ptr == null) return null;
-                    try
-                    {
-                        var bytes = new byte[len];
-                        if (len > 0)
-                            Marshal.Copy((IntPtr)ptr, bytes, 0, (int)len);
-                        return Msgpack.Deserialize<T>(bytes);
-                    }
-                    finally
-                    {
-                        NativeMethods.mbrc_free_bytes(ptr, len);
-                    }
-                }
+                return QueryNative<T>(kind, paramsBytes);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "host query {0} failed", kind);
                 return null;
+            }
+        }
+
+        private static unsafe T QueryNative<T>(HostQueryType kind, byte[] paramsBytes) where T : class
+        {
+            uint len;
+            fixed (byte* p = paramsBytes)
+            {
+                var ptr = NativeMethods.mbrc_query(
+                    (int)kind, p, (uint)(paramsBytes?.Length ?? 0), &len);
+                if (ptr == null) return null;
+                try
+                {
+                    var bytes = new byte[len];
+                    if (len > 0)
+                        Marshal.Copy((IntPtr)ptr, bytes, 0, (int)len);
+                    return Msgpack.Deserialize<T>(bytes);
+                }
+                finally
+                {
+                    NativeMethods.mbrc_free_bytes(ptr, len);
+                }
+            }
+        }
+
+        public static string RemoveFirewallRules()
+        {
+            var directory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            if (directory == null) return "failed";
+            var library = LoadLibrary(Path.Combine(directory, NativeLibraryFileName));
+            if (library == IntPtr.Zero) return "failed";
+            try
+            {
+                var request = new FirewallRequest { port = 3000, mdns_enabled = true };
+                var query = Msgpack.Serialize(request);
+                var before = QueryNative<FirewallStatus>(HostQueryType.FirewallStatus, query);
+                if (before == null) return "unverified";
+                if (!before.managed) return FirewallStates.CleanupStatus(before);
+                request.remove = true;
+                var result = QueryNative<FirewallFixResult>(HostQueryType.FixFirewall, Msgpack.Serialize(request));
+                if (result?.outcome != FirewallStates.FixDone) return result?.outcome ?? "failed";
+                return FirewallStates.CleanupStatus(QueryNative<FirewallStatus>(HostQueryType.FirewallStatus, query));
+            }
+            finally
+            {
+                FreeLibrary(library);
             }
         }
 
@@ -503,15 +532,21 @@ namespace MusicBeePlugin.Ffi
         ///     Whether our firewall rule lets <paramref name="port" /> in, or null when the
         ///     helper could not tell. Blocks for up to ten seconds; call it off the UI thread.
         /// </summary>
-        public FirewallStatus ReadFirewallStatus(int port) =>
-            Query<FirewallStatus>(HostQueryType.FirewallStatus, Msgpack.Serialize(new FirewallRequest { port = port }));
+        public FirewallStatus ReadFirewallStatus(int port, bool mdns) =>
+            Query<FirewallStatus>(HostQueryType.FirewallStatus, Msgpack.Serialize(new FirewallRequest { port = port, mdns_enabled = mdns }));
 
         /// <summary>
         ///     Add or refresh our firewall rule through the elevated helper and return how
         ///     it ended. Blocks while the permission prompt is up; call it off the UI thread.
         /// </summary>
-        public string FixFirewall(int port) =>
-            Query<FirewallFixResult>(HostQueryType.FixFirewall, Msgpack.Serialize(new FirewallRequest { port = port }))
+        public string FixFirewall(int port, bool mdns, bool allowPublic, int migrate) =>
+            Query<FirewallFixResult>(HostQueryType.FixFirewall, Msgpack.Serialize(new FirewallRequest
+            {
+                port = port,
+                mdns_enabled = mdns,
+                allow_public = allowPublic,
+                migrate = migrate,
+            }))
                 ?.outcome ?? "failed";
 
         /// <summary>

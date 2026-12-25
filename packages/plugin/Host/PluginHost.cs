@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Threading;
 using MusicBeePlugin.Providers;
 using MusicBeePlugin.Models;
 using MusicBeePlugin.Logging;
@@ -21,6 +20,9 @@ namespace MusicBeePlugin.Host
     /// </summary>
     public sealed class PluginHost : IDisposable
     {
+        private static readonly object FirewallLock = new object();
+        private static bool _uninstalling;
+
         private readonly NativeBridge _bridge;
         private readonly LibraryDataProvider _library;
 
@@ -43,6 +45,7 @@ namespace MusicBeePlugin.Host
             // folder the core writes mbrc-core.log to (<storage>/mb_remote).
             var storageDir = Path.Combine(storagePath, "mb_remote");
             _logger = new FfiLogger("mbrc.host", storageDir);
+            lock (FirewallLock) _uninstalling = false;
             _api = api;
 
             // MusicBee-API-bound leaves: providers wrap the raw interface struct.
@@ -236,10 +239,34 @@ namespace MusicBeePlugin.Host
         }
 
         /// <inheritdoc cref="NativeBridge.ReadFirewallStatus" />
-        public FirewallStatus ReadFirewallStatus(int port) => _bridge.ReadFirewallStatus(port);
+        public FirewallStatus ReadFirewallStatus(int port, bool mdns)
+        {
+            lock (FirewallLock)
+                return _uninstalling || _disposed ? null : _bridge.ReadFirewallStatus(port, mdns);
+        }
 
-        /// <inheritdoc cref="NativeBridge.FixFirewall" />
-        public string FixFirewall(int port) => _bridge.FixFirewall(port);
+        public string FixFirewall(int port, bool mdns, bool allowPublic, int migrate)
+        {
+            lock (FirewallLock)
+                return _uninstalling || _disposed ? "failed" : _bridge.FixFirewall(port, mdns, allowPublic, migrate);
+        }
+
+        public static string RemoveFirewallRules(bool uninstall)
+        {
+            lock (FirewallLock)
+            {
+                if (uninstall) _uninstalling = true;
+                else if (_uninstalling) return "failed";
+                try
+                {
+                    return NativeBridge.RemoveFirewallRules();
+                }
+                catch (Exception)
+                {
+                    return "failed";
+                }
+            }
+        }
 
         /// <summary>Unpair a single browser by the id the panel shows.</summary>
         public bool RevokeWebPairing(string id) => _bridge.RevokeWebPairing(id);
@@ -293,10 +320,6 @@ namespace MusicBeePlugin.Host
             if (!string.Equals(updated.log_level, current.log_level, StringComparison.OrdinalIgnoreCase))
                 _bridge.SetLogLevel(updated.log_level);
 
-            // Add/refresh the Windows firewall rule if the user opted in.
-            if (updated.update_firewall)
-                UpdateFirewallRule(updated.port);
-
             if (_bridge.SettingsNeedRestart())
             {
                 reloaded = _bridge.Reload();
@@ -321,22 +344,8 @@ namespace MusicBeePlugin.Host
         public void Dispose()
         {
             if (_disposed) return;
-            _disposed = true;
+            lock (FirewallLock) _disposed = true;
             _bridge.Dispose();
-        }
-
-        /// <summary>
-        ///     Add or refresh the inbound rule for the listening port, in the background.
-        ///     Best-effort: a missing helper or a declined prompt is logged, never fatal.
-        /// </summary>
-        private void UpdateFirewallRule(int port)
-        {
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                var outcome = _bridge.FixFirewall(port);
-                if (outcome != FirewallStates.FixDone)
-                    _logger.Warn($"Firewall rule for port {port} not updated: {outcome}");
-            });
         }
     }
 }

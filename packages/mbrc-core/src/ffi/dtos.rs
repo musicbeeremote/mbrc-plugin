@@ -493,12 +493,20 @@ pub struct SetupChoices {
 /// The port a firewall query is about.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FirewallRequest {
+    pub migrate: i32,
+    pub mdns_enabled: bool,
+    pub allow_public: bool,
+    pub remove: bool,
     pub port: i32,
 }
 
 /// Whether our firewall rule lets the port in, as `mbrc-helper firewall --check` prints it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FirewallStatus {
+    pub legacy_port: i32,
+    pub discovery: String,
+    pub mdns: String,
+    pub managed: bool,
     /// `missing`, `disabled`, `blocking`, `other_port`, `other_profile` or `open`.
     pub rule: String,
     /// `on`, `off` or `unknown`: the firewall on any active profile.

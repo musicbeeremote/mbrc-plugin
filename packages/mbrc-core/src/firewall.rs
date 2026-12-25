@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::ffi::dtos::{FirewallFixResult, FirewallStatus};
+use crate::ffi::dtos::{FirewallFixResult, FirewallRequest, FirewallStatus};
 use crate::updates::elevate::{Elevated, plugins_dir, run_elevated};
 
 /// Long enough for a firewall service that is slow to answer; a check is milliseconds.
@@ -27,12 +27,34 @@ fn helper() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
+fn arguments(request: &FirewallRequest, check: bool) -> Option<Vec<String>> {
+    let mut args = vec!["firewall".into()];
+    if check {
+        args.push("--check".into());
+    }
+    args.extend([
+        "--port".into(),
+        request.port.to_string(),
+        "--application".into(),
+        std::env::current_exe().ok()?.to_str()?.to_owned(),
+        "--mdns".into(),
+        request.mdns_enabled.to_string(),
+        "--public".into(),
+        request.allow_public.to_string(),
+        "--migrate".into(),
+        request.migrate.to_string(),
+        "--remove".into(),
+        request.remove.to_string(),
+    ]);
+    Some(args)
+}
+
 /// Whether our rule lets `port` in; `None` when the helper is missing, fails or overruns.
-pub fn check(port: u16) -> Option<FirewallStatus> {
+pub fn check(request: FirewallRequest) -> Option<FirewallStatus> {
     let exe = helper()?;
     let mut command = Command::new(exe);
     command
-        .args(["firewall", "--check", "--port", &port.to_string()])
+        .args(arguments(&request, true)?)
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     hide_window(&mut command);
@@ -54,23 +76,20 @@ pub fn check(port: u16) -> Option<FirewallStatus> {
 }
 
 /// Add or refresh our rule for `port` through the elevated helper, and wait for it.
-pub fn fix(port: u16) -> FirewallFixResult {
-    let outcome = match helper() {
+pub fn fix(request: FirewallRequest) -> FirewallFixResult {
+    let outcome = match helper().zip(arguments(&request, false)) {
         None => "failed",
-        Some(exe) => {
-            let arguments = ["firewall".to_owned(), "--port".to_owned(), port.to_string()];
-            match run_elevated(&exe, &arguments, FIX_TIMEOUT) {
-                Elevated::Exited(0) => "done",
-                Elevated::Exited(EXIT_ACCESS_DENIED) => "not_elevated",
-                Elevated::Exited(code) => {
-                    tracing::warn!(code, "the firewall fix failed; see mbrc-helper.log");
-                    "failed"
-                }
-                Elevated::Declined => "declined",
-                Elevated::TimedOut => "pending",
-                Elevated::Failed => "failed",
+        Some((exe, arguments)) => match run_elevated(&exe, &arguments, FIX_TIMEOUT) {
+            Elevated::Exited(0) => "done",
+            Elevated::Exited(EXIT_ACCESS_DENIED) => "not_elevated",
+            Elevated::Exited(code) => {
+                tracing::warn!(code, "the firewall fix failed; see mbrc-helper.log");
+                "failed"
             }
-        }
+            Elevated::Declined => "declined",
+            Elevated::TimedOut => "pending",
+            Elevated::Failed => "failed",
+        },
     };
     FirewallFixResult {
         outcome: outcome.to_owned(),
@@ -123,6 +142,9 @@ mod tests {
         let status: FirewallStatus = serde_json::from_str(HELPER_CONTRACT.trim()).unwrap();
 
         assert_eq!(status.rule, "other_profile");
+        assert_eq!(status.discovery, "disabled");
+        assert_eq!(status.mdns, "off");
+        assert!(status.managed);
         assert_eq!(status.firewall, "unknown");
         assert_eq!(status.public_network, "on");
     }

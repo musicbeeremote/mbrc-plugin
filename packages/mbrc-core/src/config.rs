@@ -183,6 +183,8 @@ pub struct Config {
     /// Whether the host adds a Windows firewall rule on save (host-facing
     /// preference; persisted here, acted on C#-side by launching mbrc-helper).
     pub update_firewall: bool,
+    #[serde(default)]
+    pub firewall_public: bool,
     /// How verbose the core log is (`info` / `debug` / `trace`).
     pub log_level: LogLevel,
     /// How often the server sends a keepalive `ping` to each broadcast
@@ -320,6 +322,7 @@ impl Default for Config {
             last_octet_max: default_last_octet_max(),
             allowed_addresses: Vec::new(),
             update_firewall: false,
+            firewall_public: false,
             log_level: LogLevel::default(),
             ping_interval_secs: default_ping_interval_secs(),
             unhandshaked_timeout_secs: default_unhandshaked_timeout_secs(),
@@ -355,6 +358,7 @@ impl Default for Config {
 const LIVE_FIELDS: &[&str] = &[
     "log_level",
     "update_firewall",
+    "firewall_public",
     "party_mode_enabled",
     "setup_version",
     "artist_images_enabled",
