@@ -1,16 +1,10 @@
-//! Live COM implementation of [`FirewallPolicy`] over `INetFwPolicy2`.
-//!
-//! This is the half that cannot be exercised without a real COM apartment, so
-//! it is kept as thin as possible: every decision lives in
-//! [`super::ensure_rule`], which is tested against a fake.
-
 use super::{Error, FirewallPolicy, Result, RuleState};
 
-use windows::Win32::Foundation::{E_ACCESSDENIED, VARIANT_TRUE};
+use windows::Win32::Foundation::{E_ACCESSDENIED, VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::NetworkManagement::WindowsFirewall::{
-    INetFwPolicy2, INetFwRule, NET_FW_ACTION_ALLOW, NET_FW_IP_PROTOCOL_TCP, NET_FW_PROFILE_TYPE2,
-    NET_FW_PROFILE2_ALL, NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC,
-    NET_FW_RULE_DIR_IN, NetFwPolicy2, NetFwRule,
+    INetFwPolicy2, INetFwRule, NET_FW_ACTION, NET_FW_PROFILE_TYPE2, NET_FW_PROFILE2_DOMAIN,
+    NET_FW_PROFILE2_PRIVATE, NET_FW_PROFILE2_PUBLIC, NET_FW_RULE_DIRECTION, NetFwPolicy2,
+    NetFwRule,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IDispatch,
@@ -148,46 +142,92 @@ impl FirewallPolicy for ComPolicy {
         }
     }
 
-    fn set_local_ports(&self, rule: &Self::Rule, ports: &str) -> Result<()> {
-        // SAFETY: COM is initialised for this thread by `ComPolicy::new`, and every
-        // interface pointer here came from a checked call.
-        unsafe { rule.SetLocalPorts(&BSTR::from(ports)).map_err(map_err) }
-    }
-
-    fn restore_rule(&self, rule: &Self::Rule) -> Result<()> {
-        // SAFETY: COM is initialised for this thread by `ComPolicy::new`, and the
-        // rule came from a checked enumeration.
+    fn remove(&self, name: &str) -> Result<()> {
+        // SAFETY: The policy belongs to this thread's initialized COM apartment.
         unsafe {
-            rule.SetEnabled(VARIANT_TRUE).map_err(map_err)?;
-            rule.SetAction(NET_FW_ACTION_ALLOW).map_err(map_err)?;
-            rule.SetDirection(NET_FW_RULE_DIR_IN).map_err(map_err)?;
-            rule.SetProfiles(NET_FW_PROFILE2_ALL.0).map_err(map_err)
-        }
-    }
-
-    fn add_rule(&self, name: &str, ports: &str) -> Result<()> {
-        unsafe {
-            // SAFETY: COM is initialised for this thread by `ComPolicy::new`, and every
-            // interface pointer here came from a checked call.
-            let rule: INetFwRule =
-                CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER).map_err(map_err)?;
-
-            // Field-for-field the same rule the C# utility created.
-            rule.SetAction(NET_FW_ACTION_ALLOW).map_err(map_err)?;
-            rule.SetName(&BSTR::from(name)).map_err(map_err)?;
-            rule.SetDirection(NET_FW_RULE_DIR_IN).map_err(map_err)?;
-            rule.SetEnabled(VARIANT_TRUE).map_err(map_err)?;
-            rule.SetProtocol(NET_FW_IP_PROTOCOL_TCP.0)
-                .map_err(map_err)?;
-            rule.SetLocalPorts(&BSTR::from(ports)).map_err(map_err)?;
-            rule.SetInterfaceTypes(&BSTR::from("All"))
-                .map_err(map_err)?;
-
             self.policy
                 .Rules()
                 .map_err(map_err)?
-                .Add(&rule)
+                .Remove(&BSTR::from(name))
                 .map_err(map_err)
+        }
+    }
+
+    fn write(&self, existing: Option<&Self::Rule>, name: &str, state: &RuleState) -> Result<()> {
+        let before = existing.map(|rule| self.rule_state(rule)).transpose()?;
+        // SAFETY: COM is initialized on this thread and both rule sources yield valid INetFwRule interfaces.
+        unsafe {
+            let rule: INetFwRule = match existing {
+                Some(rule) => rule.clone(),
+                None => {
+                    CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER).map_err(map_err)?
+                }
+            };
+            rule.SetEnabled(VARIANT_FALSE).map_err(map_err)?;
+            if before
+                .as_ref()
+                .is_none_or(|old| old.description != state.description)
+            {
+                rule.SetDescription(&BSTR::from(state.description.as_str()))
+                    .map_err(map_err)?;
+            }
+            if existing.is_none() {
+                rule.SetName(&BSTR::from(name)).map_err(map_err)?;
+                rule.SetInterfaceTypes(&BSTR::from("All"))
+                    .map_err(map_err)?;
+            }
+            if before.as_ref().is_none_or(|old| old.action != state.action) {
+                rule.SetAction(NET_FW_ACTION(state.action))
+                    .map_err(map_err)?;
+            }
+            if before
+                .as_ref()
+                .is_none_or(|old| old.direction != state.direction)
+            {
+                rule.SetDirection(NET_FW_RULE_DIRECTION(state.direction))
+                    .map_err(map_err)?;
+            }
+            if before
+                .as_ref()
+                .is_none_or(|old| old.protocol != state.protocol)
+            {
+                rule.SetProtocol(state.protocol).map_err(map_err)?;
+            }
+            if before
+                .as_ref()
+                .is_none_or(|old| old.local_ports != state.local_ports)
+            {
+                rule.SetLocalPorts(&BSTR::from(state.local_ports.as_str()))
+                    .map_err(map_err)?;
+            }
+            if before
+                .as_ref()
+                .is_none_or(|old| old.application != state.application)
+            {
+                rule.SetApplicationName(&BSTR::from(state.application.as_str()))
+                    .map_err(map_err)?;
+            }
+            if before.as_ref().is_none_or(|old| old.remote != state.remote) {
+                rule.SetRemoteAddresses(&BSTR::from(state.remote.as_str()))
+                    .map_err(map_err)?;
+            }
+            if before
+                .as_ref()
+                .is_none_or(|old| old.profiles != state.profiles)
+            {
+                rule.SetProfiles(state.profiles).map_err(map_err)?;
+            }
+            if state.enabled {
+                rule.SetEnabled(VARIANT_TRUE).map_err(map_err)?;
+            }
+            if existing.is_none() {
+                self.policy
+                    .Rules()
+                    .map_err(map_err)?
+                    .Add(&rule)
+                    .map_err(map_err)?;
+            }
+            Ok(())
         }
     }
 
@@ -201,9 +241,21 @@ impl FirewallPolicy for ComPolicy {
         // rule came from a checked enumeration.
         unsafe {
             Ok(RuleState {
+                protocol: rule.Protocol().map_err(map_err)?,
+                description: rule.Description().map_err(map_err)?.display().to_string(),
+                application: rule
+                    .ApplicationName()
+                    .map_err(map_err)?
+                    .display()
+                    .to_string(),
+                remote: rule
+                    .RemoteAddresses()
+                    .map_err(map_err)?
+                    .display()
+                    .to_string(),
                 enabled: rule.Enabled().map_err(map_err)?.as_bool(),
-                allows_inbound: rule.Action().map_err(map_err)? == NET_FW_ACTION_ALLOW
-                    && rule.Direction().map_err(map_err)? == NET_FW_RULE_DIR_IN,
+                action: rule.Action().map_err(map_err)?.0,
+                direction: rule.Direction().map_err(map_err)?.0,
                 local_ports: rule.LocalPorts().map_err(map_err)?.display().to_string(),
                 profiles: rule.Profiles().map_err(map_err)?,
             })

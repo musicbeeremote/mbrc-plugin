@@ -64,7 +64,14 @@ namespace MusicBeePlugin.Settings
         private TextBox _allowedAddresses;
         private Button _blockedBtn;
         private ComboBox _logLevel;
+        private Label _ruleStatus;
+        private Button _checkRules;
+        private Button _removeRules;
+        private FirewallStatus _rules;
+        private bool _rulesBusy;
+        private int _ruleCheck;
         private CheckBox _firewall;
+        private CheckBox _firewallPublic;
         private CheckBox _mdns;
         private CheckBox _webEnabled;
         private CheckBox _webAuth;
@@ -195,6 +202,7 @@ namespace MusicBeePlugin.Settings
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            RefreshFirewall();
             FitPairedColumns();
             FitTallestPage(this, _content, _pages.Values);
         }
@@ -370,7 +378,16 @@ namespace MusicBeePlugin.Settings
                 AutoSize = true,
                 Anchor = AnchorStyles.Left,
             };
-            _firewall = new CheckBox { Text = "Add a Windows firewall rule on save", AutoSize = true, Anchor = AnchorStyles.Left };
+            _firewall = new CheckBox { Text = "Update TCP and discovery rules on save", AutoSize = true, Anchor = AnchorStyles.Left };
+
+            _firewallPublic = new CheckBox
+            {
+                Text = "Also allow local devices on Public networks",
+                AutoSize = true,
+                Enabled = false,
+                Anchor = AnchorStyles.Left,
+            };
+            _firewall.CheckedChanged += (sender, args) => _firewallPublic.Enabled = _firewall.Checked;
 
             var showQr = new Button { Text = "Show a QR code", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
             showQr.Click += (s, e) => ConnectQrDialog.ShowFor(_host, this);
@@ -383,6 +400,14 @@ namespace MusicBeePlugin.Settings
             _rows.Add(layout, "Listening port", _port);
             _rows.Add(layout, "Discovery", _mdns);
             _rows.Add(layout, "Firewall", _firewall);
+            _rows.Add(layout, string.Empty, _firewallPublic);
+            _ruleStatus = new Label { AutoSize = true, Anchor = AnchorStyles.Left, MinimumSize = new Size(0, Font.Height * 5) };
+            _checkRules = new Button { Text = "Check again", AutoSize = true };
+            _removeRules = new Button { Text = "Remove firewall rules", AutoSize = true, Enabled = false };
+            _checkRules.Click += (sender, args) => RefreshFirewall();
+            _removeRules.Click += (sender, args) => RemoveFirewall();
+            _rows.Add(layout, "Rule status", _ruleStatus);
+            _rows.Add(layout, string.Empty, ActionRow(_checkRules, _removeRules));
             return layout;
         }
 
@@ -1325,10 +1350,68 @@ namespace MusicBeePlugin.Settings
                 SetStatus($"Couldn't open help: {error}", false);
         }
 
+        private void RefreshFirewall(bool remove = false, CoreSettings update = null)
+        {
+            var settings = update ?? _host.ReadSettings() ?? new CoreSettings();
+            var port = settings.port;
+            var mdns = settings.mdns_enabled;
+            var migrate = update == null ? 0 : FirewallStates.ConfirmMigration(this, _rules);
+            var check = ++_ruleCheck;
+            _rulesBusy = remove || update != null;
+            _checkRules.Enabled = false;
+            _removeRules.Enabled = false;
+            _ruleStatus.Text = remove ? "Removing rules..." : update == null ? "Checking..." : "Updating rules...";
+            OffThread(this, () =>
+            {
+                var outcome = remove ? PluginHost.RemoveFirewallRules(false)
+                    : update == null ? null : _host.FixFirewall(port, mdns, settings.firewall_public, migrate);
+                return (outcome, status: _host.ReadFirewallStatus(port, mdns));
+            }, result =>
+            {
+                if (check != _ruleCheck) return;
+                _rulesBusy = false;
+                _rules = result.status;
+                _checkRules.Enabled = true;
+                _removeRules.Enabled = _rules?.managed == true;
+                _ruleStatus.Text = FirewallStates.Summary(_rules, port);
+                var ready = FirewallStates.Ready(_rules, mdns);
+                _ruleStatus.ForeColor = ready ? Color.Green : SystemColors.ControlText;
+                if (result.outcome == null) return;
+                if (result.outcome != FirewallStates.FixDone || (!remove && !ready))
+                {
+                    var reason = result.outcome == FirewallStates.FixDone ? "check rule status" : result.outcome;
+                    SetStatus($"Firewall update incomplete ({reason}).", false);
+                    MessageBox.Show(this, reason + Environment.NewLine + _ruleStatus.Text, "Firewall update incomplete", MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                else if (remove)
+                {
+                    _firewall.Checked = false;
+                    _firewallPublic.Checked = false;
+                    SetStatus("Rules removed. Save to keep automatic updates off.", true);
+                }
+            });
+        }
+
+        private void RemoveFirewall()
+        {
+            if (MessageBox.Show(this, "Remove this installation's TCP and discovery rules? "
+                + "Remote connections may stop working.", "Windows Firewall", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                RefreshFirewall(true);
+        }
+
         /// <summary>Persist the edited settings to the core.</summary>
         private void Apply()
         {
-            var ok = _host.ApplySettings(Collect(), out var reloaded);
+            if (_rulesBusy)
+            {
+                SetStatus("Wait for the firewall check to finish before saving.", false);
+                return;
+            }
+            var updated = Collect();
+            var ok = _host.ApplySettings(updated, out var reloaded);
+            if (ok) RefreshFirewall(update: updated.update_firewall ? updated : null);
             if (ok) MarkSaved();
             SetStatus(
                 ok ? "Settings saved." : "Settings were rejected - check the port and range values.",
@@ -1356,6 +1439,7 @@ namespace MusicBeePlugin.Settings
             _allowedAddresses.Lines = (s.allowed_addresses ?? new List<string>()).ToArray();
             _logLevel.SelectedIndex = LogLevelToIndex(s.log_level);
             _firewall.Checked = s.update_firewall;
+            _firewallPublic.Checked = s.firewall_public;
             _mdns.Checked = s.mdns_enabled;
             _webEnabled.Checked = s.web_enabled;
             _webAuth.Checked = s.web_auth_required;
@@ -1914,6 +1998,7 @@ namespace MusicBeePlugin.Settings
                     .Where(l => l.Length > 0)
                     .ToList(),
                 update_firewall = _firewall.Checked,
+                firewall_public = _firewall.Checked && _firewallPublic.Checked,
                 mdns_enabled = _mdns.Checked,
                 web_enabled = _webEnabled.Checked,
                 web_auth_required = _webAuth.Checked,

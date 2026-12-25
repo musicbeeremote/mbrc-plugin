@@ -324,11 +324,10 @@ namespace MusicBeePlugin.Settings
         {
             var port = _saved.port.ToString(CultureInfo.CurrentCulture);
             var body = Body(
-                "Windows Firewall has to let phones reach port " + port + ". This checks only the rule "
-                + "MusicBee Remote adds.", out var rows);
+                "Check MusicBee Remote rules for local devices on Private and Domain networks.", out var rows);
 
             _firewallStatus = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(0, 6, 0, 0) };
-            _fixFirewall = new Button { Text = "Add the rule", AutoSize = true, Visible = false };
+            _fixFirewall = new Button { Text = "Update rules", AutoSize = true, Visible = false };
             _fixFirewall.Click += (s, e) => FixFirewall();
             _recheckFirewall = new Button { Text = "Check again", AutoSize = true };
             _recheckFirewall.Click += (s, e) => CheckFirewall();
@@ -526,29 +525,24 @@ namespace MusicBeePlugin.Settings
             SetFirewallStatus("Checking...", SystemColors.GrayText);
             UpdateButtons();
             var port = _saved.port;
-            OffThread(this, () => _host.ReadFirewallStatus(port), ShowFirewall);
+            OffThread(this, () => _host.ReadFirewallStatus(port, _saved.mdns_enabled), ShowFirewall);
         }
 
         internal void ShowFirewall(FirewallStatus status)
         {
             _firewallBusy = false;
             _firewall = status;
-            var port = _saved.port.ToString(CultureInfo.CurrentCulture);
             var blocked = false;
 
             if (status == null)
                 SetFirewallStatus(
                     "Could not read the firewall's state. You can continue; if your phone cannot connect, "
                     + "check the firewall.", SystemColors.GrayText);
-            else if (status.firewall == FirewallStates.Off)
-                SetFirewallStatus("Windows Firewall is off, so nothing blocks port " + port + ".", Color.Green);
-            else if (status.rule == FirewallStates.RuleOpen)
-                SetFirewallStatus("Port " + port + " is open to MusicBee Remote.", Color.Green);
             else
             {
-                blocked = true;
-                SetFirewallStatus(DescribeBlocked(status.rule, port), Color.Firebrick);
-                _fixFirewall.Text = status.rule == FirewallStates.RuleMissing ? "Add the rule" : "Fix the rule";
+                blocked = !FirewallStates.Ready(status, _saved.mdns_enabled);
+                var summary = FirewallStates.Summary(status, _saved.port);
+                SetFirewallStatus(summary, blocked ? Color.Firebrick : Color.Green);
             }
 
             _fixFirewall.Visible = blocked;
@@ -558,30 +552,19 @@ namespace MusicBeePlugin.Settings
             UpdateButtons();
         }
 
-        private static string DescribeBlocked(string rule, string port)
-        {
-            switch (rule)
-            {
-                case FirewallStates.RuleMissing:
-                    return "No firewall rule lets phones reach port " + port + " yet.";
-                case FirewallStates.RuleDisabled:
-                    return "The MusicBee Remote firewall rule is turned off.";
-                case FirewallStates.RuleBlocking:
-                    return "The MusicBee Remote firewall rule blocks connections instead of allowing them.";
-                case FirewallStates.RuleOtherProfile:
-                    return "The MusicBee Remote firewall rule does not apply to the network this PC is on.";
-                default:
-                    return "The MusicBee Remote firewall rule does not include port " + port + ".";
-            }
-        }
-
         private void FixFirewall()
         {
             _firewallBusy = true;
             SetFirewallStatus("Waiting for Windows to allow the change...", SystemColors.GrayText);
             UpdateButtons();
             var port = _saved.port;
-            OffThread(this, () => _host.FixFirewall(port), outcome =>
+            var allowPublic = _firewall?.public_network == FirewallStates.On && MessageBox.Show(this,
+                "Also allow local devices to connect and discover MusicBee on all Public networks? "
+                + "Choose No to allow only Private and Domain networks.",
+                "Windows Firewall", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            var migrate = FirewallStates.ConfirmMigration(this, _firewall);
+            OffThread(this, () => _host.FixFirewall(port, _saved.mdns_enabled, allowPublic, migrate), outcome =>
             {
                 switch (outcome)
                 {
@@ -598,10 +581,10 @@ namespace MusicBeePlugin.Settings
                         SetFirewallStatus("The permission prompt was declined, so nothing changed.", Color.Firebrick);
                         break;
                     case FirewallStates.FixNotElevated:
-                        SetFirewallStatus("Adding the rule needs administrator rights.", Color.Firebrick);
+                        SetFirewallStatus("Updating rules needs administrator rights.", Color.Firebrick);
                         break;
                     default:
-                        SetFirewallStatus("The rule could not be added. The log has the details.", Color.Firebrick);
+                        SetFirewallStatus("Some rules may be unchanged. Check again for details.", Color.Firebrick);
                         break;
                 }
 

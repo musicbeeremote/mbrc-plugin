@@ -27,6 +27,7 @@ namespace MusicBeePlugin.Settings
 
         /// <summary>Whether the host adds a Windows firewall rule on save.</summary>
         public bool update_firewall { get; set; }
+        public bool firewall_public { get; set; }
 
         /// <summary>Core log verbosity: <c>info</c> / <c>debug</c> / <c>trace</c>.</summary>
         public string log_level { get; set; } = "info";

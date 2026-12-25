@@ -114,8 +114,42 @@ listens only on this PC. Set the log level back to `"info"` when you are done.
 
 **The app cannot find the PC.** Check `report.json`'s `listening.addresses`
 against what the phone is on: they need to be the same network. A VPN on either
-device is the usual culprit. If the addresses look right, the Windows Firewall
-rule may be missing - re-save the settings with "Update firewall rule" ticked.
+device is the usual culprit. If the addresses look right, open Setup and
+check each Windows Firewall rule. A working manual connection confirms only TCP.
+
+| Test from another device on the same LAN | Inbound traffic |
+| --- | --- |
+| Connect by IP and the configured listening port | TCP, default 3000 |
+| Run Scan in the mobile app | UDP 45345, multicast group `239.1.5.10` |
+| Browse and resolve `_mbrc._tcp.local.` with a DNS-SD browser | UDP 5353 when mDNS is enabled |
+
+In Settings, **Rule status** shows the rules for the saved port and
+discovery settings. **Check again** reads the rules without administrator
+rights. This check cannot prove that packets reach MusicBee.
+
+Choose **Update TCP and discovery rules on save** and accept the Windows
+prompt to apply changes. New rules apply to the running MusicBee executable
+and local subnet on Private and Domain networks. On a Public network, only
+opt in if you trust nearby devices. The choice covers all Public networks.
+The plugin leaves the Windows network category unchanged. Setup applies a
+one-time change. Settings controls subsequent saves.
+
+When upgrading, confirm ownership of the previous TCP rule only if it belongs
+to this installation. The existing TCP remote address range is preserved.
+The helper leaves unconfirmed rules and rules for other installations alone.
+Check for duplicate names in Windows Defender Firewall with Advanced Security
+if the status reports a conflict.
+
+With updates enabled, saving a different listening port updates TCP.
+Disabling mDNS removes its rule and keeps Scan available. With updates
+unchecked, saves leave existing rules alone. **Remove firewall rules**
+requests permission to remove this installation's rules immediately.
+Save afterward to keep automatic updates off. Uninstall also checks for
+managed rules and requests permission to remove them if present.
+
+If direct connections work and discovery still fails, check whether the
+access point isolates clients or filters multicast. Test Scan and DNS-SD
+separately. A direct UDP reply alone cannot confirm multicast delivery.
 
 **The server listens only on this PC.** Check `listening.bind_address` in
 `report.json`. If `bind_address` in `core_settings.json` is invalid, the plugin

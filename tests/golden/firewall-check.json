@@ -1,1 +1,1 @@
-{"rule":"other_profile","firewall":"unknown","public_network":"on"}
+{"rule":"other_profile","discovery":"disabled","mdns":"off","managed":true,"legacy_port":0,"firewall":"unknown","public_network":"on"}

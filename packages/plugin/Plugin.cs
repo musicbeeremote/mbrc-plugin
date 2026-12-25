@@ -429,6 +429,10 @@ namespace MusicBeePlugin
             // disposing the host below waits for it. Everything between here and
             // there is time the build spends stopping instead.
             _host?.BeginStopping();
+            var cleanup = PluginHost.RemoveFirewallRules(true);
+            if (cleanup != FirewallStates.FixDone)
+                MessageBox.Show($"Firewall cleanup incomplete ({cleanup}). Check MusicBee Remote rules in Windows Firewall.",
+                    "MusicBee Remote", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
             // The entry is the one visible trace of the plugin, so it goes early:
             // leaving it until after the teardown means it points at nothing for

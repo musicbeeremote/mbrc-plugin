@@ -39,10 +39,10 @@ pub fn host_query(kind: HostQueryType, params: &[u8]) -> Option<Vec<u8>> {
         HostQueryType::PowerStatus => power::power_status_bytes(),
         HostQueryType::RestartStatus => status::restart_status_bytes(),
         HostQueryType::SetupStatus => crate::setup::status_bytes(),
-        HostQueryType::FirewallStatus => firewall_port(params)
+        HostQueryType::FirewallStatus => firewall_request(params)
             .and_then(crate::firewall::check)
             .and_then(|status| rmp_serde::to_vec_named(&status).ok()),
-        HostQueryType::FixFirewall => firewall_port(params)
+        HostQueryType::FixFirewall => firewall_request(params)
             .map(crate::firewall::fix)
             .and_then(|outcome| rmp_serde::to_vec_named(&outcome).ok()),
         HostQueryType::ConnectQr => status::connect_qr_bytes(),
@@ -50,9 +50,9 @@ pub fn host_query(kind: HostQueryType, params: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The port a firewall query names, when it is a valid one.
-fn firewall_port(params: &[u8]) -> Option<u16> {
+fn firewall_request(params: &[u8]) -> Option<crate::ffi::dtos::FirewallRequest> {
     let request: crate::ffi::dtos::FirewallRequest = rmp_serde::from_slice(params).ok()?;
-    u16::try_from(request.port).ok().filter(|port| *port != 0)
+    (1..=65535).contains(&request.port).then_some(request)
 }
 
 /// Dispatches a host -> core command (fire-and-forget). The generic entry point
