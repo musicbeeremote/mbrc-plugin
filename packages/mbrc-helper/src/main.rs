@@ -71,7 +71,8 @@ USAGE:
     mbrc-helper --version
 
 COMMANDS:
-    firewall    Add or update the inbound firewall rule for the listening port.
+    firewall    Manage TCP and UDP rules for MusicBee.
+                [--application <exe>] [--mdns true|false] [--public true|false] [--remove true|false] [--migrate <old-port>]
                 With --check, print whether the rule lets the port in, as one
                 JSON object, and change nothing.
     update      Re-verify and apply a staged update, then relaunch MusicBee.
@@ -116,7 +117,10 @@ fn run(args: &[String]) -> Result<u8, String> {
         "firewall" => {
             let check = args.get(1).map(String::as_str) == Some("--check");
             let rest = if check { &args[2..] } else { &args[1..] };
-            let flags = parse_flags(rest, &["port"])?;
+            let flags = parse_flags(
+                rest,
+                &["port", "application", "public", "mdns", "remove", "migrate"],
+            )?;
             let port = require(&flags, "port")?;
             let port: u16 = port
                 .parse()
@@ -124,7 +128,49 @@ fn run(args: &[String]) -> Result<u8, String> {
             if port == 0 {
                 return Err("--port must be in 1..=65535, got 0".into());
             }
-            Ok(run_firewall(port, check))
+            let flag = |name: &str, default| match flags.get(name) {
+                Some(value) => value
+                    .parse::<bool>()
+                    .map_err(|_| format!("invalid --{name}")),
+                None => Ok(default),
+            };
+            let application = match flags.get("application") {
+                Some(path) => path.clone(),
+                None => {
+                    let helper = std::env::current_exe().map_err(|e| e.to_string())?;
+                    let root = helper
+                        .parent()
+                        .and_then(std::path::Path::parent)
+                        .ok_or("cannot locate the MusicBee directory")?;
+                    root.join("MusicBee.exe")
+                        .into_os_string()
+                        .into_string()
+                        .map_err(|_| "invalid MusicBee path")?
+                }
+            };
+            let path = std::path::Path::new(&application);
+            if !path.is_absolute()
+                || !path.is_file()
+                || !application.to_ascii_lowercase().ends_with(".exe")
+            {
+                return Err("expected an absolute path to the host executable".into());
+            }
+            Ok(run_firewall(
+                firewall::Request {
+                    port,
+                    application,
+                    public: flag("public", false)?,
+                    mdns: flag("mdns", true)?,
+                    remove: flag("remove", false)?,
+                    migrate: flags
+                        .get("migrate")
+                        .map(|v| v.parse())
+                        .transpose()
+                        .map_err(|_| "invalid --migrate")?
+                        .unwrap_or_default(),
+                },
+                check,
+            ))
         }
         "update" => {
             // Accepted but not required: only a packaged (Store) MusicBee has one.
@@ -206,8 +252,8 @@ fn run_update(request: &update::Request<'_>) -> u8 {
 /// Adds or refreshes the rule for `port`, or with `check` prints whether it lets
 /// the port in, as one JSON line on stdout, and changes nothing.
 #[cfg(windows)]
-fn run_firewall(port: u16, check: bool) -> u8 {
-    use firewall::{RULE_NAME, check_rule, ensure_rule};
+fn run_firewall(request: firewall::Request, check: bool) -> u8 {
+    use firewall::{check_rules, reconcile};
 
     let policy = match firewall::com::ComPolicy::new() {
         Ok(policy) => policy,
@@ -215,7 +261,7 @@ fn run_firewall(port: u16, check: bool) -> u8 {
     };
 
     if check {
-        return match check_rule(&policy, RULE_NAME, port) {
+        return match check_rules(&policy, &request) {
             Ok(found) => match serde_json::to_string(&found) {
                 Ok(json) => {
                     println!("{json}");
@@ -230,17 +276,14 @@ fn run_firewall(port: u16, check: bool) -> u8 {
         };
     }
 
-    match ensure_rule(&policy, RULE_NAME, port) {
-        Ok(report) => {
-            println!("mbrc-helper: port {port}: {report}");
-            EXIT_OK
-        }
+    match reconcile(&policy, &request) {
+        Ok(()) => EXIT_OK,
         Err(e) => report(e),
     }
 }
 
 #[cfg(not(windows))]
-fn run_firewall(_port: u16, _check: bool) -> u8 {
+fn run_firewall(_request: firewall::Request, _check: bool) -> u8 {
     eprintln!("mbrc-helper: the firewall command is Windows-only");
     EXIT_NOT_IMPLEMENTED
 }
