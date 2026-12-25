@@ -80,6 +80,9 @@ mbrc-release = { path = "packages/mbrc-release", default-features = false }
 [profile.dev]
 debug = "line-tables-only"
 
+[profile.dev.package."*"]
+debug = false
+
 # Size-optimised release build; only affects `--release` (cargo test uses dev).
 [profile.release]
 opt-level = "z"

@@ -43,6 +43,9 @@ mbrc-capture = { path = "../../../packages/mbrc-capture" }
 [profile.dev]
 debug = "line-tables-only"
 
+[profile.dev.package."*"]
+debug = false
+
 # Mirrors the root workspace: a doc comment opens with a summary, not a
 # paragraph of rationale. This crate is its own workspace, so it cannot inherit.
 [lints.clippy]
