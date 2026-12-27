@@ -39,7 +39,7 @@ use crate::library_changes::ChangeLog;
 use crate::store::{ALBUM_STAMPS, Db, METADATA_CACHE, TRACK_PATHS, TRACK_SORT, TRACK_TAGS};
 
 pub use album_years::{AlbumYears, album_key};
-use browse::GenreRows;
+use browse::BrowseCache;
 use filter::SearchRow;
 pub use filter::{TrackFilter, relevance};
 pub use nav::{NAV_ALBUM_TRACKS, NAV_ARTIST_ALBUMS, NAV_GENRE_ARTISTS};
@@ -60,7 +60,7 @@ struct TagsMoved<'a>(&'a MetadataCache);
 impl Drop for TagsMoved<'_> {
     fn drop(&mut self) {
         self.0.invalidate_folder_orders();
-        *self.0.genre_rows.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.0.browse.lock().unwrap_or_else(|e| e.into_inner()) = BrowseCache::default();
         *self.0.search_rows.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
@@ -72,6 +72,7 @@ struct IndexMoved<'a>(&'a MetadataCache);
 impl Drop for IndexMoved<'_> {
     fn drop(&mut self) {
         *self.0.folders.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.0.reset_backfill();
         drop(TagsMoved(self.0));
         let mut rows = self.0.tag_rows.lock().unwrap_or_else(|e| e.into_inner());
         self.0.tags_generation.fetch_add(1, Ordering::AcqRel);
@@ -86,7 +87,7 @@ pub struct MetadataCache {
     /// Every track's `(genre, artist)`, kept once the tags are complete and
     /// dropped by any write to them, so genre browse decodes no tag rows.
     folders: Mutex<Option<Arc<folders::Index>>>,
-    genre_rows: Mutex<Option<Arc<GenreRows>>>,
+    browse: Mutex<BrowseCache>,
     /// Every indexed track's search names, kept once read and dropped by any
     /// write to the tags or the index, so a search decodes no tag rows.
     search_rows: Mutex<Option<Arc<Vec<SearchRow>>>>,
@@ -106,6 +107,7 @@ pub struct MetadataCache {
     nav_generation: AtomicU64,
     /// The non-music categories, held in memory only and never written here.
     media: crate::media::MediaLibrary,
+    backfill_position: Mutex<u32>,
     membership_revision: AtomicU64,
     indexed_revision: AtomicU64,
 }
@@ -117,7 +119,7 @@ impl MetadataCache {
             db,
             validated: AtomicBool::new(false),
             folders: Mutex::new(None),
-            genre_rows: Mutex::new(None),
+            browse: Mutex::default(),
             search_rows: Mutex::new(None),
             sort_counts: Mutex::new(SortCounts::default()),
             tag_rows: Mutex::new(None),
@@ -125,6 +127,7 @@ impl MetadataCache {
             tags_generation: AtomicU64::new(0),
             nav_generation: AtomicU64::new(0),
             media: crate::media::MediaLibrary::default(),
+            backfill_position: Mutex::new(0),
             membership_revision: AtomicU64::new(1),
             indexed_revision: AtomicU64::new(0),
         }

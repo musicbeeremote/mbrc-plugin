@@ -63,17 +63,17 @@ impl MetadataCache {
     /// Derives each album's years from its own tracks, as
     /// [`AlbumYears::absorb`] folds them. Returns albums dated.
     pub fn rebuild_album_years(&self) -> usize {
-        let mut years: HashMap<String, AlbumYears> = HashMap::new();
-        for tags in self.all_cached_tags() {
-            if tags.release_year().is_none() {
-                continue;
+        let Some(years) = self.fold_cached_tags::<HashMap<String, AlbumYears>>(|years, tags| {
+            if tags.release_year().is_some() {
+                let key = album_key(&tags.album_artist, &tags.artist, &tags.album);
+                years
+                    .entry(key)
+                    .or_default()
+                    .absorb(tags.year, tags.original_year);
             }
-            let key = album_key(&tags.album_artist, &tags.artist, &tags.album);
-            years
-                .entry(key)
-                .or_default()
-                .absorb(tags.year, tags.original_year);
-        }
+        }) else {
+            return 0;
+        };
         let dated = years.len();
         self.put(KEY_ALBUM_YEARS, &years);
         dated
@@ -192,5 +192,23 @@ mod tests {
                 .map(|y| (y.year, y.original_year)),
             Some((None, Some(1971)))
         );
+    }
+
+    #[test]
+    fn unreadable_rows_do_not_publish_partial_album_years_or_genre_counts() {
+        let cache = sorted_cache(
+            "malformed-tag",
+            &[track("a", "A", 2000), track("b", "B", 1995)],
+        );
+        assert_eq!(cache.rebuild_album_years(), 1);
+        let original = cache.album_years();
+        cache.db.write(redb::Durability::Immediate, |txn| {
+            let mut tags = txn.open_table(crate::store::TRACK_TAGS)?;
+            tags.insert("b", &[0xc1][..])?;
+            Ok(())
+        });
+        assert_eq!(cache.rebuild_album_years(), 0);
+        assert_eq!(cache.album_years(), original);
+        assert_eq!(cache.genre_counts(), None);
     }
 }

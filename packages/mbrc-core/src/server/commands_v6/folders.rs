@@ -120,7 +120,7 @@ pub(super) fn browse(
                 name,
             },
             Entry::Track(src) => {
-                let tags = cache.track_tags(src).ok_or_else(stale)?;
+                let tags = cache.track_tags(&src).ok_or_else(stale)?;
                 Item::Track {
                     track: super::to_json(&track::Track::cached(&tags, cached_art(store, &tags))),
                 }
