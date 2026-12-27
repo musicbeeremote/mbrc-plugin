@@ -44,7 +44,7 @@ pub(crate) fn open_if_present<K: Key + 'static, V: Value + 'static>(
 /// into the ~2 GB address space. redb 4.x reads pages off disk through this
 /// cache (no mmap), and our access is O(page), so the working set stays far
 /// under this - it is a ceiling, not a reservation.
-const CACHE_SIZE: usize = 64 * 1024 * 1024;
+const CACHE_SIZE: usize = 16 * 1024 * 1024;
 
 /// How long an open waits for a file this process still holds: a core
 /// restarting for new settings while a thread of the old one finishes.
