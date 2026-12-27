@@ -131,7 +131,14 @@ fn assert_golden_covered(golden_path: &str, client_type_hint: &str) {
 
     let (port, core, net) = harness::start_core(|port| {
         let core = Arc::new(Core::new(
-            Arc::new(FixtureProviders::default()),
+            Arc::new({
+                let mut host = FixtureProviders::default();
+                host.extra_tracks = (1..=25)
+                    .map(|id| format!(r"\\host\media\item-{id}.mp3"))
+                    .chain([r"\\host\media\item-16.dat".into()])
+                    .collect();
+                host
+            }),
             Config::for_test(port),
         ));
         // The test Config has no storage path, so the background build is skipped:

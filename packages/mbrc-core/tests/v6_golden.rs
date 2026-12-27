@@ -428,7 +428,16 @@ fn generate() -> Vec<(String, String)> {
             .map(|(i, c)| {
                 let id = (i + 1) as u64;
                 let request = v6::request(id, c.op, c.data.clone());
-                let response = response_frame(&FixtureProviders::default(), id, c.op, &c.data);
+                let mut host = FixtureProviders::default();
+                let tracks: &[&str] = match (domain, c.name) {
+                    ("tags", "set_tag_stale_track") => &[r"C:\Music\other.mp3"],
+                    ("playlist", _) => &[r"C:\Music\a.mp3", r"C:\Music\b.mp3", r"C:\Music\c.mp3"],
+                    ("nowplaying_list", _) => &["C:/Music/a.mp3"],
+                    _ => &[],
+                };
+                host.extra_tracks
+                    .extend(tracks.iter().copied().map(String::from));
+                let response = response_frame(&host, id, c.op, &c.data);
                 record(c.name, &request, &response) + "\n"
             })
             .collect();

@@ -15,10 +15,8 @@ pub fn list(data: &Value, p: &dyn Providers) -> HandlerResult {
 pub fn play(data: &Value, ctx: &Ctx) -> HandlerResult {
     let p = ctx.providers;
     let url = data.as_str().unwrap_or("");
-    if let Some(unknown) = path_guard::first_refused([url], p, ctx.known_servers()) {
-        return Err(format!(
-            "refused a system path or unknown server: {unknown}"
-        ));
+    if !path_guard::allows_playlist(url, p) {
+        return Err("unknown playlist".into());
     }
     ctx.edit_queue(|| p.play_playlist(url))?;
     Ok(vec![("playlistplay".to_string(), json!(true))])
@@ -65,7 +63,17 @@ mod tests {
 
     #[test]
     fn play_acks_and_calls_provider() {
-        let m = MockProviders::default();
+        let m = MockProviders {
+            playlists: Page {
+                total: 1,
+                data: vec![Playlist {
+                    url: "playlist://x".into(),
+                    name: "X".into(),
+                }],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         let ctx = Ctx::new(&m, ProtocolVersion::V4);
         assert_eq!(
             play(&json!("playlist://x"), &ctx).unwrap()[0],

@@ -912,7 +912,10 @@ impl CoverStore {
         let dropped = self.artists.forget_all()?;
         let albums = self.album_hashes();
         for hash in dropped.iter().filter(|hash| !albums.contains(*hash)) {
-            if let Err(e) = std::fs::remove_file(self.covers_dir().join(hash)) {
+            let Some(content) = ContentHash::parse(hash) else {
+                continue;
+            };
+            if let Err(e) = std::fs::remove_file(self.cover_file(content)) {
                 tracing::debug!(file = %hash, error = %e, "artist picture delete failed");
             }
         }

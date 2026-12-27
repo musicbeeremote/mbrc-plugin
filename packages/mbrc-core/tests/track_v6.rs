@@ -43,10 +43,9 @@ fn track_domain_wire_paths() {
     );
     assert_eq!(escape["error"]["code"], "invalid_field");
 
-    // track_get for an unknown src (NullProviders returns no tags) -> not_found.
     let tg = ask(r#"{"id":3,"kind":"request","op":"track_get","data":{"src":"C:/nope.mp3"}}"#);
     assert_eq!(tg["id"], 3);
-    assert_eq!(tg["error"]["code"], "not_found");
+    assert_eq!(tg["error"]["code"], "invalid_field");
 
     // A missing required field is a typed error, not a crash.
     let missing = ask(r#"{"id":4,"kind":"request","op":"cover_get","data":{}}"#);

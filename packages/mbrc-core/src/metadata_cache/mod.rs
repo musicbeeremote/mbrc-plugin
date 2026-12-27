@@ -106,8 +106,8 @@ pub struct MetadataCache {
     nav_generation: AtomicU64,
     /// The non-music categories, held in memory only and never written here.
     media: crate::media::MediaLibrary,
-    /// The network servers the host's lists use, for the client path guard.
-    known_servers: crate::server::path_guard::KnownServers,
+    membership_revision: AtomicU64,
+    indexed_revision: AtomicU64,
 }
 
 impl MetadataCache {
@@ -125,13 +125,9 @@ impl MetadataCache {
             tags_generation: AtomicU64::new(0),
             nav_generation: AtomicU64::new(0),
             media: crate::media::MediaLibrary::default(),
-            known_servers: crate::server::path_guard::KnownServers::default(),
+            membership_revision: AtomicU64::new(1),
+            indexed_revision: AtomicU64::new(0),
         }
-    }
-
-    /// The network servers the host's lists use, kept for the client path guard.
-    pub(crate) fn known_servers(&self) -> &crate::server::path_guard::KnownServers {
-        &self.known_servers
     }
 
     /// The non-music categories' listings.
@@ -224,6 +220,7 @@ impl MetadataCache {
     /// [`reconcile`](Self::reconcile) re-validates once the new library is
     /// fingerprinted.
     pub fn invalidate(&self) {
+        self.membership_changed();
         self.set_validated(false);
         self.clear();
     }

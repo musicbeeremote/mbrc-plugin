@@ -184,6 +184,7 @@ pub fn prewarm_browse_lists(
 /// first browse. Returns the track count; a provider error leaves the index
 /// empty and the handler does a full fetch.
 pub fn build_track_index(cache: &MetadataCache, p: &dyn Providers) -> usize {
+    let revision = cache.membership_revision();
     match p.track_paths() {
         Ok(paths) => {
             let count = paths.len();
@@ -193,7 +194,7 @@ pub fn build_track_index(cache: &MetadataCache, p: &dyn Providers) -> usize {
                 Vec::new()
             };
             cache.replace_track_index(&paths);
-            cache.record_changes(Some(&paths), &edited);
+            cache.publish_listing(revision, &paths, &edited);
             cache.set_tracks_synced_at(UnixSecs::now());
             count
         }
@@ -217,10 +218,11 @@ pub fn relist_library(cache: &MetadataCache, p: &dyn Providers, edited: &[String
     }
     cache.drop_track_tags(edited);
     cache.drop_nav_lists();
+    let revision = cache.membership_revision();
     let filed = match p.track_paths() {
         Ok(paths) => {
             cache.replace_track_index(&paths);
-            cache.record_changes(Some(&paths), edited)
+            cache.publish_listing(revision, &paths, edited)
         }
         Err(e) => {
             tracing::warn!(error = %e, "scanner: track path refetch failed");

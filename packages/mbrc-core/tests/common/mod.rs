@@ -15,6 +15,7 @@ use mbrc_core::providers::prelude::*;
 /// every response schema is observable.
 #[derive(Default)]
 pub struct FixtureProviders {
+    pub extra_tracks: Vec<String>,
     playlist: std::sync::Mutex<Option<Vec<String>>>,
 }
 
@@ -412,18 +413,16 @@ impl LibraryHost for FixtureProviders {
         }])
     }
     fn track_paths(&self) -> HostResult<Vec<String>> {
-        Ok(vec!["C:\\Music\\s.mp3".into()])
+        let mut paths = vec![track().src];
+        paths.extend_from_slice(&self.extra_tracks);
+        Ok(paths)
     }
     fn excluded_paths(&self) -> HostResult<Vec<String>> {
         Ok(Vec::new())
     }
-    /// The legacy golden traces queue from the share they were recorded on, so the
-    /// server has to be known. Videos is the one list no golden snapshot reads.
     fn media_paths(&self, source: mbrc_core::ffi::types::LibrarySource) -> HostResult<Vec<String>> {
         Ok(match source {
-            mbrc_core::ffi::types::LibrarySource::Videos => {
-                vec!["\\\\host\\media\\v.mp4".to_owned()]
-            }
+            mbrc_core::ffi::types::LibrarySource::Videos => vec![r"\\host\media\v.mp4".into()],
             _ => Vec::new(),
         })
     }
@@ -512,10 +511,15 @@ impl PlaylistHost for FixtureProviders {
         Ok(())
     }
     fn playlists(&self) -> HostResult<Vec<Playlist>> {
-        Ok(vec![Playlist {
+        let mut lists = vec![Playlist {
             url: "playlist://x".into(),
             name: "X".into(),
-        }])
+        }];
+        lists.extend([1, 2, 27].map(|id| Playlist {
+            url: format!(r"\\host\media\item-{id}.mbp"),
+            name: format!("Playlist {id}"),
+        }));
+        Ok(lists)
     }
     fn play_playlist(&self, _u: &str) -> HostResult<()> {
         Ok(())

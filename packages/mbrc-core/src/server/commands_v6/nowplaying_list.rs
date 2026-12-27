@@ -638,7 +638,10 @@ mod tests {
 
     #[test]
     fn queue_maps_mode_and_passes_srcs() {
-        let m = MockProviders::default();
+        let m = MockProviders {
+            track_paths: vec!["x.mp3".into(), "y.mp3".into()],
+            ..Default::default()
+        };
         dispatch(
             "now_playing_queue",
             &json!({ "srcs": ["x.mp3", "y.mp3"], "mode": "now" }),
@@ -653,7 +656,10 @@ mod tests {
     /// unknown value is rejected, not coerced (#118 §2.1).
     #[test]
     fn queue_without_a_mode_queues_nothing() {
-        let m = MockProviders::default();
+        let m = MockProviders {
+            track_paths: vec!["x.mp3".into()],
+            ..Default::default()
+        };
         let err = dispatch(
             "now_playing_queue",
             &json!({ "srcs": ["x.mp3"] }),
@@ -1222,9 +1228,12 @@ mod tests {
     }
 
     #[test]
-    fn invalid_queue_plans_never_touch_the_host_or_version() {
+    fn invalid_queue_plans_never_change_the_queue_or_version() {
         let c = NowPlayingCache::new(std::sync::Arc::new(MockProviders::default()));
-        let m = queue_of(2);
+        let m = MockProviders {
+            track_paths: vec!["a".into(), "b".into(), " ".into()],
+            ..queue_of(2)
+        };
         let token = c.list_token();
         for data in [
             json!({"srcs":[],"mode":"now"}),
@@ -1247,13 +1256,20 @@ mod tests {
             assert_eq!(error.code, ErrorCode::InvalidField);
         }
         assert_eq!(token, c.list_token());
-        assert!(m.recorded().is_empty());
+        assert!(
+            m.recorded()
+                .iter()
+                .all(|call| call == "track_paths" || call.starts_with("media_paths("))
+        );
     }
 
     #[test]
     fn both_replacement_modes_preserve_duplicates_and_honor_the_target() {
         for mode in ["now", "add_all"] {
-            let m = MockProviders::default();
+            let m = MockProviders {
+                track_paths: vec!["a".into(), "b".into()],
+                ..Default::default()
+            };
             dispatch(
                 "now_playing_queue",
                 &json!({"mode":mode,"srcs":["a","b","a"],"play":"b"}),
@@ -1261,7 +1277,13 @@ mod tests {
             )
             .unwrap()
             .unwrap();
-            assert_eq!(m.recorded(), ["queue(AddAndPlay,[a,b,a],b)"]);
+            assert_eq!(
+                m.recorded()
+                    .into_iter()
+                    .filter(|call| call.starts_with("queue("))
+                    .collect::<Vec<_>>(),
+                ["queue(AddAndPlay,[a,b,a],b)"]
+            );
         }
     }
 
@@ -1269,6 +1291,7 @@ mod tests {
     fn uncertain_replacement_invalidates_the_snapshot_without_replaying() {
         let c = NowPlayingCache::new(std::sync::Arc::new(MockProviders::default()));
         let m = MockProviders {
+            track_paths: vec!["a".into()],
             queue_error: Some(crate::providers::HostError::QueueUncertain),
             ..Default::default()
         };
@@ -1285,13 +1308,22 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::QueueUncertain);
         assert_ne!(token, c.list_token());
-        assert_eq!(m.recorded(), ["queue(PlayNow,[a],)"]);
+        assert_eq!(
+            m.recorded()
+                .into_iter()
+                .filter(|call| call.starts_with("queue("))
+                .collect::<Vec<_>>(),
+            ["queue(PlayNow,[a],)"]
+        );
     }
 
     #[test]
     fn replace_must_invalidate_queue_before_a_host_notification() {
         let c = NowPlayingCache::new(std::sync::Arc::new(MockProviders::default()));
-        let m = queue_of(2);
+        let m = MockProviders {
+            track_paths: vec!["a.mp3".into()],
+            ..queue_of(2)
+        };
         let token = c.list_token();
         dispatch(
             "now_playing_queue",

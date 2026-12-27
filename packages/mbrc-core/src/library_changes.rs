@@ -179,23 +179,31 @@ impl ChangeLog {
 
     /// Those of `paths` the last listing filed as in the music library.
     pub fn live_among(&self, paths: &[String]) -> Vec<String> {
-        if paths.is_empty() {
-            return Vec::new();
-        }
+        self.try_live_among(paths.iter().map(String::as_str))
+            .unwrap_or_default()
+            .into_iter()
+            .map(String::from)
+            .collect()
+    }
+
+    pub(crate) fn try_live_among<'a>(
+        &self,
+        paths: impl IntoIterator<Item = &'a str>,
+    ) -> Option<Vec<&'a str>> {
         self.db
             .read(|txn| {
                 let Some(known) = crate::store::open_if_present(txn, TRACK_CHANGES)? else {
-                    return Ok(Vec::new());
+                    return Ok(None);
                 };
                 let mut live = Vec::new();
                 for path in paths {
-                    if matches!(known.get(path.as_str())?, Some(g) if g.value().1) {
-                        live.push(path.clone());
+                    if matches!(known.get(path)?, Some(g) if g.value().1) {
+                        live.push(path);
                     }
                 }
-                Ok(live)
+                Ok(Some(live))
             })
-            .unwrap_or_default()
+            .flatten()
     }
 
     /// Files one index pass: what `paths` added or removed against the log, plus
@@ -206,12 +214,20 @@ impl ChangeLog {
     /// nothing moved. Only a listing starts an epoch, and its first pass files
     /// the whole library as added.
     pub fn record(&self, paths: Option<&[String]>, updated: &[String]) -> Option<u64> {
+        self.try_record(paths, updated).flatten()
+    }
+
+    pub(crate) fn try_record(
+        &self,
+        paths: Option<&[String]>,
+        updated: &[String],
+    ) -> Option<Option<u64>> {
         let mut filed = None;
-        self.db.write(Durability::Immediate, |txn| {
+        let committed = self.db.try_write(Durability::Immediate, |txn| {
             filed = record_in(txn, paths, updated)?;
             Ok(())
         });
-        filed
+        committed.then_some(filed)
     }
 
     /// Reads up to `limit` changes from `from`.
