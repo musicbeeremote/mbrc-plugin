@@ -13,6 +13,7 @@
 //! its own track's row. `artist` and `artist_credits` are decoded from
 //! MusicBee's role-tagged credits ([`crate::credits`]).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -24,7 +25,7 @@ use mbrc_wire::v6::ErrorCode;
 use super::{Ctx, OpResult, V6Error, host_error, reply, req_str};
 use crate::credits::{self, Credit, Role};
 use crate::ffi::dtos::TagWriteOutcome;
-use crate::metadata_cache::{MetadataCache, TagRows};
+use crate::metadata_cache::{CustomValues, MetadataCache, TagRows};
 use crate::multi_value;
 use crate::providers::prelude::*;
 use crate::tag_fields::{self, DISPLAY_ARTIST, FIELDS, Form, Multi, TagField};
@@ -118,13 +119,36 @@ struct Written<'a> {
 
 fn values(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
     let field = field_for(data, "key")?;
-    let rows = rows(p, cache)?;
-    let split = is_multi(field, &rows);
-    let column: Vec<String> = match field.form {
-        Form::Plain => column(&rows, field).map(str::to_owned).collect(),
-        Form::Names | Form::Credits => names_column(&rows, field),
+    let counts = if field.multi == Multi::Inferred {
+        let rows = rows(p, cache)?;
+        multi_value::distinct(column(&rows, field), is_multi(field, &rows))
+    } else {
+        let mut counts = multi_value::Distinct::default();
+        let mut seen = HashSet::new();
+        visit_paths(p, cache, |mut paths| {
+            paths.retain(|path| seen.insert(Box::<str>::from(path.as_str())));
+            if paths.is_empty() {
+                return Ok(());
+            }
+            for row in p
+                .tags_for_paths(value_ids(field), paths)
+                .map_err(host_error)?
+            {
+                let raw = row.values.first().map_or("", String::as_str);
+                match field.form {
+                    Form::Plain => counts.add(raw, field.multi == Multi::Always),
+                    Form::Names | Form::Credits => {
+                        let display = row.values.get(1).map_or("", String::as_str);
+                        let credits = credits::or_display(raw, display);
+                        counts.add(&credits::lead_names(&credits).join("\0"), true);
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        counts.finish()
     };
-    let values = multi_value::distinct(column.iter().map(String::as_str), split)
+    let values = counts
         .into_iter()
         .map(|(value, count)| ValueCount { value, count })
         .collect();
@@ -386,27 +410,20 @@ fn is_multi(field: &TagField, rows: &TagRows) -> bool {
     }
 }
 
-/// One field's value in every row.
-fn column<'a>(rows: &'a TagRows, field: &TagField) -> impl Iterator<Item = &'a str> + 'a {
-    let at = FIELDS.iter().position(|f| f.key == field.key);
-    rows.values()
-        .filter_map(move |row| at.and_then(|i| row.get(i)))
-        .map(String::as_str)
+fn column<'a>(rows: &'a TagRows, field: &TagField) -> impl Iterator<Item = &'a str> {
+    let id = field.read;
+    rows.values().filter_map(move |row| {
+        row.iter()
+            .find(|(key, _)| *key == id)
+            .map(|(_, v)| v.as_ref())
+    })
 }
 
-/// The names each row's credits are browsed under, one NUL-joined value per row.
-fn names_column(rows: &TagRows, field: &TagField) -> Vec<String> {
-    let at = FIELDS.iter().position(|f| f.key == field.key);
-    let display_at = FIELDS.iter().position(|f| f.read == DISPLAY_ARTIST);
-    let cell = |row: &Vec<String>, i: Option<usize>| -> String {
-        i.and_then(|i| row.get(i)).cloned().unwrap_or_default()
-    };
-    rows.values()
-        .map(|row| {
-            let credits = credits::or_display(&cell(row, at), &cell(row, display_at));
-            credits::lead_names(&credits).join("\0")
-        })
-        .collect()
+fn value_ids(field: &TagField) -> Vec<i32> {
+    match field.form {
+        Form::Plain => vec![field.read],
+        Form::Names | Form::Credits => vec![field.read, DISPLAY_ARTIST],
+    }
 }
 
 fn field_for(data: &Value, name: &str) -> Result<&'static TagField, V6Error> {
@@ -423,10 +440,38 @@ fn unknown_key(field: &str, key: &str) -> V6Error {
 }
 
 fn read_ids() -> Vec<i32> {
-    FIELDS.iter().map(|f| f.read).collect()
+    FIELDS
+        .iter()
+        .filter(|f| f.multi == Multi::Inferred)
+        .map(|f| f.read)
+        .collect()
 }
 
-/// Every track's tag-editing fields by path, kept by the cache once read.
+fn custom_values(ids: &[i32], values: Vec<String>) -> CustomValues {
+    ids.iter()
+        .copied()
+        .zip(values)
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(id, value)| (id, value.into_boxed_str()))
+        .collect()
+}
+
+fn visit_paths(
+    p: &dyn Providers,
+    cache: Option<&MetadataCache>,
+    mut visit: impl FnMut(Vec<String>) -> Result<(), V6Error>,
+) -> Result<(), V6Error> {
+    if let Some(cache) = cache.filter(|c| c.track_count() > 0) {
+        return cache
+            .visit_tag_paths(ROW_BATCH, visit)
+            .ok_or_else(|| V6Error::new(ErrorCode::Internal, "track index unavailable"))?;
+    }
+    for batch in p.track_paths().map_err(host_error)?.chunks(ROW_BATCH) {
+        visit(batch.to_vec())?;
+    }
+    Ok(())
+}
+
 fn rows(p: &dyn Providers, cache: Option<&MetadataCache>) -> Result<Arc<TagRows>, V6Error> {
     let read = || read_rows(p, cache);
     match cache {
@@ -437,22 +482,14 @@ fn rows(p: &dyn Providers, cache: Option<&MetadataCache>) -> Result<Arc<TagRows>
 
 fn read_rows(p: &dyn Providers, cache: Option<&MetadataCache>) -> Result<TagRows, V6Error> {
     let started = Instant::now();
-    let paths = match cache {
-        Some(c) if c.track_count() > 0 => {
-            c.track_page_paths(0, i32::try_from(c.track_count()).unwrap_or(i32::MAX))
-        }
-        _ => p.track_paths().map_err(host_error)?,
-    };
     let ids = read_ids();
-    let mut rows = TagRows::with_capacity(paths.len());
-    for batch in paths.chunks(ROW_BATCH) {
-        for row in p
-            .tags_for_paths(ids.clone(), batch.to_vec())
-            .map_err(host_error)?
-        {
-            rows.insert(row.path, row.values);
+    let mut rows = TagRows::new();
+    visit_paths(p, cache, |paths| {
+        for row in p.tags_for_paths(ids.clone(), paths).map_err(host_error)? {
+            rows.insert(row.path.into_boxed_str(), custom_values(&ids, row.values));
         }
-    }
+        Ok(())
+    })?;
     tracing::info!(
         tracks = rows.len(),
         ms = started.elapsed().as_millis() as u64,
@@ -461,19 +498,20 @@ fn read_rows(p: &dyn Providers, cache: Option<&MetadataCache>) -> Result<TagRows
     Ok(rows)
 }
 
-/// Re-reads the kept rows of `paths` after an edit, in one host call.
-///
-/// Nothing is read while no rows are kept: the next full read sees the edit.
 pub(crate) fn refresh_rows(p: &dyn Providers, cache: Option<&MetadataCache>, paths: &[String]) {
     let Some(cache) = cache.filter(|c| c.has_tag_rows()) else {
         return;
     };
-    if paths.is_empty() {
-        return;
-    }
-    match p.tags_for_paths(read_ids(), paths.to_vec()) {
-        Ok(read) => cache.patch_tag_rows(read.into_iter().map(|r| (r.path, r.values)).collect()),
-        Err(e) => tracing::debug!(error = %e, "tag rows of edited tracks not refreshed"),
+    let ids = read_ids();
+    for batch in paths.chunks(ROW_BATCH) {
+        match p.tags_for_paths(ids.clone(), batch.to_vec()) {
+            Ok(read) => cache.patch_tag_rows(
+                read.into_iter()
+                    .map(|r| (r.path, custom_values(&ids, r.values)))
+                    .collect(),
+            ),
+            Err(e) => tracing::debug!(error = %e, "tag rows of edited tracks not refreshed"),
+        }
     }
 }
 
@@ -813,6 +851,88 @@ mod tests {
 
         assert_eq!(full_reads(&m), 1, "{:?}", m.recorded());
         assert!(values.to_string().contains("Viola"), "{values}");
+    }
+
+    #[test]
+    fn empty_custom_rows_remain_patchable_and_queue_only_paths_stay_out() {
+        let cache = cache_of("tag-empty", &["/empty.flac"]);
+        let m = library();
+        let initial = rows(&m, Some(&cache)).unwrap();
+        assert!(initial["/empty.flac"].is_empty());
+        drop(initial);
+        m.file_tags.lock().unwrap().insert(
+            "/empty.flac".into(),
+            HashMap::from([(CUSTOM1, "x;y".into())]),
+        );
+        refresh_rows(&m, Some(&cache), &["/empty.flac".into(), "/a.flac".into()]);
+        let updated = rows(&m, Some(&cache)).unwrap();
+        assert_eq!(updated.len(), 1);
+        assert!(is_multi(tag_fields::by_key("custom1").unwrap(), &updated));
+        assert_eq!(
+            column(&updated, tag_fields::by_key("custom2").unwrap()).count(),
+            0
+        );
+    }
+
+    #[test]
+    fn field_discovery_keeps_only_populated_custom_values() {
+        let m = library();
+        let ids = read_ids();
+        assert_eq!(ids.len(), 16);
+        assert!(!ids.contains(&114));
+        let rows = read_rows(&m, None).unwrap();
+        assert_eq!(rows["/a.flac"].len(), 2);
+        assert_eq!(rows["/b.flac"].as_ref(), &[(CUSTOM2, "bass".into())]);
+        assert!(custom_values(&ids, vec![String::new(); 16]).is_empty());
+        assert_eq!(value_ids(tag_fields::by_key("lyrics").unwrap()), [114]);
+        assert_eq!(
+            value_ids(tag_fields::by_key("artist").unwrap()),
+            [33, DISPLAY_ARTIST]
+        );
+    }
+
+    #[test]
+    fn a_repeated_path_across_batches_counts_once_without_caching_lyrics() {
+        let m = library();
+        m.file_tags
+            .lock()
+            .unwrap()
+            .get_mut("/a.flac")
+            .unwrap()
+            .insert(114, "verse; chorus".into());
+        let cache = cache_of("tag-batches", &vec!["/a.flac"; ROW_BATCH + 1]);
+        let result = dispatch(
+            "tag_values",
+            &json!({"key":"lyrics"}),
+            &Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            result["values"],
+            json!([{"value":"verse; chorus","count":1}])
+        );
+        assert!(!cache.has_tag_rows());
+    }
+
+    #[test]
+    fn tag_pages_read_one_snapshot_across_a_reorder() {
+        let cache = cache_of("tag-order", &["first", "last"]);
+        let mut paths = Vec::new();
+        cache
+            .visit_tag_paths(1, |batch| {
+                paths.extend(batch);
+                if paths.len() == 1 {
+                    cache.replace_track_index(&["last".into(), "first".into()]);
+                }
+                Ok::<_, ()>(())
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(paths, ["first", "last"]);
     }
 
     /// Lyrics have no other way to be written, and no place in a field list.
