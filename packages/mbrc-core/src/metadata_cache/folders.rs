@@ -17,15 +17,31 @@ pub(crate) struct FolderId(pub String);
 #[serde(transparent)]
 pub(crate) struct ListingVersion(pub String);
 
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct TrackSource(Arc<str>);
-
 #[derive(Default)]
 struct Folder {
     name: String,
     parent: Option<FolderId>,
     children: Vec<FolderId>,
-    tracks: Vec<TrackSource>,
+    prefix: Box<str>,
+    tracks: Vec<Box<str>>,
+}
+
+impl Folder {
+    fn push_track(&mut self, directory: &str, src: &str) {
+        if self.tracks.is_empty() {
+            self.prefix = directory.into();
+        } else if !self.prefix.is_empty() && *self.prefix != *directory {
+            for name in &mut self.tracks {
+                *name = format!("{}{name}", self.prefix).into_boxed_str();
+            }
+            self.prefix = Box::default();
+        }
+        self.tracks.push(src[self.prefix.len()..].into());
+    }
+
+    fn source(&self, pos: usize) -> String {
+        [self.prefix.as_ref(), self.tracks[pos].as_ref()].concat()
+    }
 }
 
 struct Tree {
@@ -39,14 +55,15 @@ pub(crate) struct Index {
     orders: Mutex<HashMap<FolderId, Arc<[usize]>>>,
 }
 
+fn valid(s: &str) -> bool {
+    !matches!(s, "" | "." | "..")
+        && !s.contains([':', '?', '*', '|', '<', '>', '"'])
+        && !s.chars().any(char::is_control)
+}
+
 fn components(src: &str) -> Option<Vec<String>> {
     let mut parts: Vec<_> = src.split(['\\', '/']).collect();
     let mut names = Vec::new();
-    let valid = |s: &str| {
-        !matches!(s, "" | "." | "..")
-            && !s.contains([':', '?', '*', '|', '<', '>', '"'])
-            && !s.chars().any(char::is_control)
-    };
     match parts.as_slice() {
         ["", "", host, share, ..] if valid(host) && valid(share) && !host.contains('@') => {
             names.push(format!(r"\\{host}\{share}"));
@@ -71,7 +88,7 @@ fn components(src: &str) -> Option<Vec<String>> {
 }
 
 impl Tree {
-    fn insert(&mut self, names: Vec<String>, src: TrackSource) {
+    fn ensure_folder(&mut self, names: Vec<String>) -> FolderId {
         let mut parent = FolderId::default();
         for name in names {
             let key = format!("{}\0{}\0{}", self.epoch, parent.0, name.to_lowercase());
@@ -93,19 +110,33 @@ impl Tree {
             }
             parent = id;
         }
-        self.nodes.entry(parent).or_default().tracks.push(src);
+        parent
     }
 
-    fn sort_children(&mut self) {
-        let names: HashMap<_, _> = self
-            .nodes
-            .iter()
-            .map(|(id, f)| (id.clone(), f.name.to_lowercase()))
-            .collect();
-        for folder in self.nodes.values_mut() {
-            folder
-                .children
-                .sort_unstable_by(|a, b| names[a].cmp(&names[b]).then(a.cmp(b)));
+    fn finish(&mut self) {
+        let mut parents = Vec::new();
+        for (id, folder) in &mut self.nodes {
+            folder.tracks.sort_unstable();
+            folder.tracks.dedup();
+            folder.tracks.shrink_to_fit();
+            if folder.children.len() > 1 {
+                parents.push(id.clone());
+            }
+        }
+        for parent in parents {
+            let mut children = std::mem::take(
+                &mut self
+                    .nodes
+                    .get_mut(&parent)
+                    .expect("parent is in the tree")
+                    .children,
+            );
+            children.sort_unstable();
+            children.sort_by_cached_key(|id| self.nodes[id].name.to_lowercase());
+            self.nodes
+                .get_mut(&parent)
+                .expect("parent is in the tree")
+                .children = children;
         }
     }
 }
@@ -144,25 +175,37 @@ impl MetadataCache {
                 )]),
                 epoch,
             };
-            let mut seen = HashSet::new();
+            let mut previous = String::new();
+            let mut folder_id = FolderId::default();
             for row in paths.iter()? {
                 let (_, path) = row?;
                 let src = path.value();
-                let Some(names) = components(src) else {
+                let Some(split) = src.rfind(['\\', '/']) else {
                     continue;
                 };
+                let (directory, name) = src.split_at(split + 1);
+                if directory != previous {
+                    let Some(names) = components(src) else {
+                        continue;
+                    };
+                    folder_id = tree.ensure_folder(names);
+                    previous.clear();
+                    previous.push_str(directory);
+                } else if !valid(name) {
+                    continue;
+                }
                 let Some(table) = &tags else { return Ok(None) };
                 if table.get(src)?.is_none() {
                     return Ok(None);
                 }
-                let source = TrackSource(src.into());
-                if seen.insert(source.clone()) {
-                    tree.insert(names, source);
-                }
+                tree.nodes
+                    .get_mut(&folder_id)
+                    .expect("folder was inserted")
+                    .push_track(directory, src);
             }
             Ok(Some(tree))
         })??;
-        tree.sort_children();
+        tree.finish();
         if let (Some((rss_before, private_before)), Some((rss_after, private_after))) =
             (before, crate::logging::memory_mib())
         {
@@ -202,8 +245,11 @@ impl MetadataCache {
                 return Ok(None);
             };
             let mut titles = Vec::with_capacity(folder.tracks.len());
-            for (pos, src) in folder.tracks.iter().enumerate() {
-                let Some(bytes) = table.get(src.0.as_ref())? else {
+            let mut src = folder.prefix.to_string();
+            for (pos, name) in folder.tracks.iter().enumerate() {
+                src.truncate(folder.prefix.len());
+                src.push_str(name);
+                let Some(bytes) = table.get(src.as_str())? else {
                     return Ok(None);
                 };
                 let Ok(tag) = rmp_serde::from_slice::<CachedTags>(bytes.value()) else {
@@ -215,7 +261,7 @@ impl MetadataCache {
         })??;
         titles.sort_unstable_by(|(a, i), (b, j)| {
             a.cmp(b)
-                .then_with(|| folder.tracks[*i].0.cmp(&folder.tracks[*j].0))
+                .then_with(|| folder.tracks[*i].cmp(&folder.tracks[*j]))
         });
         Some(titles.into_iter().map(|(_, pos)| pos).collect())
     }
@@ -235,7 +281,7 @@ pub(crate) struct Listing<'a> {
 
 pub(crate) enum Entry<'a> {
     Child { id: &'a FolderId, name: &'a str },
-    Track(&'a str),
+    Track(String),
 }
 
 impl Index {
@@ -311,7 +357,7 @@ impl Listing<'_> {
                     name: &self.index.tree.nodes[id].name,
                 }
             } else {
-                Entry::Track(&self.folder.tracks[order[pos - self.child_count()]].0)
+                Entry::Track(self.folder.source(order[pos - self.child_count()]))
             }
         }))
     }
@@ -330,9 +376,8 @@ impl Listing<'_> {
             paths.extend(
                 order
                     .iter()
-                    .map(|pos| folder.tracks[*pos].0.as_ref())
-                    .filter(|src| !banned.contains(*src))
-                    .map(str::to_owned),
+                    .map(|pos| folder.source(*pos))
+                    .filter(|src| !banned.contains(src)),
             );
             if scope == FolderScope::Recursive {
                 pending.extend(folder.children.iter().rev());
@@ -346,6 +391,32 @@ impl Listing<'_> {
 mod tests {
     use super::*;
     use crate::metadata_cache::test_support::{temp_cache, track};
+
+    #[test]
+    fn sibling_order_uses_lowercase_names_at_each_depth() {
+        let mut tree = Tree {
+            nodes: HashMap::new(),
+            epoch: "order".into(),
+        };
+        for parent in ["Zulu", "alpha"] {
+            for child in ["Beta", "apple"] {
+                tree.ensure_folder(vec![parent.into(), child.into()]);
+            }
+        }
+        tree.finish();
+        let names = |id: &FolderId| {
+            tree.nodes[id]
+                .children
+                .iter()
+                .map(|child| tree.nodes[child].name.as_str())
+                .collect::<Vec<_>>()
+        };
+        let root = FolderId::default();
+        assert_eq!(names(&root), ["alpha", "Zulu"]);
+        for id in &tree.nodes[&root].children {
+            assert_eq!(names(id), ["apple", "Beta"]);
+        }
+    }
 
     #[test]
     fn tag_changes_keep_the_tree_and_refresh_the_order() {
@@ -367,5 +438,80 @@ mod tests {
         assert!(!cache.folder_current(&before));
         assert!(Arc::ptr_eq(&before.tree, &after.tree));
         assert_eq!(&*after.order(&cache, id).unwrap(), &[1, 0]);
+    }
+
+    #[test]
+    fn exact_directory_prefixes_are_shared_and_invalid_leaves_are_excluded() {
+        let cache = temp_cache("folder-prefix");
+        cache.reconcile(&[], 1);
+        let first = r"\\nas\音楽\a.flac";
+        let last = r"\\nas\音楽\ζ.flac";
+        let paths = [
+            last,
+            r"\\nas\音楽\..",
+            r"\\nas\音楽\bad:name",
+            r"\\nas\音楽\",
+            first,
+            last,
+        ]
+        .map(String::from);
+        cache.replace_track_index(&paths);
+        cache.put_track_tags(&[track(first, "Title", 0), track(last, "title", 0)]);
+        cache.record_changes(Some(&paths), &[]);
+        let index = cache.folder_index().unwrap();
+        let id = &index.tree.nodes[&FolderId::default()].children[0];
+        let folder = index.listing(Some(id)).unwrap();
+        assert_eq!(folder.total(), 2);
+        assert_eq!(folder.folder.prefix.as_ref(), r"\\nas\音楽\");
+        assert_eq!(folder.folder.tracks[0].as_ref(), "a.flac");
+        let page = folder.page(&cache, 1, 1).unwrap().next().unwrap();
+        assert!(matches!(page, Entry::Track(src) if src == last));
+        let banned = HashSet::from([first.to_owned()]);
+        assert_eq!(
+            folder
+                .selection(&cache, FolderScope::Direct, &banned)
+                .unwrap(),
+            [last]
+        );
+    }
+
+    #[test]
+    fn repeated_and_mixed_directory_spellings_preserve_exact_queue_paths() {
+        let cache = temp_cache("folder-spelling");
+        cache.reconcile(&[], 1);
+        let a = r"C:\Music\same.mp3";
+        let b = "c:/music/same.mp3";
+        let c = r"C:\Music\子\a.mp3";
+        let d = r"C:\MUSIC\other.mp3";
+        let paths = [a, c, b, d, a, b].map(String::from);
+        cache.replace_track_index(&paths);
+        cache.put_track_tags(
+            &paths
+                .iter()
+                .map(|src| track(src, "Title", 0))
+                .collect::<Vec<_>>(),
+        );
+        cache.record_changes(Some(&paths), &[]);
+        let index = cache.folder_index().unwrap();
+        let drive = &index.tree.nodes[&FolderId::default()].children[0];
+        let id = &index.tree.nodes[drive].children[0];
+        let folder = index.listing(Some(id)).unwrap();
+        assert_eq!(folder.total(), 4);
+        assert_eq!(
+            folder
+                .selection(&cache, FolderScope::Direct, &HashSet::new())
+                .unwrap(),
+            [d, a, b]
+        );
+        assert_eq!(
+            folder
+                .selection(
+                    &cache,
+                    FolderScope::Recursive,
+                    &HashSet::from([a.to_owned()])
+                )
+                .unwrap(),
+            [d, b, c]
+        );
     }
 }

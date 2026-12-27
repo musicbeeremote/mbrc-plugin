@@ -41,41 +41,78 @@ pub fn holds(raw: &str, value: &str) -> bool {
 /// it. A field naming a value twice counts once, and a field with no value
 /// counts under the empty name.
 pub fn counts<'a>(fields: impl IntoIterator<Item = &'a str>) -> Vec<(String, u32)> {
-    let mut by_key: HashMap<String, (u32, HashMap<&'a str, u32>)> = HashMap::new();
-    for raw in fields {
-        let mut seen: Vec<String> = Vec::new();
-        let mut field_values: Vec<&str> = values(raw).collect();
-        if field_values.is_empty() {
-            field_values.push("");
-        }
-        for value in field_values {
-            let key = value.to_ascii_lowercase();
-            if seen.contains(&key) {
+    let mut counts = Counts::default();
+    for field in fields {
+        counts.add(field);
+    }
+    counts.finish()
+}
+
+#[derive(Default)]
+struct ValueCount {
+    fields: u32,
+    spellings: HashMap<String, u32>,
+}
+
+#[derive(Default)]
+pub(crate) struct Counts {
+    by_key: HashMap<String, ValueCount>,
+}
+
+impl Counts {
+    pub(crate) fn add(&mut self, raw: &str) {
+        self.add_repeated(raw, 1);
+    }
+
+    pub(crate) fn add_repeated(&mut self, raw: &str, fields: u32) {
+        let mut values = values(raw);
+        let first = values.next().unwrap_or_default();
+        self.record(first, fields);
+        let mut seen: Vec<&str> = Vec::new();
+        for value in values {
+            if first.eq_ignore_ascii_case(value)
+                || seen
+                    .iter()
+                    .any(|previous| value.eq_ignore_ascii_case(previous))
+            {
                 continue;
             }
-            let entry = by_key.entry(key.clone()).or_default();
-            entry.0 += 1;
-            *entry.1.entry(value).or_default() += 1;
-            seen.push(key);
+            self.record(value, fields);
+            seen.push(value);
         }
     }
-    let mut out: Vec<(String, u32)> = by_key
-        .into_values()
-        .map(|(count, spellings)| {
-            let name = spellings
-                .into_iter()
-                .max_by(|(a, x), (b, y)| x.cmp(y).then_with(|| b.cmp(a)))
-                .map(|(name, _)| name.to_string())
-                .unwrap_or_default();
-            (name, count)
-        })
-        .collect();
-    out.sort_by(|(a, _), (b, _)| {
-        a.to_ascii_lowercase()
-            .cmp(&b.to_ascii_lowercase())
-            .then_with(|| a.cmp(b))
-    });
-    out
+
+    fn record(&mut self, value: &str, fields: u32) {
+        let entry = self.by_key.entry(value.to_ascii_lowercase()).or_default();
+        entry.fields += fields;
+        if let Some(n) = entry.spellings.get_mut(value) {
+            *n += fields;
+        } else {
+            entry.spellings.insert(value.to_owned(), fields);
+        }
+    }
+
+    pub(crate) fn finish(self) -> Vec<(String, u32)> {
+        let mut out: Vec<(String, u32)> = self
+            .by_key
+            .into_values()
+            .map(|count| {
+                let name = count
+                    .spellings
+                    .into_iter()
+                    .max_by(|(a, x), (b, y)| x.cmp(y).then_with(|| b.cmp(a)))
+                    .map(|(name, _)| name)
+                    .unwrap_or_default();
+                (name, count.fields)
+            })
+            .collect();
+        out.sort_by(|(a, _), (b, _)| {
+            a.to_ascii_lowercase()
+                .cmp(&b.to_ascii_lowercase())
+                .then_with(|| a.cmp(b))
+        });
+        out
+    }
 }
 
 /// Each distinct value across `fields` with how many fields hold it, by value.
@@ -165,5 +202,18 @@ mod tests {
     #[test]
     fn a_field_with_no_value_counts_under_the_empty_name() {
         assert_eq!(counts(["", "Rock"]), [("".into(), 1), ("Rock".into(), 1)]);
+    }
+
+    #[test]
+    fn repeated_secondary_values_count_once_and_spelling_ties_are_stable() {
+        let fields = ["Jazz; rock; ROCK; Pop; pop", "ROCK\0jazz\0Pop", " ; "];
+        let expected = [
+            ("".to_owned(), 1),
+            ("Jazz".to_owned(), 2),
+            ("Pop".to_owned(), 2),
+            ("ROCK".to_owned(), 2),
+        ];
+        assert_eq!(counts(fields), expected);
+        assert_eq!(counts(fields.into_iter().rev()), expected);
     }
 }

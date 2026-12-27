@@ -172,7 +172,10 @@ fn backfill_tags(core: &Arc<Core>) -> bool {
     let mut stuck = false;
 
     while started.elapsed() < BACKFILL_BUDGET {
-        let missing = cache.untagged_paths(BACKFILL_BATCH);
+        let Some(missing) = cache.next_backfill_batch(BACKFILL_BATCH) else {
+            stuck = true;
+            break;
+        };
         if missing.is_empty() {
             complete = true;
             break;

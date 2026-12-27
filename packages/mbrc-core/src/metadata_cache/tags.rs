@@ -179,6 +179,7 @@ impl MetadataCache {
             }
             Ok(())
         });
+        self.reset_backfill();
     }
 
     pub fn tracks_synced_at(&self) -> Option<UnixSecs> {
@@ -218,33 +219,56 @@ impl MetadataCache {
     /// The backfill's work list. Reads the ordinal index rather than the tag
     /// table so a track added to the library shows up as missing.
     pub fn untagged_paths(&self, limit: usize) -> Vec<String> {
-        if !self.is_validated() || limit == 0 {
-            return Vec::new();
-        }
-        self.db
-            .read(|txn| {
-                let paths = match txn.open_table(TRACK_PATHS) {
-                    Ok(paths) => paths,
-                    Err(_) => return Ok(Vec::new()),
-                };
-                let tags = txn.open_table(TRACK_TAGS).ok();
-                let mut missing = Vec::new();
-                for row in paths.iter()? {
-                    let (_pos, path) = row?;
-                    let path = path.value();
-                    let known = tags
-                        .as_ref()
-                        .is_some_and(|table| matches!(table.get(path), Ok(Some(_))));
-                    if !known {
-                        missing.push(path.to_string());
-                        if missing.len() >= limit {
-                            break;
-                        }
-                    }
-                }
-                Ok(missing)
-            })
+        self.missing_from(0, limit)
+            .map(|(_, paths)| paths)
             .unwrap_or_default()
+    }
+
+    pub(super) fn reset_backfill(&self) {
+        *self
+            .backfill_position
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = 0;
+    }
+
+    pub(crate) fn next_backfill_batch(&self, limit: usize) -> Option<Vec<String>> {
+        let mut position = self
+            .backfill_position
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let (mut next, mut missing) = self.missing_from(*position, limit)?;
+        if missing.is_empty() && *position != 0 {
+            (next, missing) = self.missing_from(0, limit)?;
+        }
+        *position = next;
+        Some(missing)
+    }
+
+    fn missing_from(&self, start: u32, limit: usize) -> Option<(u32, Vec<String>)> {
+        if !self.is_validated() || limit == 0 {
+            return None;
+        }
+        self.db.read(|txn| {
+            let paths = txn.open_table(TRACK_PATHS)?;
+            let tags = crate::store::open_if_present(txn, TRACK_TAGS)?;
+            let mut missing = Vec::new();
+            let mut next = 0;
+            for row in paths.range(start..)? {
+                let (pos, path) = row?;
+                let path = path.value();
+                if let Some(table) = &tags
+                    && table.get(path)?.is_some()
+                {
+                    continue;
+                }
+                missing.push(path.to_string());
+                next = pos.value().wrapping_add(1);
+                if missing.len() == limit {
+                    break;
+                }
+            }
+            Ok((next, missing))
+        })
     }
 
     /// Whether every indexed track has cached tags, so a question about tag
@@ -284,6 +308,27 @@ impl MetadataCache {
                 Ok(found)
             })
             .unwrap_or_default()
+    }
+
+    pub(super) fn fold_cached_tags<T: Default>(
+        &self,
+        mut add: impl FnMut(&mut T, CachedTags),
+    ) -> Option<T> {
+        if !self.is_validated() {
+            return None;
+        }
+        self.db.read(|txn| {
+            let table = txn.open_table(TRACK_TAGS)?;
+            let mut result = T::default();
+            for row in table.iter()? {
+                let (_, bytes) = row?;
+                let Ok(tags) = rmp_serde::from_slice(bytes.value()) else {
+                    return Ok(None);
+                };
+                add(&mut result, tags);
+            }
+            Ok(Some(result))
+        })?
     }
 
     /// Every cached tag row, for building an order or a derived map.
@@ -379,5 +424,34 @@ mod tests {
             "limited"
         );
         assert!(cache.untagged_paths(0).is_empty());
+    }
+    #[test]
+    fn backfill_advances_across_batches_then_revisits_skipped_tracks() {
+        let cache = temp_cache("backfill-resume");
+        cache.reconcile(&[], 1);
+        cache.replace_track_index(&["a".into(), "b".into(), "c".into(), "d".into()]);
+        assert_eq!(cache.next_backfill_batch(2).unwrap(), ["a", "b"]);
+        cache.put_track_tags(&[track("b", "B", 2000)]);
+        assert_eq!(cache.untagged_paths(1), ["a"]);
+        assert_eq!(cache.next_backfill_batch(2).unwrap(), ["c", "d"]);
+        cache.put_track_tags(&[track("c", "C", 2000), track("d", "D", 2000)]);
+        assert_eq!(cache.next_backfill_batch(2).unwrap(), ["a"]);
+        cache.put_track_tags(&[track("a", "A", 2000)]);
+        assert!(cache.next_backfill_batch(2).unwrap().is_empty());
+    }
+
+    #[test]
+    fn backfill_restarts_on_tag_removal_index_change_and_switch() {
+        let cache = temp_cache("backfill-reset");
+        cache.reconcile(&[], 1);
+        cache.replace_track_index(&["a".into(), "b".into(), "c".into()]);
+        cache.put_track_tags(&[track("a", "A", 2000)]);
+        assert_eq!(cache.next_backfill_batch(1).unwrap(), ["b"]);
+        cache.drop_track_tags(&["a".into()]);
+        assert_eq!(cache.next_backfill_batch(1).unwrap(), ["a"]);
+        cache.replace_track_index(&["new".into(), "a".into()]);
+        assert_eq!(cache.next_backfill_batch(1).unwrap(), ["new"]);
+        cache.invalidate();
+        assert_eq!(cache.next_backfill_batch(1), None);
     }
 }
