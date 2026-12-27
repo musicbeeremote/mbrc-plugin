@@ -121,8 +121,18 @@ impl Counts {
 /// the stray spelling it can fix. `split` splits each field into its values;
 /// otherwise a field is one value. Fields with no value are left out.
 pub fn distinct<'a>(fields: impl IntoIterator<Item = &'a str>, split: bool) -> Vec<(String, u32)> {
-    let mut counts: HashMap<&'a str, u32> = HashMap::new();
+    let mut counts = Distinct::default();
     for raw in fields {
+        counts.add(raw, split);
+    }
+    counts.finish()
+}
+
+#[derive(Default)]
+pub(crate) struct Distinct(HashMap<String, u32>);
+
+impl Distinct {
+    pub(crate) fn add(&mut self, raw: &str, split: bool) {
         let mut held: Vec<&str> = if split {
             values(raw).collect()
         } else {
@@ -134,15 +144,19 @@ pub fn distinct<'a>(fields: impl IntoIterator<Item = &'a str>, split: bool) -> V
         held.sort_unstable();
         held.dedup();
         for value in held {
-            *counts.entry(value).or_default() += 1;
+            if let Some(n) = self.0.get_mut(value) {
+                *n += 1;
+            } else {
+                self.0.insert(value.to_owned(), 1);
+            }
         }
     }
-    let mut out: Vec<(String, u32)> = counts
-        .into_iter()
-        .map(|(value, count)| (value.to_string(), count))
-        .collect();
-    out.sort();
-    out
+
+    pub(crate) fn finish(self) -> Vec<(String, u32)> {
+        let mut out: Vec<_> = self.0.into_iter().collect();
+        out.sort();
+        out
+    }
 }
 
 #[cfg(test)]

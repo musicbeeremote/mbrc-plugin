@@ -1,17 +1,41 @@
-//! The tag-editing fields of every track, [`TagRows`], read once from the
-//! host and patched in place by an edit.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use super::MetadataCache;
+use redb::ReadableTable;
 
-/// Every track's values of the tag-editing fields, by path, each row in the
-/// order the reader asked for them.
-pub type TagRows = HashMap<String, Vec<String>>;
+use super::{MetadataCache, TRACK_PATHS};
+
+pub type CustomValues = Box<[(i32, Box<str>)]>;
+pub type TagRows = HashMap<Box<str>, CustomValues>;
 
 impl MetadataCache {
+    pub(crate) fn visit_tag_paths<E>(
+        &self,
+        size: usize,
+        mut visit: impl FnMut(Vec<String>) -> Result<(), E>,
+    ) -> Option<Result<(), E>> {
+        self.db.read(|txn| {
+            let paths = txn.open_table(TRACK_PATHS)?;
+            let mut batch = Vec::with_capacity(size);
+            for row in paths.iter()? {
+                let (_, path) = row?;
+                batch.push(path.value().to_owned());
+                if batch.len() == size {
+                    if let Err(e) = visit(batch) {
+                        return Ok(Err(e));
+                    }
+                    batch = Vec::with_capacity(size);
+                }
+            }
+            if batch.is_empty() {
+                Ok(Ok(()))
+            } else {
+                Ok(visit(batch))
+            }
+        })
+    }
+
     fn kept_tag_rows(&self) -> Option<Arc<TagRows>> {
         self.tag_rows
             .lock()
@@ -51,13 +75,13 @@ impl MetadataCache {
     ///
     /// A path with no kept row is skipped: it is not a library track, and its
     /// values would count in every tally of the library's.
-    pub fn patch_tag_rows(&self, rows: Vec<(String, Vec<String>)>) {
+    pub fn patch_tag_rows(&self, rows: Vec<(String, CustomValues)>) {
         let mut kept = self.tag_rows.lock().unwrap_or_else(|e| e.into_inner());
         self.tags_generation.fetch_add(1, Ordering::AcqRel);
         if let Some(all) = kept.as_mut() {
             let all = Arc::make_mut(all);
             for (path, values) in rows {
-                if let Some(slot) = all.get_mut(&path) {
+                if let Some(slot) = all.get_mut(path.as_str()) {
                     *slot = values;
                 }
             }

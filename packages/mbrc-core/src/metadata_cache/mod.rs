@@ -47,7 +47,7 @@ pub(crate) use parse::{parse_duration_ms, parse_rating, parse_year};
 use sort::SortCounts;
 pub use sort::{SortField, collate};
 pub use stamps::{fingerprint, ordered_fingerprint};
-pub use tag_rows::TagRows;
+pub use tag_rows::{CustomValues, TagRows};
 pub use tags::CachedTags;
 
 /// Drops what was derived from the cached tags when a write to them returns,
