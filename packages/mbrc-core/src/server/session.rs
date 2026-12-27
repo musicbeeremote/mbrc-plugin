@@ -650,7 +650,16 @@ mod tests {
 
     fn send(s: &mut Session, context: &str, data: Value) -> Outcome {
         let line = json!({ "context": context, "data": data }).to_string();
-        s.handle_frame(&line, &NullProviders, None, None, None)
+        s.handle_frame(
+            &line,
+            &crate::providers::MockProviders {
+                track_paths: vec!["a".into(), "b".into()],
+                ..Default::default()
+            },
+            None,
+            None,
+            None,
+        )
     }
 
     #[test]

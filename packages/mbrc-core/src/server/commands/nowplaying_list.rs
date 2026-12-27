@@ -91,12 +91,12 @@ pub fn queue(data: &Value, ctx: &Ctx) -> HandlerResult {
                 .collect()
         })
         .unwrap_or_default();
-    let named = files.iter().map(String::as_str).chain([play]);
-    let known = ctx.known_servers();
-    if let Some(unknown) = path_guard::first_refused(named, ctx.providers, known) {
-        return Err(format!(
-            "refused a system path or unknown server: {unknown}"
-        ));
+    let named = files
+        .iter()
+        .map(String::as_str)
+        .chain([play].into_iter().filter(|path| !path.is_empty()));
+    if let Some(unknown) = path_guard::first_refused(named, ctx.providers, ctx.metadata_cache) {
+        return Err(format!("refused library path: {unknown}"));
     }
     use crate::protocol::messages::QueueType;
     use crate::queue::QueueIntent;
@@ -213,7 +213,10 @@ mod tests {
 
     #[test]
     fn queue_parses_type_and_files_and_replies_code() {
-        let m = MockProviders::default();
+        let m = MockProviders {
+            track_paths: vec!["a.mp3".into(), "b.mp3".into()],
+            ..Default::default()
+        };
         let ctx = Ctx::new(&m, crate::protocol::version::ProtocolVersion::V4);
         let out = queue(
             &json!({"queue": "add-all", "play": null, "data": ["a.mp3", "b.mp3"]}),

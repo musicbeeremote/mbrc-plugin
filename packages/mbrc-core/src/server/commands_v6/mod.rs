@@ -329,30 +329,34 @@ fn dispatch_domain(op: &str, data: &Value, ctx: &Ctx) -> Option<OpResult> {
         .or_else(|| nowplaying_list::dispatch(op, data, ctx))
 }
 
-/// `invalid_field` when a request names a system path or a server the host does not use.
 fn refuse_guarded_paths(
     data: &Value,
     providers: &dyn Providers,
     metadata_cache: Option<&MetadataCache>,
 ) -> Result<(), V6Error> {
     let named = path_guard::named_paths(data);
+    if let Some(id) = data.get("playlist_id").and_then(Value::as_str)
+        && !path_guard::allows_playlist(id, providers)
+    {
+        return Err(V6Error::field(
+            ErrorCode::InvalidField,
+            "playlist_id",
+            "unknown playlist",
+        ));
+    }
     let unknown = path_guard::first_refused(
         named.iter().map(|(_, path)| *path),
         providers,
-        metadata_cache.map(MetadataCache::known_servers),
+        metadata_cache,
     );
-    let Some(unknown) = unknown else {
-        return Ok(());
-    };
-    let field = named
-        .iter()
-        .find_map(|(field, path)| (*path == unknown).then_some(*field))
-        .unwrap_or("src");
-    Err(V6Error::field(
-        ErrorCode::InvalidField,
-        field,
-        format!("{unknown} is a system path, or on a network server this library does not use"),
-    ))
+    if let Some((field, _)) = named.iter().find(|(_, path)| Some(*path) == unknown) {
+        return Err(V6Error::field(
+            ErrorCode::InvalidField,
+            field,
+            "unknown library track",
+        ));
+    }
+    Ok(())
 }
 
 /// The shared V6 pagination envelope: `total` is the full count, `items` the

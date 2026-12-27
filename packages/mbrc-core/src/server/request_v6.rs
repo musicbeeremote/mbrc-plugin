@@ -150,7 +150,10 @@ mod tests {
     fn guest_queue_executes_one_track_and_refuses_a_batch_before_the_host_call() {
         let gate = PartyMode::default();
         gate.set_enabled(true);
-        let providers = crate::providers::MockProviders::default();
+        let providers = crate::providers::MockProviders {
+            track_paths: vec!["a".into(), "b".into()],
+            ..Default::default()
+        };
         let host = Host {
             ctx: Ctx::new(&providers),
             party_mode: &gate,
@@ -176,7 +179,14 @@ mod tests {
             queue(json!(["a", "b"])).unwrap_err().code,
             ErrorCode::Forbidden
         );
-        assert_eq!(providers.recorded(), ["queue(Last,[a],)"]);
+        assert_eq!(
+            providers
+                .recorded()
+                .into_iter()
+                .filter(|call| call.starts_with("queue("))
+                .collect::<Vec<_>>(),
+            ["queue(Last,[a],)"]
+        );
     }
 
     #[test]

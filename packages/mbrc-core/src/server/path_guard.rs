@@ -1,59 +1,10 @@
-//! Refuses client-named paths that are Windows system paths or on unknown servers.
-//!
-//! Handing MusicBee `\\attacker\share\a.mp3` could make Windows authenticate to that
-//! host with the user's NTLM credentials, so a client that may name a path must not
-//! be able to name an arbitrary server. UNC paths cannot simply be refused, since a
-//! library on a NAS is made of them. A server is known when the library, the queue,
-//! a media source or a playlist already holds a path on it. The host is asked only
-//! when a request names a network path, so an ordinary request costs nothing, and
-//! [`KnownServers`] keeps the answer so a library on a NAS is not walked per request.
-//!
-//! Device paths, pipes, admin shares, reserved names, data streams and the Windows
-//! folder hold no music and are refused wherever they are, even on a known server.
-
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::ffi::types::LibrarySource;
+use crate::media::{MediaLibrary, MediaSource};
+use crate::metadata_cache::MetadataCache;
 use crate::providers::prelude::*;
-
-/// The server a path would reach over the network, lowercased; `None` if it is local.
-///
-/// A device-namespace path on anything but a drive letter counts as a server of its
-/// own name, so it is refused unless the library somehow holds one.
-pub(crate) fn remote_server(path: &str) -> Option<String> {
-    let path = path.trim_start();
-    let rest = match path.get(..5) {
-        Some(scheme) if scheme.eq_ignore_ascii_case("file:") => {
-            let rest = &path[5..];
-            let slashes = rest.len() - rest.trim_start_matches(is_slash).len();
-            if slashes < 2 || slashes == 3 {
-                return None;
-            }
-            rest.trim_start_matches(is_slash)
-        }
-        _ if path.starts_with(r"\??\") => &path[1..],
-        _ if path.chars().take(2).filter(|c| is_slash(*c)).count() == 2 => {
-            path.trim_start_matches(is_slash)
-        }
-        _ => return None,
-    };
-
-    let mut segments = rest.split(is_slash);
-    let first = segments.next().unwrap_or_default();
-    if first != "?" && first != "??" && first != "." {
-        return Some(first.to_ascii_lowercase());
-    }
-    let device = segments.next().unwrap_or_default();
-    if device.eq_ignore_ascii_case("unc") {
-        return Some(segments.next().unwrap_or_default().to_ascii_lowercase());
-    }
-    let is_drive = device.len() == 2 && device.ends_with(':');
-    (!is_drive).then(|| device.to_ascii_lowercase())
-}
 
 fn is_slash(c: char) -> bool {
     c == '\\' || c == '/'
@@ -171,140 +122,67 @@ pub(crate) fn is_system_path(path: &str) -> bool {
     })
 }
 
-/// Every network server the host's own lists already use.
-///
-/// A list the host fails to give counts as empty, so a failure refuses rather than
-/// admits.
-fn known_servers(p: &dyn Providers) -> HashSet<String> {
-    let mut servers = HashSet::new();
-    let mut add = |paths: Vec<String>| {
-        servers.extend(paths.iter().filter_map(|path| remote_server(path)));
-    };
-    add(p.track_paths().unwrap_or_default());
-    add(p.now_playing_list_paths().unwrap_or_default());
-    for source in [
-        LibrarySource::Inbox,
-        LibrarySource::Audiobooks,
-        LibrarySource::Videos,
-    ] {
-        add(p.media_paths(source).unwrap_or_default());
-    }
-    if let Ok(playlists) = p.playlists() {
-        add(playlists.into_iter().map(|playlist| playlist.url).collect());
-    }
-    servers
+pub(crate) fn allows_playlist(path: &str, p: &dyn Providers) -> bool {
+    !path.is_empty()
+        && !is_system_path(path)
+        && p.playlists()
+            .is_ok_and(|lists| lists.iter().any(|list| list.url == path))
 }
 
-/// How long a server seen in the host's lists stays known without asking again.
-///
-/// Bounds how long a server that left the queue or a playlist, which raise no
-/// notification that clears the snapshot, is still admitted.
-const KNOWN_SERVERS_TTL: Duration = Duration::from_secs(60);
-
-/// How long an unknown server is refused from the snapshot before the host is asked again.
-///
-/// Bounds the host walks a client can cause by naming servers nobody uses.
-const MISS_RECHECK_AFTER: Duration = Duration::from_secs(5);
-
-#[derive(Clone)]
-struct Snapshot {
-    servers: Arc<HashSet<String>>,
-    read_at: Instant,
-}
-
-/// The servers the host's lists used when last asked.
-///
-/// A hit costs no host call. The walk runs under its own lock, outside the
-/// snapshot's, so hits are answered while it runs and misses queue for one walk.
-#[derive(Default)]
-pub struct KnownServers {
-    snapshot: Mutex<Option<Snapshot>>,
-    walk: Mutex<()>,
-}
-
-impl KnownServers {
-    /// Drops the snapshot, for a change that can remove a server from every list.
-    pub(crate) fn forget(&self) {
-        *lock(&self.snapshot) = None;
-    }
-
-    fn first_unknown<'a>(
-        &self,
-        remote: &[(&'a str, String)],
-        p: &dyn Providers,
-    ) -> Option<&'a str> {
-        if let Some(answer) = self.answer_from_snapshot(remote) {
-            return answer;
-        }
-        let _walk = lock(&self.walk);
-        if let Some(answer) = self.answer_from_snapshot(remote) {
-            return answer;
-        }
-        let servers = Arc::new(known_servers(p));
-        let unknown = unknown_in(remote, &servers);
-        *lock(&self.snapshot) = Some(Snapshot {
-            servers,
-            read_at: Instant::now(),
-        });
-        unknown
-    }
-
-    /// The answer when the snapshot settles it without asking the host.
-    fn answer_from_snapshot<'a>(&self, remote: &[(&'a str, String)]) -> Option<Option<&'a str>> {
-        let snapshot = lock(&self.snapshot).clone()?;
-        let age = snapshot.read_at.elapsed();
-        match unknown_in(remote, &snapshot.servers) {
-            None if age < KNOWN_SERVERS_TTL => Some(None),
-            Some(path) if age < MISS_RECHECK_AFTER => Some(Some(path)),
-            _ => None,
-        }
-    }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn unknown_in<'a>(remote: &[(&'a str, String)], known: &HashSet<String>) -> Option<&'a str> {
-    remote
-        .iter()
-        .find(|(_, server)| !known.contains(server))
-        .map(|(path, _)| *path)
-}
-
-/// The first of `paths` that is a system path, or else on a server the host does not use.
-///
-/// `known` is the production snapshot; without one every network path asks the host.
 pub(crate) fn first_refused<'a>(
     paths: impl IntoIterator<Item = &'a str>,
     p: &dyn Providers,
-    known: Option<&KnownServers>,
+    cache: Option<&MetadataCache>,
 ) -> Option<&'a str> {
-    let paths: Vec<&str> = paths.into_iter().collect();
-    if let Some(system) = paths.iter().find(|path| is_system_path(path)) {
-        return Some(system);
-    }
-    let remote: Vec<(&str, String)> = paths
-        .into_iter()
-        .filter_map(|path| Some((path, remote_server(path)?)))
-        .collect();
-    if remote.is_empty() {
+    let paths: Vec<_> = paths.into_iter().collect();
+    if paths.is_empty() {
         return None;
     }
-    match known {
-        Some(known) => known.first_unknown(&remote, p),
-        None => unknown_in(&remote, &known_servers(p)),
+    if let Some(system) = paths
+        .iter()
+        .find(|path| path.is_empty() || is_system_path(path))
+    {
+        return Some(system);
     }
+    let mut missing: HashSet<_> = paths.iter().copied().collect();
+    if let Some(live) = cache.and_then(|cache| cache.indexed_tracks(&paths)) {
+        for path in live {
+            missing.remove(path);
+        }
+    } else {
+        for path in p.track_paths().unwrap_or_default() {
+            missing.remove(path.as_str());
+        }
+    }
+    if missing.is_empty() {
+        return None;
+    }
+    let uncached = MediaLibrary::default();
+    let media = cache.map_or(&uncached, MetadataCache::media);
+    for source in MediaSource::ALL {
+        if let Ok(listing) = media.membership_paths(p, source) {
+            for path in listing.iter() {
+                missing.remove(path.as_str());
+                if missing.is_empty() {
+                    return None;
+                }
+            }
+        }
+    }
+    for queued in p.now_playing_list_paths().unwrap_or_default() {
+        missing.remove(queued.as_str());
+        if missing.is_empty() {
+            return None;
+        }
+    }
+    paths.into_iter().find(|path| missing.contains(path))
 }
 
-/// Every string a V6 request names a track or playlist file with, and its field.
-///
-/// Read by key rather than per op, so an op added later with one of these names is
-/// covered without having to remember this check.
 pub(crate) fn named_paths(data: &Value) -> Vec<(&'static str, &str)> {
-    let mut named: Vec<(&'static str, &str)> = ["src", "play", "playlist_id"]
+    let mut named: Vec<(&'static str, &str)> = ["src", "play"]
         .into_iter()
         .filter_map(|field| Some((field, data.get(field)?.as_str()?)))
+        .filter(|(field, path)| *field != "play" || !path.is_empty())
         .collect();
     if let Some(srcs) = data.get("srcs").and_then(Value::as_array) {
         named.extend(srcs.iter().filter_map(Value::as_str).map(|p| ("srcs", p)));
@@ -418,120 +296,156 @@ mod tests {
     }
 
     #[test]
-    fn local_paths_and_streams_reach_no_server() {
-        for path in [
-            r"C:\Music\a.mp3",
-            "C:/Music/a.mp3",
-            r"\Music\a.mp3",
-            "a.mp3",
-            "",
-            "https://radio.example/stream",
+    fn only_exact_library_and_queue_tracks_are_allowed() {
+        let local = r"C:\Music\a.mp3";
+        let nas = r"\\nas\music\a.mp3";
+        let host = MockProviders {
+            track_paths: vec![local.into(), nas.into()],
+            now_playing_list_paths: vec!["queued.mp3".into()],
+            ..Default::default()
+        };
+        assert_eq!(first_refused([local, "queued.mp3", nas], &host, None), None);
+        for other in [
+            r"C:\Music\b.mp3",
+            r"C:\Music\..\b.mp3",
+            r"\\nas\music\b.mp3",
+            r"\\nas\other\a.mp3",
+            "other.mp3",
             "file:///C:/Music/a.mp3",
-            r"\\?\C:\Music\a.mp3",
-            r"\\.\C:\Music\a.mp3",
-            r"\??\C:\Music\a.mp3",
+            "",
         ] {
-            assert_eq!(remote_server(path), None, "{path}");
+            assert_eq!(first_refused([local, other, nas], &host, None), Some(other));
         }
     }
 
     #[test]
-    fn every_spelling_of_a_network_path_names_its_server() {
-        for path in [
-            r"\\NAS\music\a.mp3",
-            "//nas/music/a.mp3",
-            r"\/nas\music",
-            r"  \\nas\music",
-            r"\\?\UNC\nas\music\a.mp3",
-            r"\\.\unc\nas\music\a.mp3",
-            r"\??\UNC\nas\music\a.mp3",
-            "file://nas/music/a.mp3",
-            "FILE:////nas/music/a.mp3",
-            r"file:\\nas\music\a.mp3",
-        ] {
-            assert_eq!(remote_server(path).as_deref(), Some("nas"), "{path}");
-        }
-    }
-
-    #[test]
-    fn a_device_path_counts_as_a_server_of_its_own() {
-        assert_eq!(remote_server(r"\\.\pipe\x").as_deref(), Some("pipe"));
-        assert!(remote_server(r"\\?\Volume{1234}\a.mp3").is_some());
-    }
-
-    #[test]
-    fn a_server_the_library_uses_is_known() {
-        let host = MockProviders {
-            track_paths: vec![r"\\NAS\music\a.mp3".into()],
-            ..Default::default()
-        };
-        assert_eq!(first_refused([r"\\nas\other\b.mp3"], &host, None), None);
-    }
-
-    #[test]
-    fn a_server_the_queue_uses_is_known() {
-        let host = MockProviders {
-            now_playing_list_paths: vec![r"\\nas\music\a.mp3".into()],
-            ..Default::default()
-        };
-        assert_eq!(first_refused([r"\\nas\music\b.mp3"], &host, None), None);
-    }
-
-    #[test]
-    fn a_server_nothing_uses_is_refused_beside_good_paths() {
-        let host = MockProviders {
-            track_paths: vec![r"\\nas\music\a.mp3".into()],
-            ..Default::default()
-        };
-        let evil = r"\\attacker\share\a.mp3";
-        assert_eq!(
-            first_refused([r"C:\a.mp3", r"\\nas\music\b.mp3", evil], &host, None),
-            Some(evil)
+    fn queue_only_access_tracks_current_membership_even_with_a_warm_library() {
+        let path = r"\\nas\incoming\single.mp3";
+        let mut host = MockProviders::default();
+        let known = indexed(&host);
+        assert_eq!(lookup(path, &host, &known).0, Some(path));
+        host.now_playing_list_paths.push(path.into());
+        assert_eq!(lookup(path, &host, &known), (None, 1));
+        assert!(
+            dispatch(
+                "now_playing_queue",
+                &json!({"srcs":[path],"mode":"last"}),
+                &host
+            )
+            .is_ok()
         );
+        host.now_playing_list_paths.clear();
+        assert_eq!(lookup(path, &host, &known), (Some(path), 1));
     }
 
     #[test]
-    fn a_request_naming_only_local_paths_never_asks_the_host() {
-        let host = MockProviders::default();
-        assert_eq!(first_refused([r"C:\a.mp3", "b.mp3"], &host, None), None);
-        assert!(host.recorded().is_empty(), "{:?}", host.recorded());
+    fn mixed_queue_requests_require_every_track_before_any_edit() {
+        let library = r"C:\Music\a.mp3";
+        let queued = r"C:\Downloads\b.mp3";
+        let other = r"C:\Downloads\c.mp3";
+        let host = MockProviders {
+            track_paths: vec![library.into()],
+            now_playing_list_paths: vec![queued.into()],
+            ..Default::default()
+        };
+        let request = json!({"srcs":[library, queued, other], "mode":"last"});
+        let error = dispatch("now_playing_queue", &request, &host).unwrap_err();
+        assert_eq!(error.field.as_deref(), Some("srcs"));
+        assert!(
+            !host
+                .recorded()
+                .iter()
+                .any(|call| call.starts_with("queue("))
+        );
+        let allowed = json!({"srcs":[library, queued], "mode":"last"});
+        assert!(dispatch("now_playing_queue", &allowed, &host).is_ok());
     }
 
-    /// The answer for `path` and how many host calls the lookup made.
+    #[test]
+    fn track_membership_does_not_authorize_playlist_operations() {
+        let path = r"C:\Music\song.mp3";
+        let host = MockProviders {
+            track_paths: vec![path.into()],
+            ..Default::default()
+        };
+        let error = dispatch("playlist_delete", &json!({"playlist_id":path}), &host).unwrap_err();
+        assert_eq!(error.field.as_deref(), Some("playlist_id"));
+        assert_eq!(host.recorded(), ["playlists"]);
+    }
+
     fn lookup<'a>(
         path: &'a str,
         host: &MockProviders,
-        known: &KnownServers,
+        known: &MetadataCache,
     ) -> (Option<&'a str>, usize) {
         let before = host.recorded().len();
         let answer = first_refused([path], host, Some(known));
         (answer, host.recorded().len() - before)
     }
 
-    #[test]
-    fn a_known_server_is_answered_from_the_snapshot_until_forgotten() {
-        let host = MockProviders {
-            track_paths: vec![r"\\nas\music\a.mp3".into()],
-            ..Default::default()
-        };
-        let known = KnownServers::default();
-        let (answer, walked) = lookup(r"\\nas\music\b.mp3", &host, &known);
-        assert_eq!(answer, None);
-        assert!(walked > 0, "the first lookup asks the host");
-        assert_eq!(lookup(r"\\nas\music\c.mp3", &host, &known), (None, 0));
-        known.forget();
-        assert_eq!(lookup(r"\\nas\music\c.mp3", &host, &known), (None, walked));
+    fn indexed(host: &MockProviders) -> crate::test_dir::InTestDir<MetadataCache> {
+        let dir = crate::test_dir::TestDir::new("guard-index");
+        let cache = MetadataCache::new(crate::store::Db::open(dir.to_str().unwrap()));
+        cache.reconcile(&[], 1);
+        crate::server::commands::library::build_track_index(&cache, host);
+        dir.holding(cache)
     }
 
     #[test]
-    fn a_repeated_unknown_server_is_refused_without_asking_the_host_again() {
+    fn indexed_tracks_avoid_host_walks_and_pending_deletions_recheck_musicbee() {
+        let path = r"\\nas\music\a.mp3";
+        let mut host = MockProviders {
+            track_paths: vec![path.into()],
+            ..Default::default()
+        };
+        let cache = indexed(&host);
+        assert_eq!(lookup(path, &host, &cache), (None, 0));
+        let old = cache.membership_revision();
+        host.track_paths.clear();
+        cache.membership_changed();
+        cache.publish_listing(old, &[path.into()], &[]);
+        assert_eq!(lookup(path, &host, &cache).0, Some(path));
+        crate::server::commands::library::build_track_index(&cache, &host);
+        assert_eq!(lookup(path, &host, &cache), (Some(path), 1));
+    }
+
+    #[test]
+    fn disabled_storage_checks_musicbee_without_a_second_permanent_index() {
+        let host = MockProviders {
+            track_paths: vec!["song".into()],
+            ..Default::default()
+        };
+        let cache = MetadataCache::new(crate::store::Db::disabled());
+        cache.reconcile(&[], 1);
+        crate::server::commands::library::build_track_index(&cache, &host);
+        assert_eq!(lookup("song", &host, &cache), (None, 1));
+        assert_eq!(lookup("unknown", &host, &cache).0, Some("unknown"));
+    }
+
+    #[test]
+    fn a_switch_does_not_authorize_the_previous_library_before_the_new_scan() {
+        let mut host = MockProviders {
+            track_paths: vec!["old".into()],
+            ..Default::default()
+        };
+        let cache = indexed(&host);
+        cache.invalidate();
+        host.track_paths = vec!["new".into()];
+        assert_eq!(lookup("old", &host, &cache).0, Some("old"));
+        cache.reconcile(&[], 2);
+        assert_eq!(lookup("old", &host, &cache).0, Some("old"));
+        assert_eq!(lookup("new", &host, &cache).0, None);
+    }
+
+    #[test]
+    fn a_repeated_miss_rechecks_only_the_queue() {
         let host = MockProviders::default();
-        let known = KnownServers::default();
+        let known = indexed(&host);
         let evil = r"\\attacker\share\a.mp3";
         let (answer, walked) = lookup(evil, &host, &known);
         assert_eq!(answer, Some(evil));
         assert!(walked > 0, "the first lookup asks the host");
-        assert_eq!(lookup(evil, &host, &known), (Some(evil), 0));
+        assert_eq!(lookup(evil, &host, &known), (Some(evil), 1));
     }
 
     #[test]
@@ -542,7 +456,7 @@ mod tests {
         });
         let named = named_paths(&data);
         let fields: Vec<_> = named.iter().map(|(_, path)| *path).collect();
-        assert_eq!(fields, ["a", "c", "d", "e", "f"]);
+        assert_eq!(fields, ["a", "c", "e", "f"]);
         assert!(named_paths(&json!({"play": true, "srcs": "x"})).is_empty());
     }
 
@@ -582,7 +496,10 @@ mod tests {
                 "playlist_id",
             ),
         ] {
-            let host = MockProviders::default();
+            let host = MockProviders {
+                track_paths: vec!["a.mp3".into()],
+                ..Default::default()
+            };
             let refused = dispatch(op, &data, &host).expect_err(op);
             assert_eq!(refused.code, mbrc_wire::v6::ErrorCode::InvalidField, "{op}");
             assert_eq!(refused.field.as_deref(), Some(field), "{op}");
@@ -595,14 +512,14 @@ mod tests {
             track_paths: vec![r"\\nas\music\a.mp3".into()],
             ..Default::default()
         };
-        let data = json!({"srcs": [r"\\nas\music\b.mp3"], "mode": "last"});
+        let data = json!({"srcs": [r"\\nas\music\a.mp3"], "mode": "last"});
         assert!(dispatch("now_playing_queue", &data, &host).is_ok());
     }
 
     proptest::proptest! {
         #[test]
         fn any_path_is_judged_without_panicking(path in "(?s).{0,60}") {
-            let _ = remote_server(&path);
+
             let _ = is_system_path(&path);
         }
     }

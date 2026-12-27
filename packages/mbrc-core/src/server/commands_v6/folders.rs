@@ -330,6 +330,7 @@ mod tests {
         ];
         populate(&cache, &rows);
         let provider = MockProviders {
+            track_paths: rows.iter().map(|(path, _)| (*path).into()).collect(),
             excluded_paths: vec![rows[5].0.into()],
             ..Default::default()
         };

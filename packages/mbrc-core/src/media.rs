@@ -60,8 +60,8 @@ impl MediaSource {
 }
 
 /// One category as last listed, with its tags once something needed them.
-#[derive(Default)]
 struct Listing {
+    listed_at: Instant,
     paths: Arc<Vec<String>>,
     tags: Option<Arc<MediaTags>>,
 }
@@ -94,6 +94,7 @@ pub struct Pending {
 pub struct MediaLibrary {
     listings: Mutex<HashMap<MediaSource, Listing>>,
     last_relist: Mutex<Option<Instant>>,
+    membership_changed: Mutex<Option<Instant>>,
     pending: Mutex<Pending>,
     /// Wakes the media task for a change waiting in [`Pending`].
     pub nudge: Notify,
@@ -112,13 +113,36 @@ impl MediaLibrary {
         if let Some(listing) = lock(&self.listings).get(&source) {
             return Ok(listing.paths.clone());
         }
+        let listed_at = Instant::now();
         let paths = Arc::new(p.media_paths(source.category())?);
         let mut listings = lock(&self.listings);
         let listing = listings.entry(source).or_insert_with(|| Listing {
+            listed_at,
             paths: paths.clone(),
             tags: None,
         });
         Ok(listing.paths.clone())
+    }
+
+    pub(crate) fn invalidate_membership(&self) {
+        *lock(&self.membership_changed) = Some(Instant::now());
+    }
+
+    pub(crate) fn membership_paths(
+        &self,
+        p: &dyn Providers,
+        source: MediaSource,
+    ) -> Result<Arc<Vec<String>>, String> {
+        let paths = self.paths(p, source)?;
+        let changed = *lock(&self.membership_changed);
+        if lock(&self.listings).get(&source).is_some_and(|listing| {
+            Arc::ptr_eq(&paths, &listing.paths)
+                && listing.listed_at.elapsed() < RELIST_EVERY
+                && changed.is_none_or(|at| listing.listed_at > at)
+        }) {
+            return Ok(paths);
+        }
+        Ok(Arc::new(p.media_paths(source.category())?))
     }
 
     /// Every file's tags in a category, in listing order, read once per listing.
@@ -160,14 +184,19 @@ impl MediaLibrary {
         *lock(&self.last_relist) = Some(Instant::now());
         let mut changed = Vec::new();
         for source in sources {
+            let listed_at = Instant::now();
             let Ok(fresh) = p.media_paths(source.category()) else {
                 continue;
             };
             let mut listings = lock(&self.listings);
-            if listings.get(&source).is_some_and(|l| *l.paths == fresh) {
+            if let Some(current) = listings.get_mut(&source)
+                && *current.paths == fresh
+            {
+                current.listed_at = listed_at;
                 continue;
             }
             let listing = Listing {
+                listed_at,
                 paths: Arc::new(fresh),
                 tags: None,
             };
@@ -246,6 +275,7 @@ impl MediaLibrary {
 
     /// Drops every listing, for a switch to another library.
     pub fn forget(&self) {
+        self.invalidate_membership();
         lock(&self.listings).clear();
         *lock(&self.last_relist) = None;
     }
@@ -287,6 +317,24 @@ mod tests {
                 files.iter().map(|f| (*f).to_string()).collect(),
             );
         }
+    }
+
+    #[test]
+    fn membership_reuses_listings_until_a_change_then_checks_the_host() {
+        let media = MediaLibrary::default();
+        let source = MediaSource::Inbox;
+        let host = library(&[(source, &["first"])]);
+        let listed = media.paths(&host, source).unwrap();
+        assert!(Arc::ptr_eq(
+            &listed,
+            &media.membership_paths(&host, source).unwrap()
+        ));
+        set(&host, &[(source, &["second"])]);
+        media.invalidate_membership();
+        assert_eq!(
+            media.membership_paths(&host, source).unwrap().as_slice(),
+            ["second"]
+        );
     }
 
     #[test]

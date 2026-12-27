@@ -1,6 +1,8 @@
 //! The hookup to the library change log a syncing client reads, and the
 //! switch to another library that starts it over.
 
+use std::sync::atomic::Ordering;
+
 use redb::Durability;
 
 use super::{IndexMoved, MetadataCache};
@@ -24,6 +26,40 @@ impl MetadataCache {
         self.changes.record(paths, updated)
     }
 
+    pub(crate) fn membership_changed(&self) {
+        self.membership_revision.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub(crate) fn membership_revision(&self) -> u64 {
+        self.membership_revision.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn publish_listing(
+        &self,
+        revision: u64,
+        paths: &[String],
+        edited: &[String],
+    ) -> Option<u64> {
+        if !self.is_validated() || revision != self.membership_revision() {
+            return None;
+        }
+        let result = self.changes.try_record(Some(paths), edited);
+        self.indexed_revision.store(
+            if result.is_some() { revision } else { 0 },
+            Ordering::Release,
+        );
+        result.flatten()
+    }
+
+    pub(crate) fn indexed_tracks<'a>(&self, paths: &[&'a str]) -> Option<Vec<&'a str>> {
+        let revision = self.membership_revision();
+        if !self.is_validated() || self.indexed_revision.load(Ordering::Acquire) != revision {
+            return None;
+        }
+        let live = self.changes.try_live_among(paths.iter().copied())?;
+        (self.membership_revision() == revision).then_some(live)
+    }
+
     /// Those of `paths` in the music library as last listed. None until the
     /// cache is validated.
     pub fn in_library(&self, paths: &[String]) -> Vec<String> {
@@ -39,6 +75,7 @@ impl MetadataCache {
     /// describe a library that is no longer the one loaded.
     pub fn forget_library(&self) {
         let _moved = IndexMoved(self);
+        self.membership_changed();
         self.changes.reset();
         self.db.write(Durability::Immediate, |txn| {
             let mut meta = txn.open_table(META)?;
