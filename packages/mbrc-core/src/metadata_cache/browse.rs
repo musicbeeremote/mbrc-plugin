@@ -118,7 +118,7 @@ impl MetadataCache {
         let artists = if let Some(rows) = &memo.rows {
             rows.artist_counts(None)
         } else {
-            if memo.counts.is_none() && memo.artists.is_none() && !self.tags_complete() {
+            if memo.counts.is_none() && !self.tags_complete() {
                 return None;
             }
             self.fold_cached_tags::<crate::multi_value::Counts>(|counts, tags| {

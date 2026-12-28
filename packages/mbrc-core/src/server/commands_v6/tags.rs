@@ -499,19 +499,22 @@ fn read_rows(p: &dyn Providers, cache: Option<&MetadataCache>) -> Result<TagRows
 }
 
 pub(crate) fn refresh_rows(p: &dyn Providers, cache: Option<&MetadataCache>, paths: &[String]) {
-    let Some(cache) = cache.filter(|c| c.has_tag_rows()) else {
+    let Some(cache) = cache.filter(|_| !paths.is_empty()) else {
         return;
     };
-    let ids = read_ids();
-    for batch in paths.chunks(ROW_BATCH) {
-        match p.tags_for_paths(ids.clone(), batch.to_vec()) {
-            Ok(read) => cache.patch_tag_rows(
-                read.into_iter()
-                    .map(|r| (r.path, custom_values(&ids, r.values)))
-                    .collect(),
-            ),
-            Err(e) => tracing::debug!(error = %e, "tag rows of edited tracks not refreshed"),
+    let result = cache.refresh_tag_rows(|rows| {
+        let ids = read_ids();
+        for batch in paths.chunks(ROW_BATCH) {
+            for row in p.tags_for_paths(ids.clone(), batch.to_vec())? {
+                if let Some(slot) = rows.get_mut(row.path.as_str()) {
+                    *slot = custom_values(&ids, row.values);
+                }
+            }
         }
+        Ok::<_, crate::providers::HostError>(())
+    });
+    if let Err(e) = result {
+        tracing::debug!(error = %e, "tag rows of edited tracks not refreshed");
     }
 }
 
