@@ -49,9 +49,19 @@ namespace MusicBeePlugin.Settings
             return status.managed ? "incomplete" : FixDone;
         }
 
+        private const string TrustedOnly = "trusted_only";
+        private const string OpenPublic = "open_public";
+
         public static bool Ready(FirewallStatus status, bool mdns) =>
-            status != null && status.rule == RuleOpen && status.discovery == RuleOpen
-            && status.mdns == (mdns ? RuleOpen : Off);
+            Matches(status, mdns, false) || Matches(status, mdns, true);
+
+        public static bool Matches(FirewallStatus status, bool mdns, bool allowPublic)
+        {
+            if (status == null) return false;
+            var expected = allowPublic ? OpenPublic : status.public_network == On ? TrustedOnly : RuleOpen;
+            return status.rule == expected && status.discovery == expected
+                && status.mdns == (mdns ? expected : Off);
+        }
 
         public static int ConfirmMigration(IWin32Window owner, FirewallStatus status)
         {
@@ -80,7 +90,9 @@ namespace MusicBeePlugin.Settings
             {
                 case "unmanaged": return "managed elsewhere";
                 case "legacy": return "previous rule needs confirmation";
-                case FirewallStates.RuleOpen: return "allowed";
+                case OpenPublic: return "allowed including Public";
+                case TrustedOnly:
+                case FirewallStates.RuleOpen: return "Private and Domain only";
                 case FirewallStates.RuleMissing: return "missing";
                 case FirewallStates.RuleDisabled: return "disabled";
                 case FirewallStates.RuleBlocking: return "not allowing inbound traffic";

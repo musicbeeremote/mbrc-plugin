@@ -468,9 +468,8 @@ namespace MusicBeePlugin.Settings
                 CheckBoxes = true,
                 FullRowSelect = true,
                 HeaderStyle = ColumnHeaderStyle.Nonclickable,
-                Width = 380,
                 Height = 90,
-                Anchor = AnchorStyles.Left,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
             };
             _powerDevices.Columns.Add("Device");
             _powerDevices.Columns.Add("Address");
@@ -1374,7 +1373,9 @@ namespace MusicBeePlugin.Settings
                 _checkRules.Enabled = true;
                 _removeRules.Enabled = _rules?.managed == true;
                 _ruleStatus.Text = FirewallStates.Summary(_rules, port);
-                var ready = FirewallStates.Ready(_rules, mdns);
+                var ready = update == null
+                    ? FirewallStates.Ready(_rules, mdns)
+                    : FirewallStates.Matches(_rules, mdns, settings.firewall_public);
                 _ruleStatus.ForeColor = ready ? Color.Green : SystemColors.ControlText;
                 if (result.outcome == null) return;
                 if (result.outcome != FirewallStates.FixDone || (!remove && !ready))

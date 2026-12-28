@@ -19,6 +19,19 @@ namespace MusicBeeRemote.Core.Tests.Settings
             FirewallStates.Ready(status, enabled).Should().Be(ready);
         }
 
+        [Theory]
+        [InlineData("trusted_only", "on", false, true)]
+        [InlineData("trusted_only", "on", true, false)]
+        [InlineData("open_public", "off", false, false)]
+        [InlineData("open_public", "on", true, true)]
+        [InlineData("other_profile", "on", false, false)]
+        public void VerifyTheSelectedProfilesIndependentlyOfReachability(string rule, string network,
+            bool allowPublic, bool matches)
+        {
+            var status = new FirewallStatus { rule = rule, discovery = rule, mdns = "off", public_network = network };
+            FirewallStates.Matches(status, false, allowPublic).Should().Be(matches);
+        }
+
         [Fact]
         public void CleanupRequiresVerifiedAbsenceOfOwnedRules()
         {
