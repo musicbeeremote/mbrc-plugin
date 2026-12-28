@@ -123,11 +123,12 @@ check each Windows Firewall rule. A working manual connection confirms only TCP.
 | Run Scan in the mobile app | UDP 45345, multicast group `239.1.5.10` |
 | Browse and resolve `_mbrc._tcp.local.` with a DNS-SD browser | UDP 5353 when mDNS is enabled |
 
-In Settings, **Rule status** shows the rules for the saved port and
+In **Settings → Firewall**, the three rows show the rules for the saved port and
 discovery settings. **Check again** reads the rules without administrator
 rights. This check cannot prove that packets reach MusicBee.
 
-Choose **Update TCP and discovery rules on save** and accept the Windows
+Choose **Update rules** for an immediate change using the saved Connection settings.
+For automatic updates, select **Update TCP and discovery rules on save** and accept the Windows
 prompt to apply changes. New rules apply to the running MusicBee executable
 and local subnet on Private and Domain networks. On a Public network, only
 opt in if you trust nearby devices. The choice covers all Public networks.

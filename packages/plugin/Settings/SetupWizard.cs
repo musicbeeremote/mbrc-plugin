@@ -522,7 +522,7 @@ namespace MusicBeePlugin.Settings
         {
             _firewallChecked = true;
             _firewallBusy = true;
-            SetFirewallStatus("Checking...", SystemColors.GrayText);
+            if (_firewall == null) SetFirewallStatus("Checking...", SystemColors.GrayText);
             UpdateButtons();
             var port = _saved.port;
             OffThread(this, () => _host.ReadFirewallStatus(port, _saved.mdns_enabled), ShowFirewall);

@@ -43,18 +43,44 @@ namespace MusicBeeRemote.Core.Tests.Settings
                         AssertNoPageScrolls(dialog);
                     }
 
-                    dialog.ShowPage(SettingsPage.Connection);
+                    dialog.ShowPage(SettingsPage.Firewall);
                     WaitForFirewallCheck(dialog);
                     var remove = Find<Button>(dialog, b => b.Text == "Remove firewall rules");
                     remove.Visible.Should().BeTrue();
                     remove.Enabled.Should().BeFalse();
                     var consent = Find<CheckBox>(dialog, b => b.Text.Contains("Public networks"));
                     consent.Checked.Should().BeFalse();
-                    consent.Enabled.Should().BeFalse();
+                    consent.Enabled.Should().BeTrue();
+                    dialog.ShowFirewall(new FirewallStatus
+                    {
+                        rule = "legacy",
+                        legacy_port = 3000,
+                        discovery = "missing",
+                        mdns = "missing",
+                        firewall = "on",
+                        public_network = "on",
+                    }, 3000);
+                    Settle();
+                    Find<Label>(dialog, l => l.Text.Contains("Public network active")).Visible.Should().BeTrue();
+                    Find<Button>(dialog, b => b.Text == "Update rules").Enabled.Should().BeTrue();
+                    Save(dialog, "settings-firewall-legacy");
+                    AssertNoPageScrolls(dialog);
+                    dialog.ShowFirewall(new FirewallStatus
+                    {
+                        rule = "trusted_only",
+                        discovery = "trusted_only",
+                        mdns = "off",
+                        managed = true,
+                        firewall = "on",
+                        public_network = "on",
+                    }, 3101);
+                    Settle();
+                    remove.Enabled.Should().BeTrue();
+                    Find<Label>(dialog, l => l.Text == "TCP 3101").Visible.Should().BeTrue();
                     Find<CheckBox>(dialog, b => b.Text.StartsWith("Update TCP", StringComparison.Ordinal)).Checked = true;
                     consent.Enabled.Should().BeTrue();
                     consent.Checked.Should().BeFalse();
-                    Save(dialog, "settings-firewall");
+                    Save(dialog, "settings-firewall-managed");
                     AssertNoPageScrolls(dialog);
 
                     dialog.ShowPage(SettingsPage.Access);
@@ -104,7 +130,7 @@ namespace MusicBeeRemote.Core.Tests.Settings
                     AssertNoPageScrolls(wizard);
                     var update = Find<Button>(wizard, b => b.Text == "Update rules");
                     update.Visible.Should().BeTrue();
-                    Find<Label>(wizard, l => l.Text.Contains("UDP 45345")).Text.Should().Contain("disabled");
+                    Find<Label>(wizard, l => l.Text.Contains("UDP 45345")).Text.Should().Contain("Disabled");
                     Find<CheckBox>(wizard, c => c.Text.Contains("I understand")).Checked = true;
                     next.Enabled.Should().BeTrue();
                     wizard.ShowFirewall(new FirewallStatus
