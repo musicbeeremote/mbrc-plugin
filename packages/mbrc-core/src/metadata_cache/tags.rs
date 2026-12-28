@@ -274,7 +274,10 @@ impl MetadataCache {
     /// Whether every indexed track has cached tags, so a question about tag
     /// content is answered from the cache alone.
     pub fn tags_complete(&self) -> bool {
-        self.is_validated() && self.track_count() > 0 && self.untagged_paths(1).is_empty()
+        self.track_count() > 0
+            && self
+                .missing_from(0, 1)
+                .is_some_and(|(_, paths)| paths.is_empty())
     }
 
     /// Up to `limit` cached tag rows that `admits`, in path order, reading no

@@ -71,25 +71,91 @@ impl MetadataCache {
         Ok(rows)
     }
 
-    /// Replaces the kept rows of tracks that were edited.
-    ///
-    /// A path with no kept row is skipped: it is not a library track, and its
-    /// values would count in every tally of the library's.
-    pub fn patch_tag_rows(&self, rows: Vec<(String, CustomValues)>) {
+    pub(crate) fn refresh_tag_rows<E>(
+        &self,
+        refresh: impl FnOnce(&mut TagRows) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let (generation, mut rows) = {
+            let mut kept = self.tag_rows.lock().unwrap_or_else(|e| e.into_inner());
+            let generation = self
+                .tags_generation
+                .fetch_add(1, Ordering::AcqRel)
+                .wrapping_add(1);
+            let Some(rows) = kept.take() else {
+                return Ok(());
+            };
+            (generation, rows)
+        };
+        let Some(unique) = Arc::get_mut(&mut rows) else {
+            return Ok(());
+        };
+        refresh(unique)?;
         let mut kept = self.tag_rows.lock().unwrap_or_else(|e| e.into_inner());
-        self.tags_generation.fetch_add(1, Ordering::AcqRel);
-        if let Some(all) = kept.as_mut() {
-            let all = Arc::make_mut(all);
-            for (path, values) in rows {
-                if let Some(slot) = all.get_mut(path.as_str()) {
-                    *slot = values;
-                }
-            }
+        if self.tags_generation.load(Ordering::Acquire) == generation && kept.is_none() {
+            *kept = Some(rows);
         }
+        Ok(())
     }
 
-    /// Whether any tag rows are kept.
-    pub fn has_tag_rows(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn has_tag_rows(&self) -> bool {
         self.kept_tag_rows().is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::metadata_cache::test_support::temp_cache;
+
+    #[test]
+    fn edit_during_initial_read_prevents_stale_publication() {
+        let cache = temp_cache("tag-initial-edit");
+        cache
+            .tag_rows_or_read(|| {
+                cache.refresh_tag_rows::<()>(|_| panic!())?;
+                Ok::<_, ()>(TagRows::new())
+            })
+            .unwrap();
+        assert!(!cache.has_tag_rows());
+    }
+
+    #[test]
+    fn shared_rows_are_evicted_without_copying_or_changing_a_reader() {
+        let cache = temp_cache("tag-shared-edit");
+        let reader = cache
+            .tag_rows_or_read(|| {
+                Ok::<_, ()>(TagRows::from([("a".into(), CustomValues::default())]))
+            })
+            .unwrap();
+        cache.refresh_tag_rows::<()>(|_| panic!()).unwrap();
+        assert!(reader.contains_key("a"));
+        assert!(!cache.has_tag_rows());
+    }
+
+    #[test]
+    fn failed_refresh_discards_partial_updates() {
+        let cache = temp_cache("tag-failed-edit");
+        cache
+            .tag_rows_or_read(|| Ok::<_, ()>(TagRows::new()))
+            .unwrap();
+        let result = cache.refresh_tag_rows(|rows| {
+            rows.insert("a".into(), CustomValues::default());
+            Err(())
+        });
+        assert!(result.is_err());
+        assert!(!cache.has_tag_rows());
+    }
+
+    #[test]
+    fn a_second_edit_invalidates_an_in_flight_patch() {
+        let cache = temp_cache("tag-overlapping-edit");
+        cache
+            .tag_rows_or_read(|| Ok::<_, ()>(TagRows::new()))
+            .unwrap();
+        cache
+            .refresh_tag_rows(|_| cache.refresh_tag_rows::<()>(|_| panic!()))
+            .unwrap();
+        assert!(!cache.has_tag_rows());
     }
 }
