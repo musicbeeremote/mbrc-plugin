@@ -105,7 +105,7 @@ namespace MusicBeePlugin.Providers
 
         public int GetPosition()
         {
-            return _api.Player_GetPosition();
+            return _api.GetPlaybackPosition();
         }
 
         #endregion

@@ -39,6 +39,8 @@ namespace MusicBeePlugin
                     CopyMemory(ref this, apiInterfacePtr, 696);
                 else if (MusicBeeVersion == MusicBeeVersion.v3_5)
                     CopyMemory(ref this, apiInterfacePtr, 700);
+                else if (MusicBeeVersion == MusicBeeVersion.v3_6)
+                    CopyMemory(ref this, apiInterfacePtr, 704);
                 else
                     CopyMemory(ref this, apiInterfacePtr, Marshal.SizeOf(this));
             }
@@ -69,8 +71,10 @@ namespace MusicBeePlugin
                         return MusicBeeVersion.v3_4_1;
                     else if (ApiRevision < 58)
                         return MusicBeeVersion.v3_5;
-                    else
+                    else if (ApiRevision < 59)
                         return MusicBeeVersion.v3_6;
+                    else
+                        return MusicBeeVersion.v3_7;
                 }
             }
 
@@ -330,6 +334,15 @@ namespace MusicBeePlugin
 
             // api version 58
             public NowPlaying_GetPeakDelegate NowPlaying_GetPeak;
+
+            public Player_GetPositionDelegate Player_GetAudiblePosition;
+
+            public int GetPlaybackPosition()
+            {
+                return ApiRevision >= 59 && Player_GetAudiblePosition != null
+                    ? Player_GetAudiblePosition()
+                    : Player_GetPosition();
+            }
         }
 
         public enum MusicBeeVersion
@@ -345,7 +358,9 @@ namespace MusicBeePlugin
             v3_4 = 8,
             v3_4_1 = 9,
             v3_5 = 10,
-            v3_6 = 11
+            v3_6 = 11,
+            v3_7 = 12,
+            v3_8 = 13
         }
 
         public enum PluginType
@@ -482,9 +497,12 @@ namespace MusicBeePlugin
             Channels = 8,
             SampleRate = 9,
             Bitrate = 10,
+            Bitdepth = 183,
             DateModified = 11,
             DateAdded = 12,
+            DateAddedAlbum = 180,
             LastPlayed = 13,
+            LastPlayedAlbum = 181,
             PlayCount = 14,
             SkipCount = 15,
             Duration = 16,
@@ -593,7 +611,6 @@ namespace MusicBeePlugin
             OriginalYear = 175,
             OriginalTitle = 177,
             InstrumentsPerformers = 182,
-            Bitdepth = 183,
             Virtual26 = 185,
             Virtual27 = 186,
             Virtual28 = 187,
@@ -792,16 +809,26 @@ namespace MusicBeePlugin
         public enum SkinElement
         {
             SkinSubPanel = 0,
+            SkinButton = 2,
             SkinInputControl = 7,
+            SkinInputScrollBar = 8,
+            SkinInputComboBoxButton = 9,
             SkinInputPanel = 10,
             SkinInputPanelLabel = 14,
-            SkinTrackAndArtistPanel = -1
+            SkinElementPanel = 15,
+            SkinTrackDetailsPanel = 16,
+            SkinArtworkPanel = 17,
+            SkinTrackAndArtistPanel = -1,
+            SkinAlbumDominantColor = 20
         }
 
         public enum ElementState
         {
             ElementStateDefault = 0,
-            ElementStateModified = 6
+            ElementStateLowLight = 1,
+            ElementStateHighlight = 2,
+            ElementStateDisabled = 3,
+            ElementStateModified = 4
         }
 
         public enum ElementComponent
@@ -817,7 +844,9 @@ namespace MusicBeePlugin
             TrackAndArtistPanel = 1,
             TextBox = 3,
             ComboBox = 4,
-            MainPanel = 5
+            MainPanel = 5,
+            TabControl = 6,
+            Button = 7
         }
 
 
@@ -838,7 +867,8 @@ namespace MusicBeePlugin
 
         public enum Command
         {
-            NavigateTo = 1
+            NavigateTo = 1,
+            BanPicture = 6
         }
 
         public enum DownloadTarget
