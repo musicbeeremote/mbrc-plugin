@@ -4,6 +4,7 @@
     internal enum SettingsPage
     {
         Connection,
+        Firewall,
         Access,
         WebRemote,
         Library,
@@ -17,6 +18,7 @@
         public static readonly (SettingsPage Page, string Title)[] All =
         {
             (SettingsPage.Connection, "Connection"),
+            (SettingsPage.Firewall, "Firewall"),
             (SettingsPage.Access, "Access"),
             (SettingsPage.WebRemote, "Web remote"),
             (SettingsPage.Library, "Library"),

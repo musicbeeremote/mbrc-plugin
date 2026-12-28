@@ -64,7 +64,16 @@ namespace MusicBeePlugin.Settings
         private TextBox _allowedAddresses;
         private Button _blockedBtn;
         private ComboBox _logLevel;
-        private Label _ruleStatus;
+        private Label _networkStatus;
+        private Label _tcpPort;
+        private Label _tcpRule;
+        private Label _discoveryRule;
+        private Label _mdnsRule;
+        private Label _firewallHint;
+        private Label _firewallProgress;
+        private Button _updateRules;
+        private bool _readingRules;
+        private readonly System.Windows.Forms.Timer _progressDelay = new System.Windows.Forms.Timer { Interval = 350 };
         private Button _checkRules;
         private Button _removeRules;
         private FirewallStatus _rules;
@@ -159,6 +168,7 @@ namespace MusicBeePlugin.Settings
             _host = host;
             _version = version;
 
+            DoubleBuffered = true;
             Text = "MusicBee Remote";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             // CenterScreen, not CenterParent: the latter only positions a window
@@ -210,6 +220,7 @@ namespace MusicBeePlugin.Settings
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             _host.CoreEvent -= OnCoreEvent;
+            _progressDelay.Dispose();
             _blockedTimer?.Stop();
             _blockedTimer?.Dispose();
             _headingFont.Dispose();
@@ -291,6 +302,7 @@ namespace MusicBeePlugin.Settings
 
             _content = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
             AddPage(SettingsPage.Connection, BuildConnectionPage());
+            AddPage(SettingsPage.Firewall, BuildFirewallPage());
             AddPage(SettingsPage.Access, BuildAccessPage());
             AddPage(SettingsPage.WebRemote, BuildWebPage());
             AddPage(SettingsPage.Library, BuildLibraryPage());
@@ -378,17 +390,6 @@ namespace MusicBeePlugin.Settings
                 AutoSize = true,
                 Anchor = AnchorStyles.Left,
             };
-            _firewall = new CheckBox { Text = "Update TCP and discovery rules on save", AutoSize = true, Anchor = AnchorStyles.Left };
-
-            _firewallPublic = new CheckBox
-            {
-                Text = "Also allow local devices on Public networks",
-                AutoSize = true,
-                Enabled = false,
-                Anchor = AnchorStyles.Left,
-            };
-            _firewall.CheckedChanged += (sender, args) => _firewallPublic.Enabled = _firewall.Checked;
-
             var showQr = new Button { Text = "Show a QR code", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
             showQr.Click += (s, e) => ConnectQrDialog.ShowFor(_host, this);
 
@@ -399,16 +400,149 @@ namespace MusicBeePlugin.Settings
             _rows.Add(layout, string.Empty, ActionRow(showQr), endsBlock: true);
             _rows.Add(layout, "Listening port", _port);
             _rows.Add(layout, "Discovery", _mdns);
-            _rows.Add(layout, "Firewall", _firewall);
-            _rows.Add(layout, string.Empty, _firewallPublic);
-            _ruleStatus = new Label { AutoSize = true, Anchor = AnchorStyles.Left, MinimumSize = new Size(0, Font.Height * 5) };
-            _checkRules = new Button { Text = "Check again", AutoSize = true };
-            _removeRules = new Button { Text = "Remove firewall rules", AutoSize = true, Enabled = false };
-            _checkRules.Click += (sender, args) => RefreshFirewall();
-            _removeRules.Click += (sender, args) => RemoveFirewall();
-            _rows.Add(layout, "Rule status", _ruleStatus);
-            _rows.Add(layout, string.Empty, ActionRow(_checkRules, _removeRules));
             return layout;
+        }
+
+        private static Button FirewallButton(string text) => new Button
+        {
+            Text = text,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        };
+
+        private static Label FirewallLabel() => new Label
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Padding = new Padding(0, 6, 0, 0),
+        };
+
+        private static Control RuleRow(Label port, Label status)
+        {
+            port.MinimumSize = new Size(86, 0);
+            return ActionRow(port, status);
+        }
+
+        private TableLayoutPanel BuildFirewallPage()
+        {
+            var layout = Table();
+            _networkStatus = FirewallLabel();
+            _networkStatus.Text = "Checking Windows Firewall...";
+            _rows.Add(layout, "Windows Firewall", _networkStatus, endsBlock: true);
+
+            _tcpPort = FirewallLabel();
+            _tcpRule = FirewallLabel();
+            _discoveryRule = FirewallLabel();
+            _mdnsRule = FirewallLabel();
+            var discoveryPort = FirewallLabel();
+            discoveryPort.Text = "UDP 45345";
+            var mdnsPort = FirewallLabel();
+            mdnsPort.Text = "UDP 5353";
+            _rows.Add(layout, "Listener", RuleRow(_tcpPort, _tcpRule));
+            _rows.Add(layout, "Discovery", RuleRow(discoveryPort, _discoveryRule));
+            _rows.Add(layout, "mDNS", RuleRow(mdnsPort, _mdnsRule));
+
+            _updateRules = FirewallButton("Update rules");
+            _checkRules = FirewallButton("Check again");
+            _removeRules = FirewallButton("Remove firewall rules");
+            _removeRules.Enabled = false;
+            _updateRules.Click += (sender, args) => UpdateRulesNow();
+            _checkRules.Click += (sender, args) =>
+            {
+                if (!_readingRules) RefreshFirewall();
+            };
+            _removeRules.Click += (sender, args) => RemoveFirewall();
+            _rows.Add(layout, string.Empty, ActionRow(_updateRules, _checkRules));
+            _firewallHint = FirewallLabel();
+            _firewallHint.ForeColor = SystemColors.GrayText;
+            _firewallHint.MinimumSize = new Size(0, Font.Height * 2 + 6);
+            _rows.Add(layout, string.Empty, _firewallHint, endsBlock: true);
+
+            _firewall = new CheckBox
+            {
+                Text = "Update TCP and discovery rules on save",
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+            };
+            _firewallPublic = new CheckBox
+            {
+                Text = "Also allow access on Public networks",
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+            };
+            _rows.Add(layout, "Automatic updates", _firewall);
+            _rows.Add(layout, "Network profiles", _firewallPublic, endsBlock: true);
+            _rows.Add(layout, "Cleanup", ActionRow(_removeRules));
+            _firewallProgress = FirewallLabel();
+            _firewallProgress.MinimumSize = new Size(0, Font.Height + 6);
+            _rows.Add(layout, string.Empty, _firewallProgress);
+            _progressDelay.Tick += (sender, args) =>
+            {
+                _progressDelay.Stop();
+                _checkRules.Enabled = false;
+                _firewallProgress.Text = _rulesBusy ? "Applying firewall changes..." : "Checking rules...";
+            };
+            return layout;
+        }
+
+        private void UpdateRulesNow()
+        {
+            var saved = _host.ReadSettings();
+            if (saved == null) return;
+            if (saved.port != (int)_port.Value || saved.mdns_enabled != _mdns.Checked)
+            {
+                SetStatus("Save your Connection changes first.", false);
+                return;
+            }
+            saved.firewall_public = _firewallPublic.Checked;
+            RefreshFirewall(update: saved);
+        }
+
+        private static void ShowRule(Label label, string rule)
+        {
+            label.Text = rule == null ? "Unavailable" : FirewallStates.DescribeRule(rule);
+            switch (rule)
+            {
+                case "open_public":
+                case "legacy":
+                    label.ForeColor = Color.SaddleBrown;
+                    break;
+                case "trusted_only":
+                case FirewallStates.RuleOpen:
+                    label.ForeColor = Color.Green;
+                    break;
+                case null:
+                case FirewallStates.Off:
+                    label.ForeColor = SystemColors.GrayText;
+                    break;
+                default:
+                    label.ForeColor = Color.Firebrick;
+                    break;
+            }
+        }
+
+        internal void ShowFirewall(FirewallStatus status, int port)
+        {
+            _rules = status;
+            _readingRules = false;
+            _progressDelay.Stop();
+            if (_firewallProgress.Text.Length != 0) _firewallProgress.Text = string.Empty;
+            _checkRules.Enabled = true;
+            _updateRules.Enabled = status != null;
+            _removeRules.Enabled = status?.managed == true;
+            var network = status?.public_network == FirewallStates.On;
+            var power = status?.firewall == FirewallStates.On ? "On"
+                : status?.firewall == FirewallStates.Off ? "Off" : "Unavailable";
+            _networkStatus.Text = network ? power + "  ·  Public network active" : power;
+            _networkStatus.ForeColor = network || power == "Off" ? Color.Firebrick : SystemColors.ControlText;
+            _tcpPort.Text = $"TCP {port}";
+            ShowRule(_tcpRule, status?.rule);
+            ShowRule(_discoveryRule, status?.discovery);
+            ShowRule(_mdnsRule, status?.mdns);
+            _firewallHint.Text = status == null ? "Could not read the firewall rules. Try Check again."
+                : status.legacy_port > 0
+                    ? $"Choose Update rules to confirm whether the existing TCP {status.legacy_port} rule belongs to MusicBee Remote."
+                    : "Rules use the saved port and mDNS settings. Public access applies to every Public network.";
         }
 
         private TableLayoutPanel BuildAccessPage()
@@ -584,6 +718,7 @@ namespace MusicBeePlugin.Settings
             _updateStatus = new Label
             {
                 AutoSize = true,
+                MinimumSize = new Size(0, Font.Height * 2 + 6),
                 Anchor = AnchorStyles.Left,
                 Padding = new Padding(0, 6, 0, 0),
                 ForeColor = SystemColors.GrayText,
@@ -1357,9 +1492,15 @@ namespace MusicBeePlugin.Settings
             var migrate = update == null ? 0 : FirewallStates.ConfirmMigration(this, _rules);
             var check = ++_ruleCheck;
             _rulesBusy = remove || update != null;
-            _checkRules.Enabled = false;
-            _removeRules.Enabled = false;
-            _ruleStatus.Text = remove ? "Removing rules..." : update == null ? "Checking..." : "Updating rules...";
+            _readingRules = true;
+            if (_rulesBusy || _rules == null)
+            {
+                _checkRules.Enabled = false;
+                _removeRules.Enabled = false;
+                _updateRules.Enabled = false;
+            }
+            _progressDelay.Stop();
+            _progressDelay.Start();
             OffThread(this, () =>
             {
                 var outcome = remove ? PluginHost.RemoveFirewallRules(false)
@@ -1369,20 +1510,14 @@ namespace MusicBeePlugin.Settings
             {
                 if (check != _ruleCheck) return;
                 _rulesBusy = false;
-                _rules = result.status;
-                _checkRules.Enabled = true;
-                _removeRules.Enabled = _rules?.managed == true;
-                _ruleStatus.Text = FirewallStates.Summary(_rules, port);
-                var ready = update == null
-                    ? FirewallStates.Ready(_rules, mdns)
-                    : FirewallStates.Matches(_rules, mdns, settings.firewall_public);
-                _ruleStatus.ForeColor = ready ? Color.Green : SystemColors.ControlText;
+                ShowFirewall(result.status, port);
+                var ready = FirewallStates.Matches(_rules, mdns, settings.firewall_public);
                 if (result.outcome == null) return;
                 if (result.outcome != FirewallStates.FixDone || (!remove && !ready))
                 {
                     var reason = result.outcome == FirewallStates.FixDone ? "check rule status" : result.outcome;
                     SetStatus($"Firewall update incomplete ({reason}).", false);
-                    MessageBox.Show(this, reason + Environment.NewLine + _ruleStatus.Text, "Firewall update incomplete", MessageBoxButtons.OK,
+                    MessageBox.Show(this, reason + Environment.NewLine + FirewallStates.Summary(_rules, port), "Firewall update incomplete", MessageBoxButtons.OK,
                         MessageBoxIcon.Warning);
                 }
                 else if (remove)
@@ -1390,6 +1525,10 @@ namespace MusicBeePlugin.Settings
                     _firewall.Checked = false;
                     _firewallPublic.Checked = false;
                     SetStatus("Rules removed. Save to keep automatic updates off.", true);
+                }
+                else
+                {
+                    SetStatus("Firewall rules updated.", true);
                 }
             });
         }
@@ -1583,6 +1722,11 @@ namespace MusicBeePlugin.Settings
                              && status.min_musicbee_build > 0
                              && build < status.min_musicbee_build;
 
+            if (_updateState == UpdateStates.Checking && _updateStatus.Text.Length > 0)
+            {
+                _updateAction.Enabled = false;
+                return;
+            }
             _updateStatus.Text = DescribeUpdate(status, _updateBlocked, build);
             // A release that needs a newer MusicBee leaves the button offering a
             // re-check rather than greying it out: greyed, the only control in the
@@ -1677,7 +1821,6 @@ namespace MusicBeePlugin.Settings
             if (_updateBlocked)
             {
                 _updateAction.Enabled = false;
-                _updateStatus.Text = "Checking for updates...";
                 if (!_host.CheckForUpdate()) LoadUpdateStatus();
                 return;
             }
@@ -1695,7 +1838,6 @@ namespace MusicBeePlugin.Settings
                     break;
                 default:
                     _updateAction.Enabled = false;
-                    _updateStatus.Text = "Checking for updates...";
                     if (!_host.CheckForUpdate()) LoadUpdateStatus();
                     break;
             }
@@ -1999,7 +2141,7 @@ namespace MusicBeePlugin.Settings
                     .Where(l => l.Length > 0)
                     .ToList(),
                 update_firewall = _firewall.Checked,
-                firewall_public = _firewall.Checked && _firewallPublic.Checked,
+                firewall_public = _firewallPublic.Checked,
                 mdns_enabled = _mdns.Checked,
                 web_enabled = _webEnabled.Checked,
                 web_auth_required = _webAuth.Checked,

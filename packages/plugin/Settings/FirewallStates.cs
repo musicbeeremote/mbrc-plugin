@@ -84,24 +84,24 @@ namespace MusicBeePlugin.Settings
             return summary;
         }
 
-        private static string DescribeRule(string rule)
+        public static string DescribeRule(string rule)
         {
             switch (rule)
             {
-                case "unmanaged": return "managed elsewhere";
-                case "legacy": return "previous rule needs confirmation";
-                case OpenPublic: return "allowed including Public";
+                case "unmanaged": return "Managed elsewhere";
+                case "legacy": return "Confirm existing rule";
+                case OpenPublic: return "Allowed including Public";
                 case TrustedOnly:
                 case FirewallStates.RuleOpen: return "Private and Domain only";
-                case FirewallStates.RuleMissing: return "missing";
-                case FirewallStates.RuleDisabled: return "disabled";
-                case FirewallStates.RuleBlocking: return "not allowing inbound traffic";
-                case FirewallStates.RuleOtherProfile: return "network profile mismatch";
-                case FirewallStates.RuleOtherPort: return "wrong port or protocol";
-                case FirewallStates.Off: return "off";
-                case "obsolete": return "unused rule needs removal";
-                case "other_scope": return "application or subnet mismatch";
-                default: return "check for conflicting rules";
+                case FirewallStates.RuleMissing: return "Missing";
+                case FirewallStates.RuleDisabled: return "Disabled";
+                case FirewallStates.RuleBlocking: return "Not allowing inbound traffic";
+                case FirewallStates.RuleOtherProfile: return "Network profile mismatch";
+                case FirewallStates.RuleOtherPort: return "Wrong port or protocol";
+                case FirewallStates.Off: return "Off";
+                case "obsolete": return "Unused rule needs removal";
+                case "other_scope": return "Application or subnet mismatch";
+                default: return "Check for conflicting rules";
             }
         }
     }
