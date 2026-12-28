@@ -13,9 +13,16 @@ namespace MusicBeeRemote.Core.Tests.Host
     public class MusicBeeApiInterfaceTests
     {
         [Fact]
-        public void TheStructIsTheSizeOfApiRevision58()
+        public void TheStructIsTheSizeOfApiRevision59()
         {
-            Marshal.SizeOf<Plugin.MusicBeeApiInterface>().Should().Be(704);
+            Marshal.SizeOf<Plugin.MusicBeeApiInterface>().Should().Be(708);
+        }
+
+        [Fact]
+        public void AudiblePositionStartsAfterTheRevision58Interface()
+        {
+            Marshal.OffsetOf<Plugin.MusicBeeApiInterface>(nameof(Plugin.MusicBeeApiInterface.Player_GetAudiblePosition))
+                .ToInt32().Should().Be(704);
         }
 
         [Theory]
@@ -25,6 +32,7 @@ namespace MusicBeeRemote.Core.Tests.Host
         [InlineData(56, Plugin.MusicBeeVersion.v3_4_1)]
         [InlineData(57, Plugin.MusicBeeVersion.v3_5)]
         [InlineData(58, Plugin.MusicBeeVersion.v3_6)]
+        [InlineData(59, Plugin.MusicBeeVersion.v3_7)]
         public void ApiRevisionMapsToItsMusicBeeVersion(short revision, Plugin.MusicBeeVersion expected)
         {
             var api = new Plugin.MusicBeeApiInterface { ApiRevision = revision };
