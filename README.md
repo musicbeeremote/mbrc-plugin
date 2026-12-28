@@ -237,7 +237,10 @@ so CI still has the last word - see [`tools/hooks/README.md`](tools/hooks/README
 ## Building
 
 On Linux, follow the [MBRC Runner setup guide](https://github.com/musicbeeremote/mbrc-runner/blob/main/docs/setup.md)
-to build and test a committed revision on a paired Windows VM.
+to build and test a committed revision on a paired Windows VM. For agent
+sessions, prepare the build profile and, for player control, a separate
+desktop profile. Runner v0.6.0 and later include a versioned local Markdown
+skill in the Linux package. See the runner README for operator setup.
 
 From PowerShell, run `.\build.ps1` for a Release build. The default target is
 `Plugin`. Each target includes its prerequisites.

@@ -40,6 +40,17 @@ and elevated helper together in the MusicBee plugins directory.
 
 ## Development Commands
 
+### Paired MusicBee testing
+
+For requested Windows VM verification, plugin switching or player tests,
+use the local `mbrc-runner` skill for the configured runner version. Read
+`~/.local/share/mbrc-runner/v<version>/skills/mbrc-runner/SKILL.md`
+as Markdown, substituting the numeric version reported by the trusted
+runner. If the skill or paired environment is unavailable, report the gap
+and continue applicable local checks. Leave provisioning to the operator.
+Verification covers committed code only and does not authorize deployment
+or interruption of a running player.
+
 ### Building on Windows
 
 Use MSBuild 18.11 or later from Visual Studio 2026 or Build Tools, the
