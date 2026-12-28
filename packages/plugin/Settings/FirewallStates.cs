@@ -49,8 +49,8 @@ namespace MusicBeePlugin.Settings
             return status.managed ? "incomplete" : FixDone;
         }
 
-        private const string TrustedOnly = "trusted_only";
-        private const string OpenPublic = "open_public";
+        public const string TrustedOnly = "trusted_only";
+        public const string OpenPublic = "open_public";
 
         public static bool Ready(FirewallStatus status, bool mdns) =>
             Matches(status, mdns, false) || Matches(status, mdns, true);

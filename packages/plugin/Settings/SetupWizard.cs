@@ -47,7 +47,7 @@ namespace MusicBeePlugin.Settings
         private bool _done;
 
         private Control _firewallPage;
-        private Label _firewallStatus;
+        private FirewallPanel _firewallPanel;
         private Button _fixFirewall;
         private Button _recheckFirewall;
         private Label _publicWarning;
@@ -80,6 +80,7 @@ namespace MusicBeePlugin.Settings
             SuspendLayout();
             AutoScaleDimensions = BaseScale;
             AutoScaleMode = AutoScaleMode.Font;
+            DoubleBuffered = true;
             ClientSize = new Size(DialogWidth, DialogHeight);
             _headingFont = new Font(Font.FontFamily, Font.Size + 3, FontStyle.Bold);
             _boldFont = new Font(Font, FontStyle.Bold);
@@ -320,17 +321,15 @@ namespace MusicBeePlugin.Settings
             return body;
         }
 
-        private TableLayoutPanel BuildFirewall()
+        private FirewallPanel BuildFirewall()
         {
             var port = _saved.port.ToString(CultureInfo.CurrentCulture);
-            var body = Body(
-                "Check MusicBee Remote rules for local devices on Private and Domain networks.", out var rows);
-
-            _firewallStatus = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(0, 6, 0, 0) };
-            _fixFirewall = new Button { Text = "Update rules", AutoSize = true, Visible = false };
+            _fixFirewall = FirewallPanel.ActionButton("Update rules");
+            _fixFirewall.Visible = false;
             _fixFirewall.Click += (s, e) => FixFirewall();
-            _recheckFirewall = new Button { Text = "Check again", AutoSize = true };
+            _recheckFirewall = FirewallPanel.ActionButton("Check again");
             _recheckFirewall.Click += (s, e) => CheckFirewall();
+            _firewallPanel = new FirewallPanel(_rows, _fixFirewall, _recheckFirewall);
 
             _publicWarning = new Label
             {
@@ -353,13 +352,11 @@ namespace MusicBeePlugin.Settings
                 UpdateButtons();
             };
 
-            _rows.Add(rows, "Status", _firewallStatus);
-            _rows.Add(rows, string.Empty, ActionRow(_fixFirewall, _recheckFirewall), endsBlock: true);
-            _rows.Add(rows, "Public network", _publicWarning);
-            _rows.Add(rows, string.Empty, _publicConfirm);
+            _rows.Add(_firewallPanel, "Public network", _publicWarning);
+            _rows.Add(_firewallPanel, string.Empty, _publicConfirm);
             _rows.SetVisible(_publicWarning, false);
             _rows.SetVisible(_publicConfirm, false);
-            return body;
+            return _firewallPanel;
         }
 
         private TableLayoutPanel BuildWebRemote()
@@ -522,7 +519,7 @@ namespace MusicBeePlugin.Settings
         {
             _firewallChecked = true;
             _firewallBusy = true;
-            if (_firewall == null) SetFirewallStatus("Checking...", SystemColors.GrayText);
+            if (_firewall == null) _firewallPanel.SetHint("Checking...", SystemColors.GrayText);
             UpdateButtons();
             var port = _saved.port;
             OffThread(this, () => _host.ReadFirewallStatus(port, _saved.mdns_enabled), ShowFirewall);
@@ -532,19 +529,8 @@ namespace MusicBeePlugin.Settings
         {
             _firewallBusy = false;
             _firewall = status;
-            var blocked = false;
-
-            if (status == null)
-                SetFirewallStatus(
-                    "Could not read the firewall's state. You can continue; if your phone cannot connect, "
-                    + "check the firewall.", SystemColors.GrayText);
-            else
-            {
-                blocked = !FirewallStates.Ready(status, _saved.mdns_enabled);
-                var summary = FirewallStates.Summary(status, _saved.port);
-                SetFirewallStatus(summary, blocked ? Color.Firebrick : Color.Green);
-            }
-
+            _firewallPanel.Display(status, _saved.port);
+            var blocked = status != null && !FirewallStates.Ready(status, _saved.mdns_enabled);
             var isPublic = status?.public_network == FirewallStates.On;
             _fixFirewall.Visible = blocked || isPublic;
             _fixFirewall.Text = blocked ? "Update rules" : "Change profiles";
@@ -556,7 +542,7 @@ namespace MusicBeePlugin.Settings
         private void FixFirewall()
         {
             _firewallBusy = true;
-            SetFirewallStatus("Waiting for Windows to allow the change...", SystemColors.GrayText);
+            _firewallPanel.SetHint("Waiting for Windows to allow the change...", SystemColors.GrayText);
             UpdateButtons();
             var port = _saved.port;
             var allowPublic = _firewall?.public_network == FirewallStates.On && MessageBox.Show(this,
@@ -574,30 +560,24 @@ namespace MusicBeePlugin.Settings
                         return;
                     case FirewallStates.FixPending:
                         // The helper is still at it: checking now would offer the fix a second time.
-                        SetFirewallStatus("Windows is still applying the change. Press Check again in a moment.",
+                        _firewallPanel.SetHint("Windows is still applying the change. Press Check again in a moment.",
                             SystemColors.GrayText);
                         _fixFirewall.Visible = false;
                         break;
                     case FirewallStates.FixDeclined:
-                        SetFirewallStatus("The permission prompt was declined, so nothing changed.", Color.Firebrick);
+                        _firewallPanel.SetHint("The permission prompt was declined, so nothing changed.", Color.Firebrick);
                         break;
                     case FirewallStates.FixNotElevated:
-                        SetFirewallStatus("Updating rules needs administrator rights.", Color.Firebrick);
+                        _firewallPanel.SetHint("Updating rules needs administrator rights.", Color.Firebrick);
                         break;
                     default:
-                        SetFirewallStatus("Some rules may be unchanged. Check again for details.", Color.Firebrick);
+                        _firewallPanel.SetHint("Some rules may be unchanged. Check again for details.", Color.Firebrick);
                         break;
                 }
 
                 _firewallBusy = false;
                 UpdateButtons();
             });
-        }
-
-        private void SetFirewallStatus(string text, Color color)
-        {
-            _firewallStatus.Text = text;
-            _firewallStatus.ForeColor = color;
         }
 
         /// <summary>Show whether a phone has connected; once one has, stop asking.</summary>

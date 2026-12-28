@@ -80,6 +80,7 @@ namespace MusicBeeRemote.Core.Tests.Settings
                     Find<CheckBox>(dialog, b => b.Text.StartsWith("Update TCP", StringComparison.Ordinal)).Checked = true;
                     consent.Enabled.Should().BeTrue();
                     consent.Checked.Should().BeFalse();
+                    AssertRestrictedRules(dialog);
                     Save(dialog, "settings-firewall-managed");
                     AssertNoPageScrolls(dialog);
 
@@ -130,7 +131,8 @@ namespace MusicBeeRemote.Core.Tests.Settings
                     AssertNoPageScrolls(wizard);
                     var update = Find<Button>(wizard, b => b.Text == "Update rules");
                     update.Visible.Should().BeTrue();
-                    Find<Label>(wizard, l => l.Text.Contains("UDP 45345")).Text.Should().Contain("Disabled");
+                    Find<Label>(wizard, l => l.Text == "UDP 45345").Visible.Should().BeTrue();
+                    Find<Label>(wizard, l => l.Text == "Disabled").ForeColor.Should().Be(Color.Firebrick);
                     Find<CheckBox>(wizard, c => c.Text.Contains("I understand")).Checked = true;
                     next.Enabled.Should().BeTrue();
                     wizard.ShowFirewall(new FirewallStatus
@@ -144,6 +146,7 @@ namespace MusicBeeRemote.Core.Tests.Settings
                     Settle();
                     update.Text.Should().Be("Change profiles");
                     update.Visible.Should().BeTrue();
+                    AssertRestrictedRules(wizard);
                     Save(wizard, "setup-firewall-restricted");
                     AssertNoPageScrolls(wizard);
                 }
@@ -301,6 +304,18 @@ namespace MusicBeeRemote.Core.Tests.Settings
             var details = $"{heading} at scale {Scale} needs {page.DisplayRectangle.Size} within {page.ClientSize}";
             page.VerticalScroll.Visible.Should().BeFalse("the page should fit vertically. {0}", details);
             page.HorizontalScroll.Visible.Should().BeFalse("the page should fit horizontally. {0}", details);
+        }
+
+        private static void AssertRestrictedRules(Form form)
+        {
+            var panel = Find<FirewallPanel>(form, p => p.Visible);
+            Find<Label>(panel, l => l.Text == "On").ForeColor.Should().Be(Color.Green);
+            var warning = Find<Label>(panel, l => l.Text == "Public network active");
+            warning.ForeColor.Should().NotBe(Color.Green);
+            Find<Label>(panel, l => l.Text == "Private and Domain only").ForeColor.Should().Be(warning.ForeColor);
+            var lastPort = Find<Label>(panel, l => l.Text == "UDP 5353");
+            var actions = Find<Button>(panel, b => b.Text == "Check again");
+            actions.PointToScreen(Point.Empty).Y.Should().BeGreaterThan(lastPort.PointToScreen(new Point(0, lastPort.Height)).Y);
         }
 
         private static T Find<T>(Control root, Func<T, bool> match) where T : Control =>
