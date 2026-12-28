@@ -163,7 +163,7 @@ namespace MusicBeePlugin.Providers
 
         public PlaybackPositionResponse GetPlaybackPosition()
         {
-            var current = _api.Player_GetPosition();
+            var current = _api.GetPlaybackPosition();
             var total = _api.NowPlaying_GetDuration();
             return new PlaybackPositionResponse { current = current, total = total };
         }
