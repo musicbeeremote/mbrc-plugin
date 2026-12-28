@@ -43,6 +43,20 @@ namespace MusicBeeRemote.Core.Tests.Settings
                         AssertNoPageScrolls(dialog);
                     }
 
+                    dialog.ShowPage(SettingsPage.Connection);
+                    WaitForFirewallCheck(dialog);
+                    var remove = Find<Button>(dialog, b => b.Text == "Remove firewall rules");
+                    remove.Visible.Should().BeTrue();
+                    remove.Enabled.Should().BeFalse();
+                    var consent = Find<CheckBox>(dialog, b => b.Text.Contains("Public networks"));
+                    consent.Checked.Should().BeFalse();
+                    consent.Enabled.Should().BeFalse();
+                    Find<CheckBox>(dialog, b => b.Text.StartsWith("Update TCP", StringComparison.Ordinal)).Checked = true;
+                    consent.Enabled.Should().BeTrue();
+                    consent.Checked.Should().BeFalse();
+                    Save(dialog, "settings-firewall");
+                    AssertNoPageScrolls(dialog);
+
                     dialog.ShowPage(SettingsPage.Access);
                     var filter = Find<ComboBox>(dialog, c => c.Items.Contains("Specific addresses"));
                     foreach (var mode in new[] { "Address range", "Specific addresses" })
@@ -75,11 +89,37 @@ namespace MusicBeeRemote.Core.Tests.Settings
 
                     wizard.ShowStep(1);
                     Settle();
-                    wizard.ShowFirewall(new FirewallStatus { rule = "missing", firewall = "on", public_network = "on" });
+                    wizard.ShowFirewall(new FirewallStatus
+                    {
+                        rule = "trusted_only",
+                        discovery = "disabled",
+                        mdns = "other_profile",
+                        firewall = "off",
+                        public_network = "on",
+                    });
                     Settle();
                     Save(wizard, "setup-1-public-network");
                     var next = Find<Button>(wizard, b => b.Text == "Next");
                     next.Enabled.Should().BeFalse("a Public network has to be confirmed first");
+                    AssertNoPageScrolls(wizard);
+                    var update = Find<Button>(wizard, b => b.Text == "Update rules");
+                    update.Visible.Should().BeTrue();
+                    Find<Label>(wizard, l => l.Text.Contains("UDP 45345")).Text.Should().Contain("disabled");
+                    Find<CheckBox>(wizard, c => c.Text.Contains("I understand")).Checked = true;
+                    next.Enabled.Should().BeTrue();
+                    wizard.ShowFirewall(new FirewallStatus
+                    {
+                        rule = "trusted_only",
+                        discovery = "trusted_only",
+                        mdns = "trusted_only",
+                        firewall = "on",
+                        public_network = "on",
+                    });
+                    Settle();
+                    update.Text.Should().Be("Change profiles");
+                    update.Visible.Should().BeTrue();
+                    Save(wizard, "setup-firewall-restricted");
+                    AssertNoPageScrolls(wizard);
                 }
             });
         }
@@ -231,8 +271,10 @@ namespace MusicBeeRemote.Core.Tests.Settings
                 .FirstOrDefault(c => c.AutoScroll && c.Visible);
             if (page == null)
                 return;
-            page.VerticalScroll.Visible.Should().BeFalse("no page should scroll at scale {0}", Scale);
-            page.HorizontalScroll.Visible.Should().BeFalse("no page should scroll sideways at scale {0}", Scale);
+            var heading = page.Controls.OfType<Label>().FirstOrDefault()?.Text ?? form.Text;
+            var details = $"{heading} at scale {Scale} needs {page.DisplayRectangle.Size} within {page.ClientSize}";
+            page.VerticalScroll.Visible.Should().BeFalse("the page should fit vertically. {0}", details);
+            page.HorizontalScroll.Visible.Should().BeFalse("the page should fit horizontally. {0}", details);
         }
 
         private static T Find<T>(Control root, Func<T, bool> match) where T : Control =>

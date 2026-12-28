@@ -67,6 +67,8 @@ pub enum RuleStatus {
     Blocking,
     OtherPort,
     OtherProfile,
+    TrustedOnly,
+    OpenPublic,
     Open,
 }
 
@@ -176,15 +178,27 @@ impl RuleState {
             RuleStatus::Blocking
         } else if self.protocol != target.protocol || self.local_ports != target.port.to_string() {
             RuleStatus::OtherPort
-        } else if self.profiles & active != active || self.profiles & TRUSTED != TRUSTED {
+        } else if self.profiles & TRUSTED != TRUSTED {
             RuleStatus::OtherProfile
         } else if (target.protocol == UDP && !self.remote.eq_ignore_ascii_case("LocalSubnet"))
-            || self.profiles & !7 != 0
+            || self.profiles & !(TRUSTED | PUBLIC_PROFILE) != 0
         {
             RuleStatus::OtherScope
+        } else if self.profiles & PUBLIC_PROFILE != 0 {
+            RuleStatus::OpenPublic
+        } else if active & PUBLIC_PROFILE != 0 {
+            RuleStatus::TrustedOnly
         } else {
             RuleStatus::Open
         }
+    }
+
+    fn matches_target(&self, target: &Target) -> bool {
+        self.profiles == target.profiles
+            && matches!(
+                self.status(target, 0),
+                RuleStatus::Open | RuleStatus::OpenPublic
+            )
     }
 }
 
@@ -273,14 +287,14 @@ fn apply_target<P: FirewallPolicy>(
     if target.protocol == TCP {
         desired.remote.clone_from(&previous.remote);
     }
-    if previous.status(target, 0) == RuleStatus::Open && previous.profiles == target.profiles {
+    if previous.matches_target(target) {
         return Ok(());
     }
     let update = policy
         .write(Some(handle), target.name, &desired)
         .and_then(|()| {
             let actual = policy.rule_state(handle)?;
-            if actual.status(target, 0) == RuleStatus::Open && actual.profiles == target.profiles {
+            if actual.matches_target(target) {
                 Ok(())
             } else {
                 Err(Error::Com(format!(
@@ -512,12 +526,30 @@ mod tests {
             let status = check_rules(&policy, &req).unwrap();
             assert_eq!(status.public_network, Tristate::On);
             let expected = if public {
-                RuleStatus::Open
+                RuleStatus::OpenPublic
             } else {
-                RuleStatus::OtherProfile
+                RuleStatus::TrustedOnly
             };
             assert_eq!([status.rule, status.discovery, status.mdns], [expected; 3]);
         }
+    }
+
+    #[test]
+    fn a_private_network_does_not_hide_existing_public_access() {
+        let policy = Policy {
+            active: 2,
+            ..Policy::default()
+        };
+        let mut req = request();
+        req.public = true;
+        reconcile(&policy, &req).unwrap();
+        req.public = false;
+        assert_eq!(
+            check_rules(&policy, &req).unwrap().rule,
+            RuleStatus::OpenPublic
+        );
+        reconcile(&policy, &req).unwrap();
+        assert_eq!(check_rules(&policy, &req).unwrap().rule, RuleStatus::Open);
     }
 
     #[test]

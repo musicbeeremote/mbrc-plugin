@@ -334,8 +334,8 @@ namespace MusicBeePlugin.Settings
 
             _publicWarning = new Label
             {
-                Text = "Windows treats this network as Public. With port " + port
-                       + " open, anyone on this network can reach MusicBee Remote.",
+                Text = "Allowing Public access lets nearby devices reach port " + port
+                       + " on every Public network.",
                 AutoSize = true,
                 Anchor = AnchorStyles.Left,
                 Padding = new Padding(0, 6, 0, 0),
@@ -545,8 +545,9 @@ namespace MusicBeePlugin.Settings
                 SetFirewallStatus(summary, blocked ? Color.Firebrick : Color.Green);
             }
 
-            _fixFirewall.Visible = blocked;
             var isPublic = status?.public_network == FirewallStates.On;
+            _fixFirewall.Visible = blocked || isPublic;
+            _fixFirewall.Text = blocked ? "Update rules" : "Change profiles";
             _rows.SetVisible(_publicWarning, isPublic);
             _rows.SetVisible(_publicConfirm, isPublic);
             UpdateButtons();

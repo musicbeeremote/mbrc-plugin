@@ -37,7 +37,7 @@ namespace MusicBeePlugin.Settings
         ///     What is left for a value: the page less its padding, the table's own
         ///     padding (4 + 4), the label column and the value's margins (3 + 3).
         /// </summary>
-        public const int ValueColumnWidth = DialogWidth - NavWidth - 2 * PagePadding - 8 - LabelColumnWidth - 6;
+        public static readonly int ValueColumnWidth = DialogWidth - NavWidth - 2 * PagePadding - 8 - LabelColumnWidth - 6 - SystemInformation.VerticalScrollBarWidth;
 
         /// <summary>The font metrics the sizes above were written against.</summary>
         public static readonly SizeF BaseScale = new SizeF(6F, 13F);
