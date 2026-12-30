@@ -11,6 +11,7 @@ use super::{CachedTags, MetadataCache};
 #[derive(PartialEq, Eq)]
 struct BrowseRow {
     genre: String,
+    legacy_genre: Option<String>,
     /// The display artist, which V4's lists name.
     artist: String,
     /// The artists and guests V6 lists name.
@@ -30,11 +31,18 @@ impl From<CachedTags> for BrowseRow {
         };
         Self {
             genre: t.genre,
+            legacy_genre: t.legacy_genre,
             artist: t.artist,
             credited,
             album: t.album,
             album_owner,
         }
+    }
+}
+
+impl BrowseRow {
+    fn legacy_genre(&self) -> &str {
+        self.legacy_genre.as_deref().unwrap_or(&self.genre)
     }
 }
 
@@ -73,6 +81,15 @@ pub(super) struct BrowseCache {
 }
 
 impl MetadataCache {
+    pub fn legacy_genre_counts(&self) -> Option<Vec<(String, u32)>> {
+        let rows = self.genre_rows()?;
+        let mut counts = crate::multi_value::Counts::default();
+        for (row, tracks) in &rows.groups {
+            counts.add_repeated(row.legacy_genre(), *tracks);
+        }
+        Some(counts.finish())
+    }
+
     /// Each genre with its track count, a file counted under every genre it
     /// has, or `None` while some track's tags are not cached yet.
     ///
@@ -159,7 +176,7 @@ impl MetadataCache {
         for (r, tracks) in rows
             .groups
             .iter()
-            .filter(|(r, _)| crate::multi_value::holds(&r.genre, genre))
+            .filter(|(r, _)| crate::multi_value::holds(r.legacy_genre(), genre))
         {
             *counts.entry(r.artist.as_str()).or_default() += *tracks;
         }
@@ -195,6 +212,32 @@ impl MetadataCache {
 mod tests {
     use super::*;
     use crate::store::Db;
+
+    #[test]
+    fn v6_indexes_secondary_genres_without_changing_legacy_groups() {
+        let dir = crate::test_dir::TestDir::new("genre-views");
+        let cache = MetadataCache::new(Db::open(dir.to_str().unwrap()));
+        cache.reconcile(&[], 1);
+        cache.replace_track_index(&["a".into()]);
+        let track = crate::protocol::messages::TrackTags {
+            src: "a".into(),
+            artist: "Band".into(),
+            genre: "Jazz".into(),
+            genres: "Jazz; Fusion".into(),
+            ..Default::default()
+        };
+        cache.put_track_tags(&[CachedTags::from(&track)]);
+        assert_eq!(cache.legacy_genre_counts().unwrap(), [("Jazz".into(), 1)]);
+        assert!(cache.genre_artists("Fusion").unwrap().is_empty());
+        assert_eq!(
+            cache.genre_counts().unwrap(),
+            [("Fusion".into(), 1), ("Jazz".into(), 1)]
+        );
+        assert_eq!(
+            cache.credited_artists(Some("Fusion")).unwrap(),
+            [("Band".into(), 1)]
+        );
+    }
 
     /// The genre list is kept between reads, and a tag edit must still show.
     #[test]

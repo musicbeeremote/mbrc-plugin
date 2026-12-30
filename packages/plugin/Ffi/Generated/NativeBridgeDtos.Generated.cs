@@ -144,6 +144,7 @@ namespace MusicBeePlugin.Ffi
         public int track_no { get; set; }
         public int disc_no { get; set; }
         public string genre { get; set; }
+        public string genres { get; set; }
         public string multi_artist { get; set; }
         public string multi_composer { get; set; }
         public string year { get; set; }

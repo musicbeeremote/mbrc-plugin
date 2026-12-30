@@ -363,6 +363,8 @@ pub struct TrackTags {
     pub disc_no: i32,
     #[serde(default)]
     pub genre: String,
+    #[serde(default)]
+    pub genres: String,
     /// The individual artists (`MultiArtist`), NUL separated. `artist` is the
     /// display string, which may be prose such as `"A feat. B"`.
     #[serde(default)]
