@@ -443,6 +443,7 @@ impl LibraryHost for FixtureProviders {
                 album_artist: "AlbumArtist".into(),
                 track_no: 1,
                 disc_no: 1,
+                genres: String::new(),
                 genre: "Rock".into(),
                 multi_artist: "Artist".into(),
                 multi_composer: "Composer".into(),

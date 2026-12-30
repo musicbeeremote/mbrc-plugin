@@ -10,6 +10,14 @@ use std::collections::HashMap;
 /// What joins the values of a multi-value field when one is written.
 pub const SEPARATOR: &str = "; ";
 
+pub fn preferred_genres<'a>(genre: &'a str, genres: &'a str) -> &'a str {
+    if values(genres).next().is_some() {
+        genres
+    } else {
+        genre
+    }
+}
+
 /// The values of a multi-value field, trimmed, without empties.
 pub fn values(raw: &str) -> impl Iterator<Item = &str> {
     raw.split([';', '\0'])

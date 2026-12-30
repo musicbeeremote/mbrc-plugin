@@ -6,6 +6,18 @@ namespace MusicBeeRemote.Core.Tests.Utilities
 {
     public class StringCleanupExtensionTests
     {
+        [Theory]
+        [InlineData(null, "")]
+        [InlineData("Rock; Jazz", "Rock; Jazz")]
+        [InlineData("Rock\0Jazz", "Rock; Jazz")]
+        [InlineData("Rock; Jazz\0Soul", "Rock; Jazz; Soul")]
+        [InlineData("\0Rock\0\0Jazz\0", "Rock; Jazz")]
+        [InlineData(" Rock\t\0 Jazz\r\n", "Rock; Jazz")]
+        public void CleanupGenrePreservesSeparateValues(string input, string expected)
+        {
+            input.CleanupGenre().Should().Be(expected);
+        }
+
         [Fact]
         public void Cleanup_RemovesLeadingWhitespace()
         {

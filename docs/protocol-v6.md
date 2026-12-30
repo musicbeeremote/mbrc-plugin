@@ -894,6 +894,11 @@ not the string it displays.
   not report whether a custom
   field is, so a custom field is `multi_value` once any file in the library holds a `;`
   separated value in it.
+- **Genre edits** replace the whole list. To add Jazz while keeping Rock, send
+  `{"src":"…","key":"genre","value":["Rock","Jazz"]}` to `now_playing_set_tag`.
+  Send `[]` to clear the list. The plugin writes MusicBee's Genre field (59).
+  V6 reads prefer Genres (143) when it contains values and fall back to Genre (59).
+  The reply carries the list MusicBee returned after the commit.
 - **`tag_values`** splits a multi-value field, so a file tagged `Bass; Cello` counts once for
   each, and `artist` or `artist_credits` counts the artists and guests by name. Values are
   trimmed, empty ones dropped, and values differing only in case are kept

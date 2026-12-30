@@ -124,16 +124,18 @@ fn values(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpR
         multi_value::distinct(column(&rows, field), is_multi(field, &rows))
     } else {
         let mut counts = multi_value::Distinct::default();
+        let mut ids = value_ids(field);
+        let selection = GenreSelection::append(&mut ids);
         let mut seen = HashSet::new();
         visit_paths(p, cache, |mut paths| {
             paths.retain(|path| seen.insert(Box::<str>::from(path.as_str())));
             if paths.is_empty() {
                 return Ok(());
             }
-            for row in p
-                .tags_for_paths(value_ids(field), paths)
-                .map_err(host_error)?
-            {
+            for mut row in p.tags_for_paths(ids.clone(), paths).map_err(host_error)? {
+                if let Some(selection) = &selection {
+                    selection.apply(&mut row.values);
+                }
                 let raw = row.values.first().map_or("", String::as_str);
                 match field.form {
                     Form::Plain => counts.add(raw, field.multi == Multi::Always),
@@ -179,7 +181,11 @@ fn now_playing_tags(data: &Value, p: &dyn Providers, cache: Option<&MetadataCach
     };
     let mut ids: Vec<i32> = wanted.iter().map(|f| f.read).collect();
     ids.push(DISPLAY_ARTIST);
-    let read = p.now_playing_tags(ids).map_err(host_error)?;
+    let selection = GenreSelection::append(&mut ids);
+    let mut read = p.now_playing_tags(ids).map_err(host_error)?;
+    if let Some(selection) = selection {
+        selection.apply(&mut read.values);
+    }
     if read.path.is_empty() {
         return reply(&PlayingTags {
             src: None,
@@ -439,6 +445,29 @@ fn unknown_key(field: &str, key: &str) -> V6Error {
     )
 }
 
+struct GenreSelection {
+    index: usize,
+    plural: usize,
+}
+
+impl GenreSelection {
+    fn append(fields: &mut Vec<i32>) -> Option<Self> {
+        let index = fields.iter().position(|&id| id == 59)?;
+        let plural = fields.len();
+        fields.push(143);
+        Some(Self { index, plural })
+    }
+
+    fn apply(&self, values: &mut Vec<String>) {
+        if values.len() > self.plural {
+            if multi_value::values(&values[self.plural]).next().is_some() {
+                values.swap(self.index, self.plural);
+            }
+            values.truncate(self.plural);
+        }
+    }
+}
+
 fn read_ids() -> Vec<i32> {
     FIELDS
         .iter()
@@ -657,6 +686,44 @@ mod tests {
     fn now_playing_tags_with_nothing_playing_is_a_null_path() {
         let out = run("now_playing_tags", json!({}), &MockProviders::default()).unwrap();
         assert_eq!(out, json!({ "src": null, "tags": {} }));
+    }
+
+    #[test]
+    fn genre_editor_and_suggestions_prefer_plural_values_and_fall_back_per_file() {
+        let m = library();
+        let mut files = m.file_tags.lock().unwrap();
+        files
+            .get_mut("/a.flac")
+            .unwrap()
+            .insert(143, "Fusion\0Jazz".into());
+        files.get_mut("/b.flac").unwrap().insert(143, " ; ".into());
+        drop(files);
+        let playing = run("now_playing_tags", json!({"keys":["genre","custom2"]}), &m).unwrap();
+        assert_eq!(playing["tags"]["genre"], json!(["Fusion", "Jazz"]));
+        assert_eq!(playing["tags"]["custom2"], json!(["Bass", "Cello"]));
+        let out = run("tag_values", json!({"key":"genre"}), &m).unwrap();
+        assert_eq!(
+            out["values"],
+            json!([
+                {"value":"Fusion","count":1},{"value":"Jazz","count":1},{"value":"Rock","count":1}
+            ])
+        );
+    }
+
+    #[test]
+    fn an_empty_genre_list_clears_the_writable_field() {
+        let m = library();
+        let out = run(
+            "now_playing_set_tag",
+            json!({"src":"/a.flac","key":"genre","value":[]}),
+            &m,
+        )
+        .unwrap();
+        assert_eq!(out["value"], json!([]));
+        assert!(
+            m.recorded()
+                .contains(&"write_now_playing_tag(59,)".to_string())
+        );
     }
 
     #[test]

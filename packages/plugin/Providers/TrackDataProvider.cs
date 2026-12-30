@@ -543,6 +543,14 @@ namespace MusicBeePlugin.Providers
             return new PathTags { path = path, values = values };
         }
 
+        private string ReadEditedTag(string path, Plugin.MetaDataType field)
+        {
+            var value = _api.Library_GetFileTag(path, field) ?? string.Empty;
+            return field == Plugin.MetaDataType.Genre
+                ? _api.Library_GetFileTag(path, Plugin.MetaDataType.Genres).PreferredGenres(value)
+                : value;
+        }
+
         /// <summary>Sets one field of the playing file, if it is still <paramref name="path" />.</summary>
         /// <remarks>
         ///     <paramref name="readField" /> is read before and after: MusicBee answers a
@@ -556,7 +564,7 @@ namespace MusicBeePlugin.Providers
                 return TagWriteOutcome("stale_track", string.Empty);
 
             var readType = (Plugin.MetaDataType)readField;
-            var previous = _api.Library_GetFileTag(path, readType) ?? string.Empty;
+            var previous = ReadEditedTag(path, readType);
             if (!_api.Library_SetFileTag(path, (Plugin.MetaDataType)field, value ?? string.Empty))
                 return TagWriteOutcome("failed", "MusicBee did not accept the value");
             if (!_api.Library_CommitTagsToFile(path))
@@ -566,7 +574,7 @@ namespace MusicBeePlugin.Providers
             return new TagWriteResult
             {
                 outcome = "written",
-                value = _api.Library_GetFileTag(path, readType) ?? string.Empty,
+                value = ReadEditedTag(path, readType),
                 previous = previous,
                 reason = string.Empty,
             };
@@ -581,9 +589,12 @@ namespace MusicBeePlugin.Providers
         private bool ReadPlayingTags(string path, Plugin.MetaDataType[] fields, out string[] results)
         {
             var isFile = !string.IsNullOrEmpty(path) && path.IndexOf("://", StringComparison.Ordinal) < 0;
-            if (isFile && _api.Library_GetFileTags(path, fields, out results))
+            if (isFile && LibraryDataProvider.ReadFileTags(_api, path, fields, out results))
                 return true;
-            return _api.NowPlaying_GetFileTags(fields, out results);
+            if (_api.NowPlaying_GetFileTags(fields, out results))
+                return true;
+            return fields.Length > 0 && fields[fields.Length - 1] == Plugin.MetaDataType.Genres
+                   && _api.NowPlaying_GetFileTags(fields.Take(fields.Length - 1).ToArray(), out results);
         }
 
         private static TagWriteResult TagWriteOutcome(string outcome, string reason) =>

@@ -366,7 +366,7 @@ fn album_page(
 ) -> Result<(usize, Vec<String>), V6Error> {
     let walk = p.album_tracks(album).map_err(host_error)?;
     let chooses = chooses_between_albums(&walk, artist);
-    let mut tracks: Vec<CachedTags> = one_album(walk.iter(), chooses)
+    let tracks: Vec<CachedTags> = one_album(walk.iter(), chooses)
         .into_iter()
         .filter(|t| match needle {
             Some(n) => contains(&t.title, n) || contains(&t.artist, n),
@@ -374,8 +374,20 @@ fn album_page(
         })
         .map(CachedTags::from)
         .collect();
+    provider_page(p, cache, tracks, sort, descending, offset, limit)
+}
+
+fn provider_page(
+    p: &dyn Providers,
+    cache: Option<&MetadataCache>,
+    mut tracks: Vec<CachedTags>,
+    sort: Option<SortField>,
+    descending: bool,
+    offset: i64,
+    limit: i64,
+) -> Result<(usize, Vec<String>), V6Error> {
     if let Some(field) = sort {
-        if field.needs_full_tags() {
+        if field.needs_full_tags() || matches!(field, SortField::Album) {
             let paths: Vec<String> = tracks.iter().map(|t| t.src.clone()).collect();
             let mut tagged = track::tags_by_path(p, cache, &paths)?;
             for thin in &mut tracks {
@@ -457,6 +469,13 @@ fn unalbumed_page(
         album: None,
         genre: opt_str(data, "genre")?,
     };
+    if let Some(genre) = scope.genre
+        && !cache.is_some_and(MetadataCache::tags_complete)
+    {
+        let tracks = genre_scope_tracks(p, genre, &scope)?;
+        let rows = tracks.iter().map(CachedTags::from).collect();
+        return provider_page(p, cache, rows, sort, descending, offset, limit);
+    }
     let narrowed = scope.query.is_some() || scope.artist.is_some() || scope.genre.is_some();
 
     Ok(match (narrowed, cache) {
@@ -668,6 +687,16 @@ pub(super) fn scope_paths(
     cold_scope_paths(&filter, p)
 }
 
+fn genre_scope_tracks(
+    p: &dyn Providers,
+    genre: &str,
+    filter: &TrackFilter<'_>,
+) -> Result<Vec<Track>, V6Error> {
+    let mut tracks = p.genre_tracks(genre).map_err(host_error)?;
+    tracks.retain(|track| admits(filter, track));
+    Ok(tracks)
+}
+
 /// A scope resolved through the provider's own navigation, narrowest first.
 ///
 /// A genre is asked of the library directly rather than walked artist by
@@ -679,30 +708,21 @@ fn cold_scope_paths(filter: &TrackFilter<'_>, p: &dyn Providers) -> Result<Vec<S
         return Ok(album_scope_paths(filter, tracks));
     }
 
-    let albums: Vec<String> = match (filter.album, filter.artist, filter.genre) {
-        (Some(album), _, _) => vec![album.to_string()],
-        (None, Some(artist), _) => p
+    if let Some(genre) = filter.genre {
+        return Ok(genre_scope_tracks(p, genre, filter)?
+            .into_iter()
+            .map(|track| track.src)
+            .collect());
+    }
+
+    let albums: Vec<String> = match filter.artist {
+        Some(artist) => p
             .artist_albums(artist)
             .map_err(host_error)?
             .into_iter()
             .map(|a| a.album)
             .collect(),
-        (None, None, Some(genre)) => {
-            let tracks = p.genre_tracks(genre).map_err(host_error)?;
-            let by_query = TrackFilter {
-                query: filter.query,
-                artist: None,
-                album: None,
-                genre: None,
-            };
-            return Ok(tracks
-                .into_iter()
-                .filter(|t| admits(&by_query, t))
-                .map(|t| t.src)
-                .collect());
-        }
-        // No scope at all: the whole library, which the provider lists directly.
-        (None, None, None) => {
+        None => {
             let mut paths = p.track_paths().map_err(host_error)?;
             if let Some(q) = filter.query {
                 paths.retain(|path| contains(path, q));
@@ -1473,6 +1493,102 @@ mod tests {
         assert_eq!(out["items"][0]["genre"], "FromHost");
     }
 
+    #[test]
+    fn genre_tracks_match_queue_membership_before_and_during_backfill() {
+        let cache = multi_genre_cache("v6-genre-backfill");
+        let m = MockProviders {
+            track_paths: vec!["/rock.mp3".into(), "/jazz.mp3".into()],
+            genre_tracks: vec![Track {
+                src: "/jazz.mp3".into(),
+                title: "Blue".into(),
+                ..Default::default()
+            }],
+            tracks_detailed: vec![TrackTags {
+                src: "/jazz.mp3".into(),
+                genre: "Rock; Jazz".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let request = json!({"genre":"Jazz"});
+        for index in [m.track_paths.clone(), vec![]] {
+            cache.replace_track_index(&index);
+            assert!(!cache.tags_complete());
+            let ctx = Ctx {
+                metadata_cache: Some(&cache),
+                ..Ctx::new(&m)
+            };
+            let queued = scope_paths(&request, &m, Some(&cache)).unwrap();
+            assert_eq!(queued, ["/jazz.mp3"]);
+            let tracks = dispatch("library_tracks", &request, &ctx).unwrap().unwrap();
+            assert_eq!(tracks["total"], 1);
+            assert_eq!(tracks["items"][0]["src"], queued[0]);
+        }
+    }
+
+    #[test]
+    fn cold_genre_pages_apply_query_and_sort_before_slicing() {
+        let mut m = MockProviders::default();
+        for title in ["Blue Moon", "Autumn", "Blue Train"] {
+            m.genre_tracks.push(Track {
+                src: title.into(),
+                title: title.into(),
+                ..Default::default()
+            });
+            m.tracks_detailed.push(TrackTags {
+                src: title.into(),
+                title: title.into(),
+                ..Default::default()
+            });
+        }
+        let request =
+            json!({"genre":"Jazz", "query":"blue", "sort":"title", "direction":"desc", "limit":1});
+        let tracks = dispatch("library_tracks", &request, &Ctx::new(&m))
+            .unwrap()
+            .unwrap();
+        assert_eq!(tracks["total"], 2);
+        assert_eq!(tracks["items"][0]["src"], "Blue Train");
+    }
+
+    #[test]
+    fn completing_the_cache_exposes_a_secondary_genre_once_for_browse_filter_and_queue() {
+        let cache = multi_genre_cache("v6-secondary-genre");
+        cache.replace_track_index(&["/rock.mp3".into(), "/new.mp3".into()]);
+        let m = MockProviders {
+            browse_genres: Page {
+                total: 1,
+                offset: 0,
+                limit: 0,
+                data: vec![genre("Rock")],
+            },
+            ..Default::default()
+        };
+        let ctx = Ctx {
+            metadata_cache: Some(&cache),
+            ..Ctx::new(&m)
+        };
+        let run = |op, data: Value| dispatch(op, &data, &ctx).unwrap().unwrap();
+        let jazz = json!({ "genre": "Jazz" });
+        assert_eq!(
+            run("library_genres", json!({ "query": "Jazz" }))["total"],
+            0
+        );
+
+        cache.put_track_tags(&[CachedTags {
+            src: "/new.mp3".into(),
+            genre: "Rock; Jazz\0Jazz".into(),
+            ..CachedTags::default()
+        }]);
+
+        let genres = run("library_genres", json!({ "query": "Jazz" }));
+        assert_eq!(genres["items"], json!([{ "genre": "Jazz", "count": 1 }]));
+        let tracks = run("library_tracks", jazz);
+        assert_eq!(tracks["total"], 1);
+        assert_eq!(tracks["items"][0]["src"], "/new.mp3");
+        let queued = run("library_queue", json!({ "genre": "Jazz", "mode": "last" }));
+        assert_eq!(queued, json!({ "count": 1 }));
+    }
+
     /// An artist in the list that cannot be opened is a hole. MusicBee reports
     /// no album for a track tagged with neither an artist nor an album, which
     /// left the untagged artist visible and unreachable.
@@ -1853,6 +1969,19 @@ mod tests {
     #[test]
     fn a_genre_browsed_through_does_not_empty_the_artist_it_led_to() {
         let m = MockProviders {
+            genre_tracks: ["a.mp3", "b.mp3", "other.mp3"]
+                .into_iter()
+                .map(|src| Track {
+                    src: src.into(),
+                    artist: if src == "other.mp3" {
+                        "Someone else"
+                    } else {
+                        "Bob Mould"
+                    }
+                    .into(),
+                    ..Default::default()
+                })
+                .collect(),
             artist_albums: vec![AlbumData {
                 album: "Silver Age".into(),
                 artist: "Bob Mould".into(),

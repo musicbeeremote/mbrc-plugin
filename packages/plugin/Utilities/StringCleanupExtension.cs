@@ -7,6 +7,22 @@ namespace MusicBeePlugin.Utilities
     /// </summary>
     public static class StringCleanupExtension
     {
+        public static string PreferredGenres(this string genres, string genre)
+        {
+            var cleaned = genres.CleanupGenre();
+            return cleaned.Any(c => c != ';' && !char.IsWhiteSpace(c)) ? cleaned : genre.CleanupGenre();
+        }
+
+        public static string CleanupGenre(this string input)
+        {
+            if (string.IsNullOrEmpty(input) || input.IndexOf('\0') < 0)
+                return input.Cleanup();
+
+            return string.Join("; ", input.Split('\0', ';')
+                .Select(value => value.Cleanup())
+                .Where(value => value.Length > 0));
+        }
+
         /// <summary>
         ///     Removes control characters from the string and trims whitespace.
         /// </summary>

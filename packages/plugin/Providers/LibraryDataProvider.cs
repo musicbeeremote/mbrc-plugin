@@ -64,6 +64,9 @@ namespace MusicBeePlugin.Providers
             Plugin.MetaDataType.OriginalYear,
         };
 
+        private static readonly Plugin.MetaDataType[] TrackTagFieldsWithGenres =
+            TrackTagFields.Concat(new[] { Plugin.MetaDataType.Genres }).ToArray();
+
         private static readonly Plugin.MetaDataType[] AlbumTrackFields =
         {
             Plugin.MetaDataType.Artist, Plugin.MetaDataType.TrackTitle, Plugin.MetaDataType.AlbumArtist,
@@ -650,7 +653,7 @@ namespace MusicBeePlugin.Providers
                 return result;
             foreach (var path in paths)
             {
-                var success = _api.Library_GetFileTags(path, types, out var tags);
+                var success = ReadFileTags(_api, path, types, out var tags);
                 var values = new List<string>(types.Length);
                 for (var i = 0; i < types.Length; i++)
                     values.Add(success && tags != null && tags.Length > i ? tags[i] ?? string.Empty : string.Empty);
@@ -703,7 +706,7 @@ namespace MusicBeePlugin.Providers
                 if (string.IsNullOrEmpty(path))
                     continue;
 
-                _api.Library_GetFileTags(path, TrackTagFields, out var tags);
+                ReadFileTags(_api, path, TrackTagFieldsWithGenres, out var tags);
                 // Duration ("m:ss") and DateAdded (display date) are file properties,
                 // not metadata tags.
                 var duration = _api.Library_GetFileProperty(path, Plugin.FilePropertyType.Duration);
@@ -717,6 +720,7 @@ namespace MusicBeePlugin.Providers
                     album = Tag(tags, 2).Cleanup(),
                     album_artist = Tag(tags, 3).Cleanup(),
                     genre = Tag(tags, 4).Cleanup(),
+                    genres = Tag(tags, TrackTagFields.Length).PreferredGenres(Tag(tags, 4)),
                     track_no = ParseTag(tags, 5),
                     disc_no = ParseTag(tags, 6),
                     // Raw values, parsed core-side (year 4-digit extract, rating float).
@@ -786,6 +790,20 @@ namespace MusicBeePlugin.Providers
                 disc = ParseTag(tags, 6),
                 src = path,
             };
+        }
+
+        internal static bool ReadFileTags(in Plugin.MusicBeeApiInterface api, string path,
+            Plugin.MetaDataType[] fields, out string[] values)
+        {
+            if (api.Library_GetFileTags(path, fields, out values))
+                return true;
+            if (fields.Length == 0 || fields[fields.Length - 1] != Plugin.MetaDataType.Genres)
+                return false;
+
+            var fallback = fields == TrackTagFieldsWithGenres
+                ? TrackTagFields
+                : fields.Take(fields.Length - 1).ToArray();
+            return api.Library_GetFileTags(path, fallback, out values);
         }
 
         /// <summary>Safe indexer into a bulk Library_GetFileTags result (empty when missing).</summary>

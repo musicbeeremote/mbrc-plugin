@@ -24,6 +24,7 @@ pub struct CachedTags {
     pub track_no: i32,
     pub disc_no: i32,
     pub genre: String,
+    pub legacy_genre: Option<String>,
     /// The individual artists, NUL separated, as [`TrackTags::multi_artist`].
     pub multi_artist: String,
     /// The individual composers, NUL separated.
@@ -48,10 +49,11 @@ pub struct CachedTags {
 /// A record that has grown makes every stored row stale in a way no library
 /// fingerprint would notice: the library did not change, the shape it is read
 /// into did.
-const TAGS_SCHEMA_VERSION: u32 = 7;
+const TAGS_SCHEMA_VERSION: u32 = 8;
 
 impl From<&TrackTags> for CachedTags {
     fn from(tags: &TrackTags) -> Self {
+        let genre = crate::multi_value::preferred_genres(&tags.genre, &tags.genres);
         Self {
             src: tags.src.clone(),
             artist: tags.artist.clone(),
@@ -60,7 +62,8 @@ impl From<&TrackTags> for CachedTags {
             album_artist: tags.album_artist.clone(),
             track_no: tags.track_no,
             disc_no: tags.disc_no,
-            genre: tags.genre.clone(),
+            genre: genre.to_owned(),
+            legacy_genre: (genre != tags.genre).then(|| tags.genre.clone()),
             multi_artist: tags.multi_artist.clone(),
             multi_composer: tags.multi_composer.clone(),
             year: parse_year(&tags.year),
@@ -124,7 +127,7 @@ impl From<&CachedTags> for Track {
             album_artist: tags.album_artist.clone(),
             trackno: tags.track_no,
             disc: tags.disc_no,
-            genre: tags.genre.clone(),
+            genre: tags.legacy_genre.as_ref().unwrap_or(&tags.genre).clone(),
         }
     }
 }

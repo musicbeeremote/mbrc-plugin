@@ -30,7 +30,10 @@ use crate::server::shared_handlers::{KEY_BROWSE_ALBUMS, KEY_BROWSE_GENRES, key_b
 
 pub fn browse_genres(data: &Value, ctx: &Ctx) -> HandlerResult {
     let (offset, limit) = page_request(data, LIST_PAGE);
-    if let Some(counts) = ctx.metadata_cache.and_then(MetadataCache::genre_counts) {
+    if let Some(counts) = ctx
+        .metadata_cache
+        .and_then(MetadataCache::legacy_genre_counts)
+    {
         let all = crate::server::shared_handlers::genre_data(counts);
         return reply_dto("browsegenres", &Page::of(all, offset, limit));
     }

@@ -380,7 +380,7 @@ impl<'a> Track<'a> {
             album_artist: &tags.album_artist,
             track_no: tags.track_no,
             disc_no: tags.disc_no,
-            genre: multi_value::list(&tags.genre),
+            genre: multi_value::list(multi_value::preferred_genres(&tags.genre, &tags.genres)),
             composer: composer_names(&tags.multi_composer),
             year: parse_year(&tags.year).map(i64::from),
             original_year: parse_year(&tags.original_year).map(i64::from),
@@ -520,6 +520,7 @@ mod tests {
             track_no: 4,
             disc_no: 1,
             genre: "Rock".into(),
+            genres: String::new(),
             multi_artist: "Artist".into(),
             multi_composer: String::new(),
             year: "12/03/2007".into(),
@@ -527,6 +528,25 @@ mod tests {
             duration: "4:17".into(),
             rating: "3,5".into(),
             date_added: "2025-07-09T01:27:00Z".into(),
+        }
+    }
+
+    #[test]
+    fn v6_prefers_the_genre_list_while_legacy_keeps_the_display_field() {
+        let mut t = tags();
+        for (genres, expected) in [
+            ("Jazz\0Fusion", json!(["Jazz", "Fusion"])),
+            (" ; \0 ", json!(["Rock"])),
+            ("", json!(["Rock"])),
+        ] {
+            t.genres = genres.into();
+            let cached = CachedTags::from(&t);
+            assert_eq!(track_json(&t, None, Credits::Lead)["genre"], expected);
+            assert_eq!(cached_track_json(&cached, None)["genre"], expected);
+            assert_eq!(
+                crate::protocol::messages::Track::from(&cached).genre,
+                "Rock"
+            );
         }
     }
 
@@ -564,6 +584,7 @@ mod tests {
             track_no: 3,
             disc_no: 1,
             genre: "Rock; Metal".into(),
+            genres: String::new(),
             multi_artist: "A\0B".into(),
             multi_composer: "C\0D".into(),
             year: "12/03/2007".into(),
