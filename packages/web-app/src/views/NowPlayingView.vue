@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import IconBomb from '~icons/lucide/bomb'
 import IconAutoDj from '~icons/lucide/audio-lines'
 import IconBan from '~icons/lucide/ban'
 import IconHeart from '~icons/lucide/heart'
@@ -33,6 +34,12 @@ import { usePermissionsStore } from '../stores/permissions'
 const { aside = false } = defineProps<{ aside?: boolean }>()
 
 const { t } = useI18n()
+
+function ratingText(stars: number | null) {
+  if (stars === null) return t('player.rating.none')
+  if (stars === 0) return t('player.rating.bomb')
+  return t('player.rating.value', { stars })
+}
 
 /** The art at window size, which is the only place it is not boxed in. */
 const expanded = ref(false)
@@ -355,10 +362,22 @@ const volumeText = computed(() =>
         </div>
 
         <div class="flex max-w-full flex-wrap items-center justify-center gap-1">
+          <button
+            type="button"
+            class="p-3 transition-colors disabled:opacity-40"
+            :class="player.rating === 0 ? 'text-accent' : 'text-outline'"
+            :aria-label="$t('player.rating.bomb')"
+            :title="$t('player.rating.bomb')"
+            :aria-pressed="player.rating === 0"
+            :disabled="!canRate"
+            @click="player.setRating(player.rating === 0 ? null : 0)"
+          >
+            <IconBomb class="size-5" :class="{ 'fill-current': player.rating === 0 }" />
+          </button>
           <StarRating
             :rating="player.rating"
             :label="$t('player.rating.label')"
-            :value-text="(stars) => (stars === 0 ? $t('player.rating.none') : $t('player.rating.value', { stars }))"
+            :value-text="ratingText"
             :readonly="!canRate"
             @set="player.setRating"
           />

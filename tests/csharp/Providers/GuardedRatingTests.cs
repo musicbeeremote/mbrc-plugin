@@ -45,6 +45,9 @@ namespace MusicBeeRemote.Core.Tests.Providers
         }
 
         [Theory]
+        [InlineData("0", "0")]
+        [InlineData("0.5", "0,5")]
+        [InlineData("5", "5")]
         [InlineData("3.5", "3")]
         [InlineData("", "")]
         public void RatingCommitAndReadBackStayOnOriginalFile(string value, string stored)
@@ -113,6 +116,7 @@ namespace MusicBeeRemote.Core.Tests.Providers
         [Theory]
         [InlineData("x")]
         [InlineData("5.1")]
+        [InlineData("3.25")]
         [InlineData(null)]
         public void InvalidRatingDoesNotWriteOrClear(string value)
         {
@@ -125,6 +129,22 @@ namespace MusicBeeRemote.Core.Tests.Providers
             });
 
             provider.WriteNowPlayingRating("first.mp3", value).outcome.Should().Be("failed");
+        }
+
+        [Fact]
+        public void FailedRatingCommitDoesNotReportABombAsWritten()
+        {
+            var provider = new TrackDataProvider(new Plugin.MusicBeeApiInterface
+            {
+                NowPlayingList_QueryFiles = filter => true,
+                NowPlayingList_GetCurrentIndex = () => 0,
+                NowPlayingList_GetListFileUrl = index => "first.mp3",
+                NowPlaying_GetFileUrl = () => "first.mp3",
+                Library_SetFileTag = (path, field, tag) => true,
+                Library_CommitTagsToFile = path => false,
+            });
+
+            provider.WriteNowPlayingRating("first.mp3", "0").outcome.Should().Be("failed");
         }
 
         [Fact]

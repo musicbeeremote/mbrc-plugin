@@ -820,6 +820,17 @@ mod tests {
     }
 
     #[test]
+    fn expired_code_cannot_grant_a_role() {
+        let pairing = Pairing::default();
+        let code = pairing.new_code();
+        assert!(
+            pairing
+                .take_code_at(&code, LAN, Instant::now() + CODE_TTL)
+                .is_err()
+        );
+    }
+
+    #[test]
     fn a_wrong_code_mints_nothing() {
         let pairing = Pairing::default();
         pairing.new_code();

@@ -22,8 +22,8 @@ use crate::nowplaying::{NowPlayingCache, PlayingSnapshot};
 use crate::protocol::messages::{
     LastfmStatus, PlaybackPositionResponse, TrackDetails, TrackInfo, TrackTags,
 };
-use crate::providers::RatingEdit;
 use crate::providers::prelude::*;
+use crate::providers::{RatingEdit, TrackRating};
 
 /// The op names this domain serves (advertised in the handshake capabilities).
 pub const OPS: &[&str] = &[
@@ -218,7 +218,7 @@ impl<'a> Details<'a> {
             publisher: &d.publisher,
             comment: &d.comment,
             grouping: &d.grouping,
-            rating_album: track::parse_rating(&d.rating_album),
+            rating_album: crate::metadata_cache::parse_album_rating(&d.rating_album),
             encoder: &d.encoder,
             kind: &d.kind,
             format: &d.format,
@@ -333,20 +333,33 @@ fn set_rating(data: &Value, p: &dyn Providers) -> OpResult {
                 "missing required field: rating",
             ));
         }
-        Some(Value::Null) => String::new(), // clear
-        Some(v) => {
-            let r = v
-                .as_f64()
-                .ok_or_else(|| V6Error::new(ErrorCode::InvalidField, "rating must be a number"))?;
-            if !(0.0..=5.0).contains(&r) {
-                return Err(V6Error::new(ErrorCode::InvalidField, "rating must be 0-5"));
-            }
-            format_rating(r)
-        }
+        Some(Value::Null) => TrackRating::Unrated,
+        Some(v) => v
+            .as_f64()
+            .and_then(TrackRating::from_number)
+            .ok_or_else(|| {
+                V6Error::field(
+                    ErrorCode::InvalidField,
+                    "rating",
+                    "Expected 0 to 5 in half-star steps or null",
+                )
+            })?,
     };
     let back = write_rating(data, p, RatingEdit::Stars(value))?;
+    rating_reply(value, &back)
+}
+
+fn rating_reply(requested: TrackRating, raw: &str) -> OpResult {
+    let rating = TrackRating::from_tag(raw)
+        .filter(|read| *read != TrackRating::Unrated || requested == TrackRating::Unrated)
+        .ok_or_else(|| {
+            V6Error::new(
+                ErrorCode::Internal,
+                "Invalid rating read back from MusicBee",
+            )
+        })?;
     reply(&Rating {
-        rating: track::parse_rating(&back),
+        rating: rating.number(),
     })
 }
 
@@ -372,16 +385,6 @@ struct LfmStatus {
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
-
-/// Format a 0-5 rating for the provider: an integer stays integer (`4`), otherwise
-/// a decimal (`3.5`).
-fn format_rating(r: f64) -> String {
-    if r.fract() == 0.0 {
-        format!("{}", r as i64)
-    } else {
-        format!("{r}")
-    }
-}
 
 /// Lyrics as a V6 reply: synced lines carry `at_ms`, plain lines do not.
 #[derive(Serialize)]
@@ -839,8 +842,23 @@ mod tests {
     }
 
     #[test]
+    fn unavailable_or_invalid_readback_does_not_confirm_a_clear() {
+        for raw in ["", "bad", "6"] {
+            let error = rating_reply(TrackRating::Bomb, raw).unwrap_err();
+            assert_eq!(error.code, ErrorCode::Internal);
+        }
+    }
+
+    #[test]
     fn set_rating_formats_and_clears() {
-        for (rating, stored) in [(json!(4.0), "4"), (json!(3.5), "3.5"), (Value::Null, "")] {
+        for (rating, stored) in [
+            (json!(0.0), "0"),
+            (json!(0.5), "0.5"),
+            (json!(5.0), "5"),
+            (json!(4.0), "4"),
+            (json!(3.5), "3.5"),
+            (Value::Null, ""),
+        ] {
             let m = playing("song.mp3");
             let out = run(
                 "now_playing_set_rating",
@@ -885,10 +903,16 @@ mod tests {
     }
 
     #[test]
-    fn set_rating_out_of_range_is_invalid_field() {
-        let m = MockProviders::default();
-        let err = run("now_playing_set_rating", json!({ "rating": 9 }), &m).unwrap_err();
-        assert_eq!(err.code, ErrorCode::InvalidField);
+    fn missing_or_invalid_rating_never_writes() {
+        let m = playing("song.mp3");
+        let op = "now_playing_set_rating";
+        let err = run(op, json!({"src":"song.mp3"}), &m).unwrap_err();
+        assert_eq!(err.code, ErrorCode::MissingField);
+        for rating in [json!(-1), json!(5.5), json!(3.25), json!("0"), json!(false)] {
+            let err = run(op, json!({"src":"song.mp3","rating":rating}), &m).unwrap_err();
+            assert_eq!(err.code, ErrorCode::InvalidField);
+        }
+        assert!(m.recorded().is_empty());
     }
 
     #[test]

@@ -25,8 +25,7 @@ import { RATING_MAX, ratingForKey } from '../composables/ratingKeys'
 const props = defineProps<{
   rating: number | null
   label: string
-  /** What the value is read out as, such as "3.5 of 5 stars". `0` is unrated. */
-  valueText: (stars: number) => string
+  valueText: (stars: number | null) => string
   readonly?: boolean
 }>()
 const emit = defineEmits<{ set: [rating: number | null] }>()
@@ -49,8 +48,8 @@ watch(
   () => (typed.value = undefined),
 )
 
-const current = computed(() => (typed.value === undefined ? props.rating : typed.value) ?? 0)
-const shown = computed(() => preview.value ?? current.value)
+const current = computed(() => typed.value === undefined ? props.rating : typed.value)
+const shown = computed(() => preview.value ?? current.value ?? 0)
 
 /** How much of one star is filled, as a percentage of its width. */
 function fill(star: number): number {
@@ -58,9 +57,9 @@ function fill(star: number): number {
 }
 
 /** The half-star value at a point along the row. */
-function valueAt(clientX: number): number {
+function valueAt(clientX: number): number | null {
   const box = row.value?.getBoundingClientRect()
-  if (!box || box.width === 0) return 0
+  if (!box || box.width === 0) return null
   const share = (clientX - box.left) / box.width
   const halves = Math.ceil(Math.min(Math.max(share, 0), 1) * 10)
   return Math.max(halves, 1) / 2
@@ -90,7 +89,7 @@ function onKeydown(event: KeyboardEvent) {
   const next = ratingForKey(current.value, event.key)
   if (next === undefined) return
   event.preventDefault()
-  if ((next ?? 0) === current.value) return
+  if (next === current.value) return
   typed.value = next
   emit('set', next)
 }
@@ -99,7 +98,7 @@ function onUp(event: PointerEvent) {
   if (props.readonly) return
   const value = valueAt(event.clientX)
   preview.value = null
-  choose(value)
+  if (value !== null) choose(value)
 }
 </script>
 
@@ -113,7 +112,7 @@ function onUp(event: PointerEvent) {
     :aria-label="label"
     aria-valuemin="0"
     :aria-valuemax="RATING_MAX"
-    :aria-valuenow="current"
+    :aria-valuenow="current ?? 0"
     :aria-valuetext="valueText(current)"
     :aria-readonly="readonly || undefined"
     @keydown="onKeydown"

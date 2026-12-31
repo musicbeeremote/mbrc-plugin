@@ -145,16 +145,19 @@ pub async fn run(core: Arc<Core>, shutdown: Arc<Notify>) {
 /// Call only on a complete cache: a half-built order pages a reader through a
 /// fraction of the library and calls it the whole thing.
 fn rebuild_derived(cache: &MetadataCache) {
-    let orders_missing = SortField::ALL
+    let count = cache.track_count();
+    let rebuild_all = SortField::ALL
         .into_iter()
-        .any(|field| cache.sorted_track_count(field) != cache.track_count());
-    let years_missing = cache.album_years().is_empty();
-    if !orders_missing && !years_missing {
-        return;
+        .any(|field| field != SortField::Rating && cache.sorted_track_count(field) != count);
+    if rebuild_all {
+        let indexed = cache.rebuild_sort_orders();
+        tracing::info!(indexed, "scanner: sort orders rebuilt");
+    } else if cache.sorted_track_count(SortField::Rating) != count {
+        cache.rebuild_rating_order();
     }
-    let indexed = cache.rebuild_sort_orders();
-    let dated = cache.rebuild_album_years();
-    tracing::info!(indexed, dated, "scanner: sort orders rebuilt");
+    if rebuild_all || !cache.has_album_dates() {
+        cache.rebuild_album_years();
+    }
 }
 
 /// Fetches tags for tracks that have none, for up to [`BACKFILL_BUDGET`].
@@ -689,6 +692,31 @@ mod tests {
             title: src.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn rating_change_reorders_cached_tracks_without_a_membership_change() {
+        let mut a = tags("/a.mp3");
+        a.rating = "3".into();
+        a.year = "2000".into();
+        let mut b = tags("/b.mp3");
+        b.rating = "0".into();
+        let core = core_with(
+            Arc::new(crate::providers::MockProviders {
+                tracks_detailed: vec![a.clone(), b.clone()],
+                ..Default::default()
+            }),
+            "rating-bomb-order",
+        );
+        b.rating = "5".into();
+        let cache = &core.metadata_cache;
+        cache.put_track_tags(&[CachedTags::from(&a), CachedTags::from(&b)]);
+        rebuild_derived(cache);
+        let first = || cache.sorted_track_page(SortField::Rating, 0, 1, false);
+        assert_eq!(first(), ["/a.mp3"]);
+        core.library_events.rating_changed(Some("/b.mp3"));
+        apply_reported_now(&core);
+        assert_eq!(first(), ["/b.mp3"]);
     }
 
     #[test]

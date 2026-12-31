@@ -252,3 +252,143 @@ fn indexed_folder_pages_match_across_transports() {
     assert_eq!(page["data"]["items"][0]["track"]["title"], "Song");
     net.stop();
 }
+
+fn get(port: u16, path: &str, headers: &str) -> (String, String) {
+    harness::http(
+        port,
+        &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n{headers}Connection: close\r\n\r\n"),
+    )
+}
+
+fn status(port: u16, headers: &str) -> Value {
+    serde_json::from_str(&get(port, "/api/pair/status", headers).1).unwrap()
+}
+
+#[test]
+fn optional_pairing_requires_a_new_upgrade_to_elevate_anonymous_access() {
+    use mbrc_core::server::permissions::{Principal, Role};
+    let (port, core, net) = start(Config::for_test, |core| core.party_mode.set_enabled(true));
+    let initial = status(port, "");
+    assert!(initial.get("server_id").is_none());
+    assert_eq!(initial["paired"], false);
+    let mut anonymous = WsClient::open(port, None);
+    anonymous.round_trip(&handshake("before"));
+    let (token, id) = paired_browser(&core);
+    let headers = format!("Authorization: Bearer {token}\r\n");
+    core.party_mode
+        .assign_role(&Principal::Paired(id.clone()), Role::Dj);
+    assert_eq!(status(port, &headers)["paired"], true);
+    let request = json!({"id":7,"kind":"request","op":"pair","data":{"code":"123456"}});
+    let refused: Value = serde_json::from_str(&anonymous.round_trip(&request.to_string())).unwrap();
+    assert_eq!(refused["error"]["code"], "not_allowed");
+    let mut elevated = WsClient::with_headers(port, &headers);
+    let reply: Value = serde_json::from_str(&elevated.round_trip(&handshake("after"))).unwrap();
+    assert_eq!(reply["data"]["permissions"]["role"], "dj");
+    let denied: Value = serde_json::from_str(&anonymous.round_trip(REQUESTS[10])).unwrap();
+    assert_eq!(denied["error"]["code"], "forbidden");
+    assert!(core.pairing.revoke(&id));
+    assert_eq!(status(port, &headers)["paired"], false);
+    net.stop();
+}
+
+#[test]
+fn native_pairing_selects_the_installation_and_rechecks_socket_permissions() {
+    use mbrc_core::server::permissions::{Principal, Role};
+    let dir = harness::test_dir::TestDir::new("native-pair");
+    let (other, _, other_net) = start(Config::for_test, |_| {});
+    let (port, core, net) = start(
+        |port| Config {
+            storage_path: dir.to_string_lossy().into_owned(),
+            ..with_pairing(port)
+        },
+        |core| core.party_mode.set_enabled(true),
+    );
+    let expected = core.server.id.as_deref().unwrap();
+    let code = core.pairing.new_code_for(Role::Guest);
+    let first = status(other, "");
+    assert_eq!(first["paired"], false);
+    assert_eq!(first["auth_required"], false);
+    assert_ne!(first["server_id"], expected);
+    let selected = [other, port]
+        .into_iter()
+        .find(|&p| {
+            let s = status(p, "");
+            s["protocol_version"] == 6 && s["server_id"] == expected
+        })
+        .unwrap();
+    other_net.stop();
+    let body = json!({"code":code,"label":"Android"}).to_string();
+    let (_, response) = harness::http(
+        selected,
+        &format!(
+            "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        ),
+    );
+    let paired: Value = serde_json::from_str(&response).unwrap();
+    let token = paired["token"].as_str().unwrap();
+    let headers = format!("Authorization: Bearer {token}\r\n");
+    assert_eq!(status(port, &headers)["paired"], true);
+    assert!(
+        http_op(port, "player_status", "{}", &headers)
+            .0
+            .contains(" 200 ")
+    );
+    assert!(get(port, "/api/cover/now-playing", "").0.contains(" 401 "));
+    assert!(
+        get(port, "/api/cover/now-playing", &headers)
+            .0
+            .contains(" 404 ")
+    );
+    let mut ws = WsClient::with_headers(port, &headers);
+    let reply: Value = serde_json::from_str(&ws.round_trip(&handshake("native"))).unwrap();
+    assert_eq!(reply["data"]["server_id"], expected);
+    assert_eq!(reply["data"]["permissions"]["role"], "guest");
+    ws.round_trip(REQUESTS[0]);
+    let id = core.pairing.paired_id(token, None).unwrap();
+    core.party_mode
+        .assign_role(&Principal::Paired(id.clone()), Role::Dj);
+    let event = ws.receive_matching(|frame| frame["event"] == "permissions_changed");
+    let event: Value = serde_json::from_str(&event).unwrap();
+    assert_eq!(event["data"]["role"], "dj", "{event}");
+    drop(ws);
+    let mut replacement = WsClient::with_headers(port, &headers);
+    let mut reconnect: Value = serde_json::from_str(&handshake("native")).unwrap();
+    reconnect["data"]["client_token"] = reply["data"]["client_token"].clone();
+    let reply: Value =
+        serde_json::from_str(&replacement.round_trip(&reconnect.to_string())).unwrap();
+    assert_eq!(reply["data"]["permissions"]["role"], "dj");
+    assert!(core.pairing.revoke(&id));
+    assert_eq!(status(port, &headers)["paired"], false);
+    assert!(
+        replacement
+            .round_trip(REQUESTS[0])
+            .contains("pairing_required")
+    );
+    assert!(replacement.recv().is_none());
+    net.stop();
+}
+
+#[test]
+fn websocket_accepts_ordered_replacement_with_duplicates_and_selected_start() {
+    let dir = harness::test_dir::TestDir::new("ws-replace");
+    let (port, core, net) = start(
+        |port| Config {
+            storage_path: dir.to_string_lossy().into_owned(),
+            ..Config::for_test(port)
+        },
+        |_| {},
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !core.metadata_cache.is_validated() || core.is_reconciling() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let paths = vec!["a.mp3".into(), "b.mp3".into()];
+    core.metadata_cache.replace_track_index(&paths);
+    core.metadata_cache.record_changes(Some(&paths), &[]);
+    let req=json!({"id":1,"kind":"request","op":"now_playing_queue","data":{"mode":"add_all","srcs":["a.mp3","b.mp3","a.mp3"],"play":"b.mp3"}}).to_string();
+    let reply: Value = serde_json::from_str(&over_ws(port, None, &[&req])[0]).unwrap();
+    net.stop();
+    assert_eq!(reply["data"], json!({}), "{reply}");
+}

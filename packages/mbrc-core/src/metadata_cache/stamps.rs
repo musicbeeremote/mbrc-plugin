@@ -5,12 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use redb::{Durability, ReadableTable, ReadableTableMetadata};
 
-use super::album_years::KEY_ALBUM_YEARS;
 use super::nav::NAV_LISTS_VERSION;
 use super::{CachedTags, MetadataCache, album_key};
-use crate::store::{
-    ALBUM_STAMPS, LIBRARY_FINGERPRINT, META, METADATA_CACHE, TRACK_SORT, TRACK_TAGS,
-};
+use crate::store::{ALBUM_STAMPS, LIBRARY_FINGERPRINT, META, TRACK_TAGS};
 
 impl MetadataCache {
     /// Reconciles the stored library against the current one.
@@ -114,10 +111,7 @@ impl MetadataCache {
             for path in &doomed {
                 table.remove(path.as_str())?;
             }
-            txn.delete_table(TRACK_SORT)?;
-            let mut derived = txn.open_table(METADATA_CACHE)?;
-            derived.remove(KEY_ALBUM_YEARS)?;
-            Ok(())
+            super::tags::invalidate_track_orders(txn)
         });
         self.forget_sort_counts();
     }

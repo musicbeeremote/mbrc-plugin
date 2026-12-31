@@ -5,7 +5,7 @@ use crate::timestamp::UnixSecs;
 use redb::{Durability, ReadableTable};
 use serde::{Deserialize, Serialize};
 
-use super::{MetadataCache, TagsMoved, parse_duration_ms, parse_rating, parse_year};
+use super::{MetadataCache, TagsMoved, parse_duration_ms, parse_year};
 use crate::protocol::messages::{Track, TrackTags};
 use crate::store::{META, TAGS_SCHEMA, TRACK_PATHS, TRACK_TAGS, TRACKS_SYNCED_AT};
 
@@ -33,8 +33,7 @@ pub struct CachedTags {
     pub year: Option<i32>,
     /// The first release's year, `None` when untagged, as [`Self::year`].
     pub original_year: Option<i32>,
-    /// Above 0 and at most 5; `None` when unrated.
-    pub rating: Option<f64>,
+    pub rating: Option<crate::providers::TrackRating>,
     /// ISO-8601 UTC, converted host-side; empty when unknown.
     pub date_added: String,
     /// Above zero; `None` when the tag carried no duration.
@@ -49,7 +48,7 @@ pub struct CachedTags {
 /// A record that has grown makes every stored row stale in a way no library
 /// fingerprint would notice: the library did not change, the shape it is read
 /// into did.
-const TAGS_SCHEMA_VERSION: u32 = 8;
+const TAGS_SCHEMA_VERSION: u32 = 9;
 
 impl From<&TrackTags> for CachedTags {
     fn from(tags: &TrackTags) -> Self {
@@ -68,7 +67,7 @@ impl From<&TrackTags> for CachedTags {
             multi_composer: tags.multi_composer.clone(),
             year: parse_year(&tags.year),
             original_year: parse_year(&tags.original_year),
-            rating: parse_rating(&tags.rating),
+            rating: crate::providers::TrackRating::from_tag(&tags.rating),
             date_added: tags.date_added.clone(),
             duration_ms: parse_duration_ms(&tags.duration),
         }
@@ -132,6 +131,18 @@ impl From<&CachedTags> for Track {
     }
 }
 
+enum ChangedTags {
+    Rating,
+    All,
+}
+
+pub(super) fn invalidate_track_orders(txn: &redb::WriteTransaction) -> Result<(), redb::Error> {
+    txn.delete_table(crate::store::TRACK_SORT)?;
+    txn.open_table(crate::store::METADATA_CACHE)?
+        .remove(super::album_years::KEY_ALBUM_YEARS)?;
+    Ok(())
+}
+
 impl MetadataCache {
     /// The cached tags for a path, if present. `None` when disabled,
     /// unvalidated, on a miss, or a decode error - the caller then fills it via
@@ -171,17 +182,37 @@ impl MetadataCache {
     /// re-read lazily on the next serve). No-op when disabled, not validated, or
     /// empty.
     pub fn drop_track_tags(&self, paths: &[String]) {
+        self.drop_changed_tags(paths, ChangedTags::All);
+    }
+
+    pub(crate) fn drop_rated_tracks(&self, paths: &[String]) {
+        self.drop_changed_tags(paths, ChangedTags::Rating);
+    }
+
+    fn drop_changed_tags(&self, paths: &[String], changed: ChangedTags) {
         if !self.is_validated() || paths.is_empty() {
             return;
         }
         let _moved = TagsMoved(self);
         self.db.write(Durability::Immediate, |txn| {
             let mut table = txn.open_table(TRACK_TAGS)?;
+            let mut removed = false;
             for path in paths {
-                table.remove(path.as_str())?;
+                removed |= table.remove(path.as_str())?.is_some();
+            }
+            if removed {
+                match changed {
+                    ChangedTags::All => invalidate_track_orders(txn)?,
+                    ChangedTags::Rating => {
+                        let key = super::SortField::Rating.as_str();
+                        txn.open_table(crate::store::TRACK_SORT)?
+                            .retain_in((key, 0u32)..=(key, u32::MAX), |_, _| false)?;
+                    }
+                }
             }
             Ok(())
         });
+        self.forget_sort_counts();
         self.reset_backfill();
     }
 
@@ -369,6 +400,42 @@ impl MetadataCache {
 mod tests {
     use super::*;
     use crate::metadata_cache::test_support::*;
+
+    #[test]
+    fn cached_ratings_order_unavailable_unrated_bomb_then_stars() {
+        use crate::metadata_cache::SortField;
+        use crate::providers::TrackRating;
+        let cache = indexed_cache("rating-order");
+        let mut rows = Vec::new();
+        for raw in ["bad", "", "0", "0,5", "5"] {
+            let mut tags = tagged("/m/1.mp3");
+            tags.rating = TrackRating::from_tag(raw);
+            cache.put_track_tags(&[tags]);
+            let stored = cache.track_tags("/m/1.mp3").unwrap();
+            assert_eq!(stored.rating, TrackRating::from_tag(raw));
+            rows.push(stored);
+        }
+        for pair in rows.windows(2) {
+            assert!(SortField::Rating.order(&pair[0], &pair[1], false).is_lt());
+            assert!(SortField::Rating.order(&pair[0], &pair[1], true).is_gt());
+        }
+    }
+
+    #[test]
+    fn old_schema_drops_lost_bombs_even_with_unchanged_fingerprint() {
+        let cache = indexed_cache("rating-schema");
+        cache.reconcile(&[], 42);
+        cache.put_track_tags(&[tagged("/m/1.mp3")]);
+        cache.db.write(Durability::Immediate, |txn| {
+            let mut table = txn.open_table(META)?;
+            table.insert(TAGS_SCHEMA, 8u32.to_le_bytes().as_slice())?;
+            Ok(())
+        });
+        assert!(cache.track_tags("/m/1.mp3").is_some());
+        assert!(cache.reconcile(&[], 42));
+        assert!(cache.track_tags("/m/1.mp3").is_none());
+        assert!(!cache.reconcile(&[], 42));
+    }
 
     #[test]
     fn tags_are_cached_by_path() {

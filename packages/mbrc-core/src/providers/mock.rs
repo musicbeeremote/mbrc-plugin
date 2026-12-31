@@ -213,7 +213,7 @@ impl TrackHost for MockProviders {
             });
         }
         let value = match edit {
-            super::RatingEdit::Stars(value) => value,
+            super::RatingEdit::Stars(value) => value.tag(),
             super::RatingEdit::Lastfm(status) => format!("{status:?}"),
         };
         self.record(format!("write_rating({path},{value})"));

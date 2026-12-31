@@ -116,6 +116,7 @@
   "rating": {
     "label": "Rating",
     "value": "{stars} of 5 stars",
+    "bomb": "Bomb rating",
     "none": "Not rated"
   },
   "heading": "Now playing"

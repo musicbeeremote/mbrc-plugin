@@ -60,6 +60,10 @@ pub fn album_key(album_artist: &str, artist: &str, album: &str) -> String {
 }
 
 impl MetadataCache {
+    pub(crate) fn has_album_dates(&self) -> bool {
+        self.contains(KEY_ALBUM_YEARS)
+    }
+
     /// Derives each album's years from its own tracks, as
     /// [`AlbumYears::absorb`] folds them. Returns albums dated.
     pub fn rebuild_album_years(&self) -> usize {

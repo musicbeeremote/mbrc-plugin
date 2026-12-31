@@ -176,13 +176,16 @@ async fn capabilities(
 /// Tells an unpaired browser whether it needs to pair at all, so the UI can skip
 /// the pairing screen entirely in the default configuration.
 async fn pair_status(State(state): State<WebState>, headers: axum::http::HeaderMap) -> Json<Value> {
-    // `paired` is about this requester, not the server: the token is in a cookie
-    // the page cannot read, so asking is the only way a browser can know.
-    Json(json!({
+    let mut status = json!({
+        "protocol_version": mbrc_wire::v6::PROTOCOL_VERSION,
         "auth_required": state.core.config.web_auth_required,
-        "paired": state.admits_request(&headers),
+        "paired": matches!(state.principal(&headers), Principal::Paired(_)),
         "party_mode": state.core.party_mode.is_enabled(),
-    }))
+    });
+    if let Some(id) = &state.core.server.id {
+        status["server_id"] = json!(id.as_ref());
+    }
+    Json(status)
 }
 
 /// `POST /api/pair`: redeems a code for a token cookie.

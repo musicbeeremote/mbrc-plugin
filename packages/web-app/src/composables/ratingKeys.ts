@@ -1,10 +1,3 @@
-/**
- * What a key does to a half-star rating on the rating slider.
- *
- * Zero is "not rated", the slider's minimum, so stepping down from half a star
- * clears the rating the same way Delete does.
- */
-
 export const RATING_MAX = 5
 const STEP = 0.5
 

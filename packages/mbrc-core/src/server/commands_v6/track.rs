@@ -385,7 +385,7 @@ impl<'a> Track<'a> {
             year: parse_year(&tags.year).map(i64::from),
             original_year: parse_year(&tags.original_year).map(i64::from),
             duration_ms: parse_duration_ms(&tags.duration),
-            rating: parse_rating(&tags.rating),
+            rating: TrackRating::from_tag(&tags.rating).and_then(TrackRating::number),
             date_added: non_empty(&tags.date_added),
             cover_hash,
         }
@@ -433,7 +433,7 @@ impl<'a> Track<'a> {
             year: tags.year.map(i64::from),
             original_year: tags.original_year.map(i64::from),
             duration_ms: tags.duration_ms,
-            rating: tags.rating,
+            rating: tags.rating.and_then(TrackRating::number),
             date_added: non_empty(&tags.date_added),
             cover_hash,
         }
@@ -499,7 +499,8 @@ fn non_empty(s: &str) -> Option<&str> {
     (!s.is_empty()).then_some(s)
 }
 
-pub(crate) use crate::metadata_cache::{parse_duration_ms, parse_rating};
+pub(crate) use crate::metadata_cache::parse_duration_ms;
+use crate::providers::TrackRating;
 
 #[cfg(test)]
 mod tests {
@@ -563,12 +564,6 @@ mod tests {
         assert_eq!(parse_duration_ms(""), None);
         assert_eq!(parse_duration_ms("0:00"), None);
         assert_eq!(parse_duration_ms("nope"), None);
-
-        assert_eq!(parse_rating("3,5"), Some(3.5));
-        assert_eq!(parse_rating("3.5"), Some(3.5));
-        assert_eq!(parse_rating("0"), None);
-        assert_eq!(parse_rating(""), None);
-        assert_eq!(parse_rating("6"), Some(5.0)); // clamped
     }
 
     /// The two builders answer for the same track, so a client cannot tell
@@ -602,6 +597,22 @@ mod tests {
             track_json(&live, Some("abc"), Credits::Lead),
             cached_track_json(&cached, Some("abc"))
         );
+    }
+
+    #[test]
+    fn live_and_cached_tracks_preserve_bomb_and_clear() {
+        for (raw, expected) in [
+            ("0", serde_json::json!(0.0)),
+            ("", serde_json::Value::Null),
+            ("3,5", serde_json::json!(3.5)),
+            ("7", serde_json::Value::Null),
+        ] {
+            let mut live = tags();
+            live.rating = raw.into();
+            let cached = CachedTags::from(&live);
+            assert_eq!(track_json(&live, None, Credits::Lead)["rating"], expected);
+            assert_eq!(cached_track_json(&cached, None)["rating"], expected);
+        }
     }
 
     #[test]
@@ -760,7 +771,7 @@ mod tests {
         let mut t = tags();
         t.year = String::new();
         t.duration = String::new();
-        t.rating = "0".into();
+        t.rating = "invalid".into();
         t.date_added = String::new();
         let v = track_json(&t, Some("abc123"), Credits::Lead);
         assert!(v["year"].is_null());

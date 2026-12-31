@@ -221,15 +221,19 @@ impl WsClient {
     ///
     /// Panics unless the server answers 101.
     pub fn open(port: u16, token: Option<&str>) -> Self {
+        let cookie = token.map_or(String::new(), |t| format!("Cookie: mbrc_token={t}\r\n"));
+        Self::with_headers(port, &cookie)
+    }
+
+    pub fn with_headers(port: u16, headers: &str) -> Self {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        let cookie = token.map_or(String::new(), |t| format!("Cookie: mbrc_token={t}\r\n"));
         stream
             .write_all(
                 format!(
-                    "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{cookie}\
+                    "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{headers}\
                      Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
                      Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
                 )
@@ -296,6 +300,21 @@ impl WsClient {
     /// Sends `text` and returns the message that answers it.
     pub fn round_trip(&mut self, text: &str) -> String {
         self.send(text);
-        self.recv().expect("an answer")
+        self.receive_matching(|frame| frame["kind"] != "event")
+    }
+
+    pub fn receive_matching(&mut self, matches: impl Fn(&Value) -> bool) -> String {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for a matching frame"
+            );
+            let text = self.recv().expect("an answer");
+            let frame: Value = serde_json::from_str(&text).expect("a JSON frame");
+            if matches(&frame) {
+                return text;
+            }
+        }
     }
 }

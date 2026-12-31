@@ -32,7 +32,9 @@ pub async fn upgrade(
         return crate::web::router::unauthorized();
     }
     let principal = state.principal(&headers);
-    ws.on_upgrade(move |socket| run(socket, state, principal))
+    ws.max_message_size(64 * 1024 * 1024)
+        .max_frame_size(16 * 1024 * 1024)
+        .on_upgrade(move |socket| run(socket, state, principal))
 }
 
 async fn run(mut socket: WebSocket, state: WebState, principal: Principal) {
