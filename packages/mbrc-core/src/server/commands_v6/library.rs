@@ -472,7 +472,7 @@ fn unalbumed_page(
     if let Some(genre) = scope.genre
         && !cache.is_some_and(MetadataCache::tags_complete)
     {
-        let tracks = genre_scope_tracks(p, genre, &scope)?;
+        let tracks = genre_scope_tracks(p, cache, genre, &scope)?;
         let rows = tracks.iter().map(CachedTags::from).collect();
         return provider_page(p, cache, rows, sort, descending, offset, limit);
     }
@@ -677,22 +677,44 @@ pub(super) fn scope_paths(
         return Ok(c.track_paths_where(&filter, None, false));
     }
     if filter.artist.is_some() || filter.album.is_some() || filter.genre.is_some() {
-        return cold_scope_paths(&filter, p);
+        return cold_scope_paths(&filter, p, cache);
     }
     if let Some(c) = cache
         && c.track_count() > 0
     {
         return Ok(c.track_paths_where(&filter, None, false));
     }
-    cold_scope_paths(&filter, p)
+    cold_scope_paths(&filter, p, cache)
 }
 
 fn genre_scope_tracks(
     p: &dyn Providers,
+    cache: Option<&MetadataCache>,
     genre: &str,
     filter: &TrackFilter<'_>,
 ) -> Result<Vec<Track>, V6Error> {
     let mut tracks = p.genre_tracks(genre).map_err(host_error)?;
+    let remaining = TrackFilter {
+        genre: None,
+        ..*filter
+    };
+    if remaining.artist.is_some() {
+        let mut selected = Vec::new();
+        for batch in tracks.chunks(256) {
+            let paths: Vec<_> = batch.iter().map(|t| t.src.clone()).collect();
+            let tags = track::tags_by_path(p, cache, &paths)?;
+            for row in batch {
+                let matches = tags.get(&row.src).map_or_else(
+                    || remaining.admits_tags(&CachedTags::from(row)),
+                    |full| remaining.admits_tags(full),
+                );
+                if matches {
+                    selected.push(row.clone());
+                }
+            }
+        }
+        return Ok(selected);
+    }
     tracks.retain(|track| admits(filter, track));
     Ok(tracks)
 }
@@ -702,14 +724,18 @@ fn genre_scope_tracks(
 /// A genre is asked of the library directly rather than walked artist by
 /// artist: `album_tracks` leaves the genre field empty, so a walk cannot tell
 /// an artist's tracks in this genre from their tracks in another.
-fn cold_scope_paths(filter: &TrackFilter<'_>, p: &dyn Providers) -> Result<Vec<String>, V6Error> {
+fn cold_scope_paths(
+    filter: &TrackFilter<'_>,
+    p: &dyn Providers,
+    cache: Option<&MetadataCache>,
+) -> Result<Vec<String>, V6Error> {
     if let Some(album) = filter.album {
         let tracks = p.album_tracks(album).map_err(host_error)?;
         return Ok(album_scope_paths(filter, tracks));
     }
 
     if let Some(genre) = filter.genre {
-        return Ok(genre_scope_tracks(p, genre, filter)?
+        return Ok(genre_scope_tracks(p, cache, genre, filter)?
             .into_iter()
             .map(|track| track.src)
             .collect());
@@ -1524,6 +1550,31 @@ mod tests {
             assert_eq!(tracks["total"], 1);
             assert_eq!(tracks["items"][0]["src"], queued[0]);
         }
+    }
+
+    #[test]
+    fn cold_genre_filter_includes_a_second_credited_artist_in_browse_and_queue() {
+        let m = MockProviders {
+            genre_tracks: vec![Track {
+                src: "duet".into(),
+                artist: "A & B".into(),
+                ..Default::default()
+            }],
+            tracks_detailed: vec![TrackTags {
+                src: "duet".into(),
+                artist: "A & B".into(),
+                multi_artist: "A\0B".into(),
+                genres: "Rock; Jazz".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let request = json!({"genre":"Jazz","artist":"B"});
+        assert_eq!(scope_paths(&request, &m, None).unwrap(), ["duet"]);
+        let page = dispatch("library_tracks", &request, &Ctx::new(&m))
+            .unwrap()
+            .unwrap();
+        assert_eq!(page["items"][0]["src"], "duet");
     }
 
     #[test]
