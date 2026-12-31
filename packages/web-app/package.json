@@ -18,12 +18,12 @@
     "@vueuse/core": "15.1.0",
     "pinia": "4.1.1",
     "vue": "3.5.48",
-    "vue-i18n": "11.5.2",
+    "vue-i18n": "11.6.0",
     "vue-router": "5.7.7",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@iconify-json/lucide": "1.2.167",
+    "@iconify-json/lucide": "1.2.169",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.5",
     "@typescript-eslint/parser": "8.77.0",
@@ -41,6 +41,6 @@
     "unplugin-icons": "24.0.1",
     "vite": "8.4.6",
     "vitest": "5.1.2",
-    "vue-tsc": "3.4.3"
+    "vue-tsc": "3.4.4"
   }
 }
