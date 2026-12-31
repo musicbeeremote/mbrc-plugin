@@ -39,6 +39,7 @@
     "album_artist": "Album artist",
     "track": "Track number",
     "year": "Year",
+    "artist_year": "Album artist, then year",
     "original_year": "Original year",
     "rating": "Rating",
     "date_added": "Date added",

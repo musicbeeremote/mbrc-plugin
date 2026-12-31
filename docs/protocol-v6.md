@@ -1121,7 +1121,7 @@ that the artist chooses between records that share a title and never trims a
 record's contents, so a list and what it queues cannot disagree.
 
 **Order.** `sort` on the name lists (`library_genres`, `library_artists`) takes only
-`name`. On `library_albums` it takes `name`, `artist`, `year` or `original_year`. On
+`name`. On `library_albums` it takes `name`, `artist`, `year`, `original_year`, `artist_year` or `date_added`. On
 `library_tracks` it takes `title`, `artist`, `album`, `album_artist`, `track`, `year`,
 `original_year`, `rating` or `date_added`. `direction` is `asc` (default) or `desc`. An
 unknown value is `invalid_field` rather than a silent fallback.
@@ -1131,6 +1131,16 @@ the year when there is none, then the year, then the name. Most files carry a ye
 original year, so without the fallback most of a library would sort as undated. Rows with
 neither year come last in both directions. The fallback is only an order: each item still
 reports `year` and `original_year` as tagged.
+
+Album sorting follows artist and query filtering and precedes pagination.
+An explicit sort overrides search relevance. `artist_year` keeps album artists
+alphabetical and changes only the year direction within each artist.
+`date_added` uses the earliest known UTC import timestamp among the album’s
+cached tracks across all discs. Adding later tracks leaves that date unchanged.
+Missing dates sort last in either direction, within each artist for
+`artist_year`. Date ties use ascending album title then artist, using display
+text to break collation ties. Name ties use ascending artist and artist ties
+use ascending title. Sort keys do not change the displayed tags.
 
 **Search.** `query` is a case-insensitive substring match, applied to the whole level
 rather than to the page that happens to be loaded. A searched list with no `sort`
@@ -1521,7 +1531,7 @@ turned off in MusicBee (video is off by default). `count` is a hint for the UI, 
 
 **`media_albums`** groups a source's files by album artist and album, case-insensitively, as
 the music library does. It takes the
-`library_albums` sorts (`name`, `artist`, `year`, `original_year`) and its `query`. Files
+`library_albums` sorts (`name`, `artist`, `year`, `original_year`, `artist_year`, `date_added`) and its `query`. Files
 with no album are not albums; `media_tracks` lists them.
 
 **`media_tracks`** narrows a source to an `album`, an `artist` and a `query` exactly as

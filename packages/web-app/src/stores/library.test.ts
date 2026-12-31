@@ -20,6 +20,15 @@ beforeEach(() => {
 })
 
 describe('browsing', () => {
+  it.each(['artist_year', 'date_added'])('requests a discography in descending %s order', async (sort) => {
+    const library = useLibraryStore()
+    const scope = { artist: 'Miles Davis' }
+    await library.show({ level: LibraryLevel.Albums, scope }, { sort, descending: true })
+
+    expect(lastCall()[0]).toBe('library_albums')
+    expect(lastCall()[1]).toMatchObject({ ...scope, sort, direction: 'desc' })
+  })
+
   it('opens a tab at its own level with nothing in scope', async () => {
     const library = useLibraryStore()
     await openTab(library, LibraryLevel.Genres)
