@@ -58,7 +58,7 @@ export const ALBUM_TRACK_SORT = 'track'
 export const SORT_FIELDS: Record<LibraryLevel, string[]> = {
   [LibraryLevel.Genres]: ['name'],
   [LibraryLevel.Artists]: ['name'],
-  [LibraryLevel.Albums]: ['name', 'artist', 'year', 'original_year'],
+  [LibraryLevel.Albums]: ['name', 'artist', 'year', 'original_year', 'artist_year', 'date_added'],
   [LibraryLevel.Tracks]: [
     'title',
     'artist',

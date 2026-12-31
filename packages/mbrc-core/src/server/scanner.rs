@@ -720,6 +720,73 @@ mod tests {
     }
 
     #[test]
+    fn partial_import_can_supply_an_earlier_date_to_an_existing_album() {
+        let core = core_with(
+            Arc::new(crate::providers::MockProviders::default()),
+            "album-import",
+        );
+        let cache = &core.metadata_cache;
+        let row = |src: &str, date: &str| CachedTags {
+            src: src.into(),
+            album: "Album".into(),
+            artist: "Artist".into(),
+            date_added: date.into(),
+            ..Default::default()
+        };
+        cache.put_track_tags(&[row("/a.mp3", "2020"), row("/b.mp3", "2021")]);
+        rebuild_derived(cache);
+        cache.replace_track_index(&["/a.mp3".into(), "/b.mp3".into(), "/c.mp3".into()]);
+        cache.put_track_tags(&[row("/c.mp3", "2019")]);
+        rebuild_derived(cache);
+        let key = crate::metadata_cache::album_key("Artist", "Artist", "Album");
+        assert_eq!(
+            cache.album_years()[&key].date_added.as_deref(),
+            Some("2019")
+        );
+    }
+
+    #[test]
+    fn same_size_replacement_rebuilds_album_dates_and_orders() {
+        let core = core_with(
+            Arc::new(crate::providers::MockProviders::default()),
+            "album-replacement",
+        );
+        let cache = &core.metadata_cache;
+        let row = |src: &str, date: &str| CachedTags {
+            src: src.into(),
+            album: "Album".into(),
+            artist: "Artist".into(),
+            date_added: date.into(),
+            ..Default::default()
+        };
+        cache.put_track_tags(&[row("/a.mp3", "2019"), row("/b.mp3", "2020")]);
+        rebuild_derived(cache);
+        let key = crate::metadata_cache::album_key("Artist", "Artist", "Album");
+        assert_eq!(
+            cache.album_years()[&key].date_added.as_deref(),
+            Some("2019")
+        );
+        cache.replace_track_index(&["/b.mp3".into(), "/c.mp3".into()]);
+        cache.put_track_tags(&[row("/c.mp3", "2021")]);
+        rebuild_derived(cache);
+        assert_eq!(
+            cache.album_years()[&key].date_added.as_deref(),
+            Some("2020")
+        );
+        assert_eq!(
+            cache.sorted_track_page(SortField::DateAdded, 0, 2, false),
+            ["/b.mp3", "/c.mp3"]
+        );
+        cache.drop_track_tags(&["/b.mp3".into()]);
+        cache.put_track_tags(&[row("/b.mp3", "2022")]);
+        rebuild_derived(cache);
+        assert_eq!(
+            cache.album_years()[&key].date_added.as_deref(),
+            Some("2021")
+        );
+    }
+
+    #[test]
     fn a_backfill_that_completes_the_cache_stops_and_builds_the_orders() {
         let m = Arc::new(crate::providers::MockProviders {
             tracks_detailed: vec![tags("/a.mp3"), tags("/b.mp3")],

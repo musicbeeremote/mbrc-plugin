@@ -132,7 +132,11 @@ fn albums(
         });
         let (album, years) = &mut grouped[at];
         album.count += 1;
-        years.absorb(parse_year(&t.year), parse_year(&t.original_year));
+        years.absorb(
+            parse_year(&t.year),
+            parse_year(&t.original_year),
+            &t.date_added,
+        );
     }
 
     let covers = track::Covers::new(store, p);

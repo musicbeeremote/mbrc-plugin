@@ -263,7 +263,7 @@ fn albums(
         .map(|al| {
             let dated = years
                 .get(&album_key(&al.artist, &al.artist, &al.album))
-                .copied()
+                .cloned()
                 .unwrap_or_default();
             (al, dated)
         })
@@ -274,11 +274,6 @@ fn albums(
     })
 }
 
-/// Searches, sorts and pages a list of albums, each with its years.
-///
-/// The artist is shown beside the album, so it is part of what a search of
-/// this level searches, and of what makes a hit a good one. An undated album
-/// sorts before every real year.
 pub(super) fn albums_page(
     data: &Value,
     offset: i64,
@@ -290,19 +285,17 @@ pub(super) fn albums_page(
     if let Some(n) = &needle {
         all.retain(|(al, _)| contains(&al.album, n) || contains(&al.artist, n));
     }
+    let desc = descending(data)?;
     match opt_str(data, "sort")? {
-        None => {}
-        Some("name") => sort_names(&mut all, descending(data)?, |(al, _)| &al.album),
-        Some("artist") => sort_names(&mut all, descending(data)?, |(al, _)| &al.artist),
-        Some("year") => {
-            all.sort_by_key(|(al, dated)| (dated.year, collate(&al.album)));
-            if descending(data)? {
-                all.reverse();
+        None => {
+            if let Some(n) = &needle {
+                all.sort_by_key(|(al, _)| relevance(&al.album, n).min(relevance(&al.artist, n)));
             }
         }
-        Some("original_year") => {
-            let descending = descending(data)?;
-            all.sort_by(|a, b| by_release_year(a, b, descending));
+        Some(
+            sort @ ("name" | "artist" | "year" | "original_year" | "artist_year" | "date_added"),
+        ) => {
+            all.sort_by(|a, b| compare_albums(a, b, sort, desc));
         }
         Some(other) => {
             return Err(V6Error::field(
@@ -311,9 +304,6 @@ pub(super) fn albums_page(
                 format!("unknown sort field: {other}"),
             ));
         }
-    }
-    if let Some(n) = &needle {
-        all.sort_by_key(|(al, _)| relevance(&al.album, n).min(relevance(&al.artist, n)));
     }
     let total = all.len();
     let items = slice(all, offset, limit)
@@ -330,21 +320,44 @@ pub(super) fn albums_page(
     paged(total, offset, items)
 }
 
-/// Albums by the year each first came out, falling back to its year, then by
-/// its year and name. Albums with neither year go last in either direction.
-fn by_release_year(
-    a: &(AlbumData, AlbumYears),
-    b: &(AlbumData, AlbumYears),
-    descending: bool,
-) -> Ordering {
-    let key = |(al, d): &(AlbumData, AlbumYears)| (d.release_year(), d.year, collate(&al.album));
-    match (a.1.release_year(), b.1.release_year()) {
+fn dated_order<T: Ord>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
+    match (a, b) {
         (None, Some(_)) => Ordering::Greater,
         (Some(_), None) => Ordering::Less,
-        (None, None) => collate(&a.0.album).cmp(&collate(&b.0.album)),
-        (Some(_), Some(_)) if descending => key(b).cmp(&key(a)),
-        (Some(_), Some(_)) => key(a).cmp(&key(b)),
+        (Some(a), Some(b)) if desc => b.cmp(&a),
+        (a, b) => a.cmp(&b),
     }
+}
+
+fn compare_albums(
+    (a, x): &(AlbumData, AlbumYears),
+    (b, y): &(AlbumData, AlbumYears),
+    sort: &str,
+    desc: bool,
+) -> Ordering {
+    let artist = || {
+        collate(&a.artist)
+            .cmp(&collate(&b.artist))
+            .then_with(|| a.artist.cmp(&b.artist))
+    };
+    let title = || {
+        collate(&a.album)
+            .cmp(&collate(&b.album))
+            .then_with(|| a.album.cmp(&b.album))
+    };
+    let directed = |order: Ordering| if desc { order.reverse() } else { order };
+    match sort {
+        "artist" => directed(artist()),
+        "name" => directed(title()),
+        "artist_year" => artist().then_with(|| dated_order(x.year, y.year, desc)),
+        "year" => dated_order(x.year, y.year, desc),
+        "original_year" => dated_order(x.release_year(), y.release_year(), desc)
+            .then_with(|| dated_order(x.year, y.year, desc)),
+        "date_added" => dated_order(x.date_added.as_ref(), y.date_added.as_ref(), desc),
+        _ => Ordering::Equal,
+    }
+    .then_with(title)
+    .then_with(artist)
 }
 
 /// One named album's tracks, ordered and sliced to the page.
@@ -1788,6 +1801,69 @@ mod tests {
 
     /// Albums sort by when each first came out, falling back to the year for
     /// the many with no original year; one with neither stays last both ways.
+    #[test]
+    fn album_search_orders_before_paging_with_missing_dates_and_duplicate_titles() {
+        let row = |artist: &str, album: &str, year, date: &str| {
+            (
+                AlbumData {
+                    artist: artist.into(),
+                    album: album.into(),
+                    count: 1,
+                },
+                AlbumYears {
+                    year,
+                    date_added: (!date.is_empty()).then(|| date.to_owned()),
+                    ..Default::default()
+                },
+            )
+        };
+        let rows = vec![
+            row("Beta", "Live", Some(1980), "2020"),
+            row("Alpha", "Live later", Some(2000), "2010"),
+            row("Alpha", "Live unknown", None, ""),
+            row("Alpha", "Live", Some(1980), "2020"),
+            row("Alpha", "Studio", Some(1970), "1990"),
+        ];
+        for (sort, direction, expected) in [
+            ("artist_year", "asc", [3, 1, 2, 0]),
+            ("artist_year", "desc", [1, 3, 2, 0]),
+            ("year", "asc", [3, 0, 1, 2]),
+            ("year", "desc", [1, 3, 0, 2]),
+            ("date_added", "asc", [1, 3, 0, 2]),
+            ("date_added", "desc", [3, 0, 1, 2]),
+        ] {
+            for (offset, index) in expected.into_iter().enumerate() {
+                let mut input = rows.clone();
+                if offset % 2 == 1 {
+                    input.reverse();
+                }
+                let page = albums_page(
+                    &json!({"query":"live","sort":sort,"direction":direction}),
+                    offset as i64,
+                    1,
+                    input,
+                    |_| None,
+                )
+                .unwrap();
+                assert_eq!(page["total"], 4);
+                let item = &page["items"][0];
+                assert_eq!(item["artist"], rows[index].0.artist, "{sort} {direction}");
+                assert_eq!(item["album"], rows[index].0.album, "{sort} {direction}");
+            }
+        }
+        for data in [
+            json!({"sort":"release_type"}),
+            json!({"sort":"artist_year","direction":"wrong"}),
+        ] {
+            assert_eq!(
+                albums_page(&data, 0, 1, rows.clone(), |_| None)
+                    .unwrap_err()
+                    .code,
+                ErrorCode::InvalidField
+            );
+        }
+    }
+
     #[test]
     fn albums_sort_by_original_year_falling_back_to_year() {
         use crate::metadata_cache::MetadataCache;

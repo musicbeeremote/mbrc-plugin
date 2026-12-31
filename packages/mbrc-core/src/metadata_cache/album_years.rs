@@ -11,21 +11,30 @@ use super::MetadataCache;
 ///
 /// The key names the stored shape: a map written in another shape is never
 /// read, so it counts as missing and the scanner derives it again.
-pub(super) const KEY_ALBUM_YEARS: &str = "album_years.optional";
+pub(super) const KEY_ALBUM_YEARS: &str = "album_dates.v2";
 
 /// An album's years, derived from its tracks; `None` is undated.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlbumYears {
     pub year: Option<i32>,
     pub original_year: Option<i32>,
+    pub date_added: Option<String>,
 }
 
 impl AlbumYears {
     /// Takes one track's years in. Each stays the earliest one seen, because a
     /// reissued track stamped with the reissue year should not redate the record.
-    pub fn absorb(&mut self, year: Option<i32>, original_year: Option<i32>) {
+    pub fn absorb(&mut self, year: Option<i32>, original_year: Option<i32>, date_added: &str) {
         earliest(&mut self.year, year);
         earliest(&mut self.original_year, original_year);
+        if !date_added.is_empty()
+            && self
+                .date_added
+                .as_deref()
+                .is_none_or(|old| date_added < old)
+        {
+            self.date_added = Some(date_added.to_owned());
+        }
     }
 
     /// The original year, else the year, as
@@ -68,12 +77,13 @@ impl MetadataCache {
     /// [`AlbumYears::absorb`] folds them. Returns albums dated.
     pub fn rebuild_album_years(&self) -> usize {
         let Some(years) = self.fold_cached_tags::<HashMap<String, AlbumYears>>(|years, tags| {
-            if tags.release_year().is_some() {
+            if tags.release_year().is_some() || !tags.date_added.is_empty() {
                 let key = album_key(&tags.album_artist, &tags.artist, &tags.album);
-                years
-                    .entry(key)
-                    .or_default()
-                    .absorb(tags.year, tags.original_year);
+                years.entry(key).or_default().absorb(
+                    tags.year,
+                    tags.original_year,
+                    &tags.date_added,
+                );
             }
         }) else {
             return 0;
@@ -125,6 +135,31 @@ mod tests {
     /// An album takes the earliest year its tracks carry: one track stamped with
     /// a reissue year must not redate the record.
     #[test]
+    fn partial_imports_keep_the_first_known_disc_date_even_without_a_year() {
+        let disc = |n, date: &str| CachedTags {
+            disc_no: n,
+            date_added: date.into(),
+            ..track(&format!("/{n}.mp3"), "Song", 0)
+        };
+        let cache = sorted_cache(
+            "disc-dates",
+            &[
+                disc(2, "2025-03-01T00:00:00Z"),
+                disc(1, "2022-01-03T00:00:00Z"),
+                disc(3, ""),
+            ],
+        );
+        cache.rebuild_album_years();
+        let dates = cache.album_years();
+        assert_eq!(
+            dates[&album_key("Artist", "Artist", "Album")]
+                .date_added
+                .as_deref(),
+            Some("2022-01-03T00:00:00Z")
+        );
+    }
+
+    #[test]
     fn an_album_is_dated_by_the_earliest_year_its_tracks_carry() {
         let cache = sorted_cache(
             "years",
@@ -144,7 +179,8 @@ mod tests {
                 .get(&album_key("Artist", "Artist", "Album")),
             Some(&AlbumYears {
                 year: Some(2012),
-                original_year: None
+                original_year: None,
+                date_added: None
             })
         );
     }
@@ -173,7 +209,8 @@ mod tests {
                 .get(&album_key("Artist", "Artist", "Album")),
             Some(&AlbumYears {
                 year: Some(2017),
-                original_year: Some(1998)
+                original_year: Some(1998),
+                date_added: None
             })
         );
     }
