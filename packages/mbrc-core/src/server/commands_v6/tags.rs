@@ -161,7 +161,7 @@ fn values(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpR
 }
 
 fn now_playing_tags(data: &Value, p: &dyn Providers, cache: Option<&MetadataCache>) -> OpResult {
-    let wanted: Vec<&TagField> = match data.get("keys") {
+    let mut wanted: Vec<&TagField> = match data.get("keys") {
         None | Some(Value::Null) => listed().collect(),
         Some(Value::Array(keys)) => keys
             .iter()
@@ -179,6 +179,8 @@ fn now_playing_tags(data: &Value, p: &dyn Providers, cache: Option<&MetadataCach
             ));
         }
     };
+    let mut seen = HashSet::new();
+    wanted.retain(|field| seen.insert(field.key));
     let mut ids: Vec<i32> = wanted.iter().map(|f| f.read).collect();
     ids.push(DISPLAY_ARTIST);
     let selection = GenreSelection::append(&mut ids);
@@ -698,7 +700,12 @@ mod tests {
             .insert(143, "Fusion\0Jazz".into());
         files.get_mut("/b.flac").unwrap().insert(143, " ; ".into());
         drop(files);
-        let playing = run("now_playing_tags", json!({"keys":["genre","custom2"]}), &m).unwrap();
+        let playing = run(
+            "now_playing_tags",
+            json!({"keys":["genre","custom2","genre"]}),
+            &m,
+        )
+        .unwrap();
         assert_eq!(playing["tags"]["genre"], json!(["Fusion", "Jazz"]));
         assert_eq!(playing["tags"]["custom2"], json!(["Bass", "Cello"]));
         let out = run("tag_values", json!({"key":"genre"}), &m).unwrap();
