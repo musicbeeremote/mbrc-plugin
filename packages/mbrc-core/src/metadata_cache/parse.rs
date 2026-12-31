@@ -34,12 +34,9 @@ pub(crate) fn parse_duration_ms(raw: &str) -> Option<i64> {
     total_secs.checked_mul(1000).filter(|&ms| ms > 0)
 }
 
-/// A rating tag, under either decimal separator, as 0-5; `None` when unrated.
-///
-/// The one parser for a rating, so a cached track and a live read of it agree.
-pub(crate) fn parse_rating(raw: &str) -> Option<f64> {
+pub(crate) fn parse_album_rating(raw: &str) -> Option<f64> {
     let value: f64 = raw.trim().replace(',', ".").parse().ok()?;
-    (value > 0.0).then(|| value.min(5.0))
+    (value > 0.0 && value <= 5.0).then_some(value)
 }
 
 #[cfg(test)]
@@ -64,11 +61,12 @@ mod tests {
     /// with either separator.
     #[test]
     fn a_rating_parses_under_either_decimal_separator() {
-        assert_eq!(parse_rating("3.5"), Some(3.5));
-        assert_eq!(parse_rating("3,5"), Some(3.5));
-        assert_eq!(parse_rating(""), None);
-        assert_eq!(parse_rating("none"), None);
-        assert_eq!(parse_rating("0"), None);
-        assert_eq!(parse_rating("7"), Some(5.0));
+        assert_eq!(parse_album_rating("3.7"), Some(3.7));
+        assert_eq!(parse_album_rating("3.5"), Some(3.5));
+        assert_eq!(parse_album_rating("3,5"), Some(3.5));
+        assert_eq!(parse_album_rating(""), None);
+        assert_eq!(parse_album_rating("none"), None);
+        assert_eq!(parse_album_rating("0"), None);
+        assert_eq!(parse_album_rating("7"), None);
     }
 }

@@ -94,11 +94,7 @@ impl SortField {
                     .cmp(&b.release_year())
                     .then(a.year.cmp(&b.year)),
             ),
-            SortField::Rating => then_track(
-                a.rating
-                    .partial_cmp(&b.rating)
-                    .unwrap_or(std::cmp::Ordering::Equal),
-            ),
+            SortField::Rating => then_track(a.rating.cmp(&b.rating)),
             SortField::DateAdded => then_track(a.date_added.cmp(&b.date_added)),
         }
     }
@@ -158,9 +154,17 @@ impl MetadataCache {
             Ok(())
         });
         self.forget_sort_counts();
+        self.store_orders(&all, SortField::ALL)
+    }
+
+    pub(crate) fn rebuild_rating_order(&self) {
+        self.store_orders(&self.all_cached_tags(), [SortField::Rating]);
+    }
+
+    fn store_orders<const N: usize>(&self, all: &[CachedTags], fields: [SortField; N]) -> usize {
         let mut indexed = 0;
-        let stored = SortField::ALL.into_iter().map(|f| (f, f.as_str(), false));
-        let mirrored = SortField::ALL
+        let stored = fields.into_iter().map(|f| (f, f.as_str(), false));
+        let mirrored = fields
             .into_iter()
             .filter_map(|f| f.descending_key().map(|key| (f, key, true)));
         for (field, key, descending) in stored.chain(mirrored) {

@@ -162,6 +162,14 @@ a second one from the same `client_id` does not replace the first.
 A browser's `WebSocket` constructor cannot set a header, so its pairing token is the
 cookie it sends by itself.
 
+The server accepts up to 16 MiB per inbound WebSocket frame and 64 MiB per
+reassembled message, including the UTF-8 envelope. Exceeding either limit
+terminates the connection before dispatch without a V6 error reply. HTTP-RPC
+separately limits the JSON body to 2 MiB (413, `malformed_frame`). Send an
+ordered replacement as one `now_playing_queue` request, including duplicate
+sources and the selected `play` source. WebSocket fragmentation preserves
+one message. Splitting it into multiple writes changes the operation.
+
 ### 4. Server-sent events - `GET /api/events`
 
 The broadcast half of the protocol for a client that cannot hold a socket. Each
@@ -190,13 +198,33 @@ the port is admitted, and nothing below is demanded of it. A client pairs once a
 **token**, which is the same credential on every transport.
 
 **Ask first.** `GET /api/pair/status` answers
-`{"auth_required":bool,"paired":bool,"party_mode":bool}`.
-`paired` is about *this* caller, not the server: the token lives in a cookie the page
-cannot read, so asking is the only way a browser can know whether it already has one.
+`{"auth_required":bool,"paired":bool,"party_mode":bool,"protocol_version":6,"server_id":"…"}`.
+`paired` means this request presented a valid cookie or Bearer token, even
+when authentication is optional. Anonymous access alone leaves it false.
+The server omits `server_id` if it cannot persist its installation ID.
+Older servers may omit both identity fields.
 A client should skip its pairing screen entirely when `auth_required` is false.
 `party_mode` tells the pairing screen where the user gets a code: with Party Mode off,
 the Web remote page of MusicBee Remote's settings mints a host code; with it on, the
 Party Mode window does, because that is where the code's role is picked.
+
+**Native clients over HTTP and WebSocket.** Probe candidate addresses without
+credentials. For a known installation, require the expected `server_id` and
+protocol version before sending a code. Ignore mismatches even if they reply
+first. If identity is missing, require manual endpoint selection and confirmation.
+An advertised ID helps avoid mistakes but anyone can claim it. Use plaintext
+pairing only on a trusted LAN. Never migrate credentials to a new endpoint
+based on that ID alone. Require fresh pairing there until an authenticated
+transport with a verified host binding is available.
+
+Redeem via HTTP. Send `Authorization: Bearer <token>` on HTTP requests,
+cover reads and the WebSocket upgrade. Check the handshake identity again
+and retain the separate [client token](#client_token---telling-two-installs-with-the-same-id-apart)
+for reconnects. Although the shared catalog lists `pair`, WebSocket sessions
+reject it with `not_allowed`. To gain a role with optional authentication,
+redeem a role code and replace the old socket with a newly authenticated one.
+Apply `permissions_changed` immediately. On revocation discard the pairing
+token and recheck status before reconnecting.
 
 **Redeem a code.** The user reads a six-digit code out of MusicBee's Configure panel;
 it lasts two minutes, and grants the [Party Mode role](#party-mode) it was made for.
@@ -813,6 +841,32 @@ timer ends with MusicBee and is not kept across a restart.
 | `now_playing_set_lfm` | `{"src":..,"lfm_status":"normal"\|"love"\|"ban"}` | `{"lfm_status":<new>}` |
 | `now_playing_tags` | `{keys?}` | `{"src":..,"tags":{"<key>":<value>}}`, or `{"src":null,"tags":{}}` when nothing plays - see [Tags](#tags) |
 | `now_playing_set_tag` | `{"src":..,"key":..,"value":<value>}` | `{"src":..,"key":..,"value":<read back>}` - see [Tags](#tags) |
+
+**Playback freshness.** A source can repeat, and a stream can change songs
+without changing source. Start a new local generation on every
+`now_playing_changed`, including repeats, and on reconnect. Invalidate pending
+state, details, lyrics, artwork and seek gestures. Fetch state again and
+accept dependent replies only for the current generation. Invalidate the
+corresponding reads on lyrics, tag and cover events. Prefer artwork addressed
+by the current hash. Queue versions track list edits only.
+
+There is no atomic occurrence check. Recheck state before seeking, cancel
+on a change or ambiguous target, and never retry a seek automatically.
+The server seeks whatever is current at execution. If occurrence precision
+is essential, disable seeking until the protocol supports guarded seeks.
+While visible, extrapolate position locally and resample `now_playing_position`
+periodically and after seeks. Refresh state on resume, after edits and
+periodically while showing ratings to pick up remote rating and Last.fm
+edits. Desktop seeks and other clients’ edits need not produce an event.
+
+Track ratings use `null` for unrated, `0` for a bomb and half-star steps from
+`0.5` through `5` for stars. Only an explicit `null` clears the rating. Omitting
+`rating` returns `missing_field`. Other values return `invalid_field` before
+writing. The reply reports the rating read back from MusicBee. An invalid read-back or a missing
+value after setting a numeric rating returns `internal_error` after the write. Refresh before retrying.
+Malformed or unavailable ratings on track reads appear as `null`. Last.fm
+status is independent. Album ratings retain positive fractional averages
+through five and have no bomb state.
 
 For rating and Last.fm edits send the non-empty `track.src` from the state the user
 acted on. The plugin checks both the current queue entry and the playing source

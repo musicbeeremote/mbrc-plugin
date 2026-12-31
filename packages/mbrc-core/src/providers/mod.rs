@@ -17,8 +17,11 @@
 //! Every call answers a [`HostResult`], so a client can be told whether MusicBee
 //! declined, could not be reached, or failed.
 
+mod rating;
+pub use rating::TrackRating;
+
 pub enum RatingEdit {
-    Stars(String),
+    Stars(TrackRating),
     Lastfm(LastfmStatus),
 }
 

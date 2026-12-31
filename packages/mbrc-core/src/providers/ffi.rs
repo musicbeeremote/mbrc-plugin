@@ -164,7 +164,10 @@ impl TrackHost for FfiProviders {
         match edit {
             super::RatingEdit::Stars(value) => self.callbacks.query(
                 QueryType::NowPlayingRatingWrite,
-                &crate::ffi::dtos::RatingWriteParams { path, value },
+                &crate::ffi::dtos::RatingWriteParams {
+                    path,
+                    value: value.tag(),
+                },
             ),
             super::RatingEdit::Lastfm(status) => self.callbacks.query(
                 QueryType::NowPlayingLfmWrite,

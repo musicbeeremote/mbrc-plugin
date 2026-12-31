@@ -397,7 +397,7 @@ namespace MusicBeePlugin.Providers
             if (value != string.Empty)
             {
                 if (!decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var stars)
-                    || stars < 0 || stars > 5)
+                    || stars < 0 || stars > 5 || stars % 0.5m != 0)
                     return TagWriteOutcome("failed", "Invalid rating");
                 stored = stars.ToString(CultureInfo.CurrentCulture);
             }

@@ -245,7 +245,7 @@ pub fn file_reported_edits(cache: &MetadataCache, paths: &[String]) -> Option<u6
     if paths.is_empty() || !cache.is_validated() {
         return None;
     }
-    cache.drop_track_tags(paths);
+    cache.drop_rated_tracks(paths);
     let filed = cache.record_changes(None, paths);
     cache.set_tracks_synced_at(UnixSecs::now());
     filed

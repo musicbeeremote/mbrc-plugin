@@ -88,8 +88,12 @@ impl MetadataCache {
             for path in &gone {
                 tags.remove(path.as_str())?;
             }
+            if !gone.is_empty() {
+                super::tags::invalidate_track_orders(txn)?;
+            }
             Ok(())
         });
+        self.forget_sort_counts();
     }
 }
 

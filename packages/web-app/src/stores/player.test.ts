@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { call, handler } from '../api/fake-client'
 
 import { OpError } from '../api/parse'
-import { ErrorCode, LyricsType, PlayState, ShuffleMode } from '../api/types'
+import { ErrorCode, LastfmStatus, LyricsType, PlayState, ShuffleMode } from '../api/types'
 
 import { usePlayerStore } from './player'
 
@@ -104,6 +104,22 @@ describe('the rating', () => {
 
     expect(call).toHaveBeenCalledWith('now_playing_set_rating', { src: 'first', rating: 3.5 })
     expect(player.rating).toBe(3.5)
+  })
+
+  it('keeps a bomb rating distinct from a clear and independent of Last.fm', async () => {
+    const player = usePlayerStore()
+    const previous = player.lastfm
+    call.mockResolvedValueOnce({ rating: 0 })
+    await player.setRating(0)
+
+    expect(call).toHaveBeenCalledWith('now_playing_set_rating', { src: 'first', rating: 0 })
+    expect(player.rating).toBe(0)
+    expect(player.lastfm).toBe(previous)
+
+    call.mockResolvedValueOnce({ lfm_status: LastfmStatus.Love })
+    await player.setLastfm(LastfmStatus.Love)
+
+    expect(player.rating).toBe(0)
   })
 
   it('clears a rating with null rather than zero', async () => {
