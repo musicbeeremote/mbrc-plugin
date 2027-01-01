@@ -33,6 +33,23 @@ describe('reading a long queue', () => {
     expect(queue.items).toHaveLength(400)
   })
 
+  it('uses larger pages for full searches and advances by the actual response size', async () => {
+    const queue = useQueueStore()
+    call.mockResolvedValueOnce(page(200, 1250))
+    call.mockResolvedValueOnce(page(900, 1250, { offset: 200 }))
+    call.mockResolvedValueOnce(page(150, 1250, { offset: 1100 }))
+
+    await queue.load()
+
+    expect(lastCall()[1]).toMatchObject({ offset: 0, limit: 200 })
+
+    await queue.loadAll()
+
+    expect(call.mock.calls[1]?.[1]).toMatchObject({ offset: 200, limit: 1000 })
+    expect(lastCall()[1]).toMatchObject({ offset: 1100, limit: 1000 })
+    expect(queue.items).toHaveLength(1250)
+  })
+
   it('knows when it holds the whole of it', async () => {
     const queue = useQueueStore()
     call.mockResolvedValue(page(12, 12))

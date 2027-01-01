@@ -15,12 +15,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 
 import LibraryView from '../views/LibraryView.vue'
-import MediaView from '../views/MediaView.vue'
 import NowPlayingView from '../views/NowPlayingView.vue'
-import PlaylistsView from '../views/PlaylistsView.vue'
-import PodcastsView from '../views/PodcastsView.vue'
 import QueueView from '../views/QueueView.vue'
-import RadioView from '../views/RadioView.vue'
 
 import { RouteName } from './locations'
 
@@ -29,10 +25,10 @@ const routes: RouteRecordRaw[] = [
   { path: '/playing', name: RouteName.Playing, component: NowPlayingView },
   { path: '/queue', name: RouteName.Queue, component: QueueView },
   { path: '/library/:level?', name: RouteName.Library, component: LibraryView },
-  { path: '/lists', name: RouteName.Playlists, component: PlaylistsView },
-  { path: '/podcasts', name: RouteName.Podcasts, component: PodcastsView },
-  { path: '/media', name: RouteName.Media, component: MediaView },
-  { path: '/radio', name: RouteName.Radio, component: RadioView },
+  { path: '/lists', name: RouteName.Playlists, component: () => import('../views/PlaylistsView.vue') },
+  { path: '/podcasts', name: RouteName.Podcasts, component: () => import('../views/PodcastsView.vue') },
+  { path: '/media', name: RouteName.Media, component: () => import('../views/MediaView.vue') },
+  { path: '/radio', name: RouteName.Radio, component: () => import('../views/RadioView.vue') },
   { path: '/:rest(.*)*', redirect: '/playing' },
 ]
 

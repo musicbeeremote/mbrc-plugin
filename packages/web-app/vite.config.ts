@@ -1,4 +1,7 @@
+import { readFile, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { env } from 'node:process'
+import { gzipSync } from 'node:zlib'
 
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
@@ -25,7 +28,23 @@ export default defineConfig({
   // actually imported reach the bundle and nothing is fetched at runtime - both
   // of which matter when the bundle is embedded in the DLL behind a
   // self-only CSP.
-  plugins: [vue(), tailwindcss(), Icons({ compiler: 'vue3', scale: 1 })],
+  plugins: [
+    vue(),
+    tailwindcss(),
+    Icons({ compiler: 'vue3', scale: 1 }),
+    {
+      name: 'precompress-web-assets',
+      apply: 'build',
+      async writeBundle({ dir }, bundle) {
+        if (!dir) return
+        for (const { fileName } of Object.values(bundle)) {
+          if (!/\.(js|css)$/.test(fileName)) continue
+          const path = resolve(dir, fileName)
+          await writeFile(path + '.gz', gzipSync(await readFile(path)))
+        }
+      },
+    },
+  ],
   server: {
     // Bound to every interface so a phone on the LAN can load the dev server;
     // the plugin is a phone remote, and a layout only a desktop ever sees is

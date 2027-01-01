@@ -11,6 +11,7 @@ import { usePlayerStore } from './player'
 import { sendVersioned } from './versionedEdit'
 
 const PAGE_SIZE = 200
+const BULK_PAGE_SIZE = 1000
 
 /** The queue ops that carry the `version` the page was read at. */
 type MutationOp =
@@ -60,7 +61,7 @@ export const useQueueStore = defineStore('queue', () => {
    * that lands after a newer read from the start began, or after the rows it
    * would extend changed, is dropped.
    */
-  async function readPage(append: boolean): Promise<void> {
+  async function readPage(append: boolean, limit = PAGE_SIZE): Promise<void> {
     if (!append) generation += 1
     const asked = generation
     loading.value = true
@@ -68,7 +69,7 @@ export const useQueueStore = defineStore('queue', () => {
     try {
       const page = await client.call(Op.NowPlayingList, {
         offset,
-        limit: PAGE_SIZE,
+        limit,
         up_next: upNext.value,
         ...(append ? {} : { totals: true }),
       })
@@ -98,8 +99,8 @@ export const useQueueStore = defineStore('queue', () => {
   let current: Promise<void> | undefined = undefined
 
   /** Runs `readPage`, keeping hold of it so a caller can wait it out. */
-  function read(append: boolean): Promise<void> {
-    const running = readPage(append)
+  function read(append: boolean, limit = PAGE_SIZE): Promise<void> {
+    const running = readPage(append, limit)
     current = running
     return running.finally(() => {
       if (current === running) current = undefined
@@ -182,20 +183,20 @@ export const useQueueStore = defineStore('queue', () => {
    * usable while the rest arrives. A read already running is waited out rather
    * than taken as the answer, which it may not be.
    */
-  async function loadUntil(done: () => boolean): Promise<void> {
+  async function loadUntil(done: () => boolean, limit = PAGE_SIZE): Promise<void> {
     if (current) {
       await current.catch(() => undefined)
-      return loadUntil(done)
+      return loadUntil(done, limit)
     }
     if (done() || !hasMore.value) return
 
     const held = items.value.length
     const readAt = version.value
-    await load(true)
+    await read(true, limit)
     // Same version and no new rows would spin: a mutation racing the read left
     // the list short of its own total. A new version re-read from the start.
     if (version.value === readAt && items.value.length <= held) return
-    await loadUntil(done)
+    await loadUntil(done, limit)
   }
 
   /**
@@ -205,7 +206,7 @@ export const useQueueStore = defineStore('queue', () => {
    * with a list missing the track being looked for, and no way to say why.
    */
   function loadAll(): Promise<void> {
-    return loadUntil(() => false)
+    return loadUntil(() => false, BULK_PAGE_SIZE)
   }
 
   /** Switches between the full list and Up next, staying on the old view when the read fails. */
