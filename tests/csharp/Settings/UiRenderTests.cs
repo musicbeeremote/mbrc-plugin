@@ -72,6 +72,11 @@ namespace MusicBeeRemote.Core.Tests.Settings
                     Settle();
                     Descendants(dialog).OfType<ListView>().Count(l => l.Visible).Should().Be(2);
                     Save(dialog, "party-activity");
+                    dialog.Size = dialog.MinimumSize;
+                    dialog.PerformLayout();
+                    foreach (var list in Descendants(dialog).OfType<ListView>())
+                        list.ClientSize.Height.Should().BeGreaterThan(list.Font.Height * 2);
+                    Save(dialog, "party-minimum");
                     activity.Checked = false;
                     Descendants(dialog).OfType<ListView>().Count(l => l.Visible).Should().Be(1);
                 }

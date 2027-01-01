@@ -76,7 +76,6 @@ namespace MusicBeePlugin.Settings
             ShowIcon = false;
             AutoScaleMode = AutoScaleMode.Font;
             ClientSize = new Size(680, 610);
-            MinimumSize = new Size(600, 560);
 
             BuildLayout();
 
@@ -87,6 +86,7 @@ namespace MusicBeePlugin.Settings
 
         protected override void OnLoad(EventArgs e)
         {
+            MinimumSize = SizeFromClientSize(new Size(ClientSize.Width * 9 / 10, ClientSize.Height * 9 / 10));
             base.OnLoad(e);
             Reload();
         }
@@ -106,6 +106,7 @@ namespace MusicBeePlugin.Settings
                 ColumnCount = 1,
                 Padding = new Padding(12),
             };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 65));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -154,6 +155,14 @@ namespace MusicBeePlugin.Settings
 
         private static void StretchColumn(ListView list, int index)
         {
+            var widths = list.Columns.Cast<ColumnHeader>().Select(c => c.Width).ToArray();
+            var initialHeight = list.Font.Height;
+            list.FontChanged += (s, e) =>
+            {
+                for (var i = 0; i < widths.Length; i++)
+                    if (i != index)
+                        list.Columns[i].Width = widths[i] * list.Font.Height / initialHeight;
+            };
             list.ClientSizeChanged += (s, e) =>
             {
                 var otherWidths = list.Columns.Cast<ColumnHeader>().Where(c => c.Index != index).Sum(c => c.Width);
@@ -225,6 +234,7 @@ namespace MusicBeePlugin.Settings
             results.Controls.Add(_emptyDevices);
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
