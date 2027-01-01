@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using MusicBeePlugin.Ffi;
 using MusicBeePlugin.Host;
@@ -60,6 +61,7 @@ namespace MusicBeePlugin.Settings
 
         /// <summary>The code on offer, or null when none is outstanding.</summary>
         private string _code;
+        private PartyModeStatus _status;
 
         /// <summary>True while the controls are filled from the core.</summary>
         private bool _loading;
@@ -124,7 +126,7 @@ namespace MusicBeePlugin.Settings
 
             var header = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Margin = new Padding(0, 0, 0, 12) };
             header.Controls.Add(_enabled);
-            header.Controls.Add(Caption("When enabled, guests can browse and add one song at a time to the end of the queue."));
+            header.Controls.Add(Caption("Guests can browse and queue one song at a time. When off, everyone has full control."));
             root.Controls.Add(header);
             root.Controls.Add(BuildDevicesGroup());
             root.Controls.Add(BuildPairingGroup());
@@ -249,15 +251,15 @@ namespace MusicBeePlugin.Settings
         private TableLayoutPanel BuildPairingGroup()
         {
             _codeRole = RoleCombo();
-            var roleDescription = Caption(string.Empty);
-            _codeRole.SelectedIndexChanged += (s, e) =>
-                roleDescription.Text = DescribeRole(Roles[_codeRole.SelectedIndex].Value);
             _codeRole.SelectedIndex = Array.FindIndex(Roles, r => r.Value == "guest");
+            var roleDescription = Caption(DescribeRole(Roles[_codeRole.SelectedIndex].Value));
             _generate = new Button { Text = "Generate code", AutoSize = true };
             _generate.Click += (s, e) =>
             {
-                _host.GeneratePairingCode(Roles[_codeRole.SelectedIndex].Value);
+                var generated = _host.GeneratePairingCode(Roles[_codeRole.SelectedIndex].Value);
                 Reload();
+                if (!generated)
+                    MessageBox.Show(this, "Could not generate a pairing code.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             };
             _copyCode = new Button { Text = "Copy code", AutoSize = true, Visible = false };
             _copyCode.Click += (s, e) => CopyCode();
@@ -271,6 +273,11 @@ namespace MusicBeePlugin.Settings
             };
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = true };
+            _codeRole.SelectedIndexChanged += (s, e) =>
+            {
+                roleDescription.Text = DescribeRole(Roles[_codeRole.SelectedIndex].Value);
+                ShowCode(_status);
+            };
             layout.Controls.Add(Flow(Caption("Pair a device as"), _codeRole, _generate, _copyCode));
             layout.Controls.Add(roleDescription);
             layout.Controls.Add(_codeStatus);
@@ -308,8 +315,10 @@ namespace MusicBeePlugin.Settings
             _clear = new Button { Text = "Clear history", AutoSize = true, Anchor = AnchorStyles.Right };
             _clear.Click += (s, e) =>
             {
-                _host.ClearPartyRefusals();
+                var cleared = _host.ClearPartyRefusals();
                 Reload();
+                if (!cleared)
+                    MessageBox.Show(this, "Could not clear refused requests.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             };
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
@@ -380,6 +389,8 @@ namespace MusicBeePlugin.Settings
 
         internal void ShowStatus(PartyModeStatus status)
         {
+            _status = status;
+            _codeRole.Enabled = status != null;
             _generate.Enabled = status != null;
             _loading = true;
             try
@@ -512,11 +523,15 @@ namespace MusicBeePlugin.Settings
                 _copyCode.Text = "Copy code";
             }
 
-            _copyCode.Visible = _code != null;
+            var roleMatches = _code != null && status.pairing_code_role == Roles[_codeRole.SelectedIndex].Value;
+            _copyCode.Visible = roleMatches;
+            if (!roleMatches) _copyCode.Text = "Copy code";
             _codeStatus.Visible = status == null || _code != null || status.pairing_code_voided;
             _generate.Text = _code == null ? "Generate code" : "Replace code";
             if (status == null)
                 _codeStatus.Text = "Not running";
+            else if (_code != null && !roleMatches)
+                _codeStatus.Text = "The active code still grants " + RoleLabel(status.pairing_code_role) + ". Replace it to change the role.";
             else if (_code != null)
                 _codeStatus.Text = string.Format(
                     CultureInfo.CurrentCulture,
@@ -532,30 +547,57 @@ namespace MusicBeePlugin.Settings
 
         private void CopyCode()
         {
-            if (_code == null) return;
-            Clipboard.SetText(_code);
-            _copyCode.Text = "Copied";
+            var displayed = _code;
+            Reload();
+            if (displayed == null || displayed != _code || !_copyCode.Visible) return;
+            try
+            {
+                Clipboard.SetText(displayed);
+                _copyCode.Text = "Copied";
+            }
+            catch (ExternalException)
+            {
+                MessageBox.Show(this, "The clipboard is busy. Try copying again.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         private void ShowRefusals(List<PartyRefusal> refusals)
         {
-            _refusals.BeginUpdate();
-            _refusals.Items.Clear();
-            foreach (var refusal in refusals ?? new List<PartyRefusal>())
-            {
-                var when = DateTimeOffset.FromUnixTimeMilliseconds(refusal.unix_ms).ToLocalTime();
-                var row = new ListViewItem(when.ToString("HH:mm:ss", CultureInfo.CurrentCulture));
-                row.SubItems.Add(refusal.client ?? string.Empty);
-                row.SubItems.Add(refusal.op ?? string.Empty);
-                row.SubItems.Add(string.IsNullOrEmpty(refusal.capability) ? "-" : refusal.capability);
-                row.ToolTipText = refusal.message;
-                _refusals.Items.Add(row);
-            }
-
-            _refusals.EndUpdate();
-            _clear.Enabled = _refusals.Items.Count > 0;
+            var entries = refusals ?? new List<PartyRefusal>();
+            _clear.Enabled = entries.Count > 0;
+            if (_refusals.Items.Count != entries.Count || _refusals.Items.Cast<ListViewItem>()
+                .Select(item => (PartyRefusal)item.Tag).Zip(entries, SameRefusal).Any(same => !same))
+                ReplaceRefusals(entries);
             UpdateActivityLabel();
         }
+
+        private void ReplaceRefusals(List<PartyRefusal> entries)
+        {
+            _refusals.BeginUpdate();
+            try
+            {
+                _refusals.Items.Clear();
+                foreach (var refusal in entries)
+                {
+                    var when = DateTimeOffset.FromUnixTimeMilliseconds(refusal.unix_ms).ToLocalTime();
+                    var row = new ListViewItem(when.ToString("HH:mm:ss", CultureInfo.CurrentCulture));
+                    row.SubItems.Add(refusal.client ?? string.Empty);
+                    row.SubItems.Add(refusal.op ?? string.Empty);
+                    row.SubItems.Add(string.IsNullOrEmpty(refusal.capability) ? "-" : refusal.capability);
+                    row.Tag = refusal;
+                    row.ToolTipText = refusal.message;
+                    _refusals.Items.Add(row);
+                }
+            }
+            finally
+            {
+                _refusals.EndUpdate();
+            }
+        }
+
+        private static bool SameRefusal(PartyRefusal a, PartyRefusal b) =>
+            a.unix_ms == b.unix_ms && a.client == b.client && a.op == b.op &&
+            a.capability == b.capability && a.message == b.message;
 
         internal static string RoleLabel(string role)
         {
