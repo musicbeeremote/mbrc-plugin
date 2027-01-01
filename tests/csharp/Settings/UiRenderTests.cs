@@ -43,16 +43,53 @@ namespace MusicBeeRemote.Core.Tests.Settings
                     var status = PartyState();
                     dialog.ShowStatus(status);
                     var devices = Find<ListView>(dialog, l => l.Visible);
+                    Find<CheckBox>(dialog, c => c.Text == "Show refused requests (1)").Checked = true;
+                    var history = Find<ListView>(dialog, l => l != devices);
+                    var entry = history.Items[0];
                     devices.Items[0].Selected = true;
-                    var role = Find<ComboBox>(dialog, c => c.SelectedIndex == 1);
-                    role.SelectedIndex = 3;
+                    var role = Find<ComboBox>(dialog, c => c.Text == "DJ");
+                    role.SelectedItem = "Listener";
                     status.devices[0].label = "Updated name";
                     dialog.ShowStatus(status);
                     role.SelectedItem.Should().Be("Listener");
+                    var updated = PartyState();
+                    updated.devices[0].role = "host";
+                    dialog.ShowStatus(updated);
+                    role.SelectedItem.Should().Be("Host");
+                    history.Items[0].Should().BeSameAs(entry);
                     Find<TextBox>(dialog, t => true).Text = "unmatched";
                     role.Enabled.Should().BeFalse();
                     Find<Button>(dialog, b => b.Text == "Set role").Enabled.Should().BeFalse();
                     Find<Label>(dialog, l => l.Text.StartsWith("No matching", StringComparison.Ordinal)).Visible.Should().BeTrue();
+                }
+            });
+        }
+
+        [Fact]
+        public void PartyMode_HidesExistingCodeUntilTheSelectedRoleMatches()
+        {
+            OnStaThread(host =>
+            {
+                using (var dialog = Shown(new PartyModeDialog(host)))
+                {
+                    var status = PartyState();
+                    status.pairing_code_role = "host";
+                    dialog.ShowStatus(status);
+                    var copy = Find<Button>(dialog, b => b.Text == "Copy code");
+                    var picker = Find<ComboBox>(dialog, c => c.Enabled);
+                    var message = Find<Label>(dialog, l => l.Text.Contains("still grants Host"));
+                    copy.Visible.Should().BeFalse();
+                    message.Text.Should().NotContain(status.pairing_code);
+                    picker.SelectedItem = "Host";
+                    copy.Visible.Should().BeTrue();
+                    message.Text.Should().Contain(status.pairing_code);
+                    picker.SelectedItem = "Guest";
+                    dialog.ShowStatus(status);
+                    copy.Visible.Should().BeFalse();
+                    message.Text.Should().NotContain(status.pairing_code);
+                    dialog.ShowStatus(null);
+                    picker.Enabled.Should().BeFalse();
+                    Find<Button>(dialog, b => b.Text == "Generate code").Enabled.Should().BeFalse();
                 }
             });
         }
