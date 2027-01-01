@@ -319,9 +319,13 @@ const onGridScroll = useGridPaging({
         {{ tabLabel(entry) }}
       </button>
       <button
-        v-if="supported"
+        v-if="supported !== false"
+        :disabled="!supported"
         class="flex-1 border-b-2 px-2 py-3 text-xs font-medium transition-colors hover:bg-surface-2/40"
-        :class="folders ? 'border-accent text-accent' : 'border-transparent text-outline hover:text-ink'"
+        :class="[
+          { invisible: !supported },
+          folders ? 'border-accent text-accent' : 'border-transparent text-outline hover:text-ink',
+        ]"
         :aria-current="folders ? 'page' : undefined"
         @click="router.push(folderRoute())"
       >
@@ -413,7 +417,7 @@ const onGridScroll = useGridPaging({
     <div class="flex items-center gap-2 px-4 pt-3 pb-2 text-xs text-ink-soft">
       <span class="truncate text-sm font-semibold tracking-tight text-ink">{{ heading }}</span>
       <span v-if="albumDetail" class="min-w-0 truncate opacity-70">{{ albumDetail }}</span>
-      <span class="ml-auto shrink-0 rounded-full bg-surface-2 px-2 py-0.5 font-medium tabular-nums">{{ library.total }}</span>
+      <span class="ml-auto min-w-14 text-center shrink-0 rounded-full bg-surface-2 px-2 py-0.5 font-medium tabular-nums">{{ library.total }}</span>
     </div>
 
     <TrackColumns
@@ -444,7 +448,7 @@ const onGridScroll = useGridPaging({
       </AlbumGrid>
     </div>
 
-    <div v-else v-show="library.total > 0" v-bind="containerProps" class="flex-1">
+    <div v-else :key="library.level" v-show="library.total > 0" v-bind="containerProps" class="flex-1">
       <div v-bind="wrapperProps" role="list" :aria-label="tabLabel(tab)">
         <div
           v-for="row in list"

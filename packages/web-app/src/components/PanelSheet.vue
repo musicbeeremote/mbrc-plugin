@@ -13,8 +13,8 @@ import { useSwipe } from '../composables/useSwipe'
  * focus trapping, inertness of the page behind, and the top layer come for free.
  * Everything below the UA reset is layout.
  */
-const props = defineProps<{ open: boolean; title: string }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ open: boolean; title: string; reserveTrackSpace?: boolean }>()
+const emit = defineEmits<{ close: []; closed: [] }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const titleId = useId()
@@ -37,9 +37,8 @@ const swipe = useSwipe(
 const drag = computed(() => Math.max(swipe.offset.value, 0))
 
 watch(
-  () => props.open,
-  (open) => {
-    const element = dialog.value
+  [dialog, () => props.open],
+  ([element, open]) => {
     if (!element) return
     // `showModal` throws if it is already open, and `close` fires the event that
     // brings us back here, so both are guarded on the element's own state.
@@ -50,10 +49,14 @@ watch(
   },
 )
 
-function onClose() {
+async function onClose() {
+  const element = dialog.value
+  if (!element || element.open) return
   if (opener?.isConnected) opener.focus({ preventScroll: true })
   opener = null
-  emit('close')
+  if (props.open) emit('close')
+  await Promise.allSettled(element.getAnimations().map(animation => animation.finished))
+  if (!element.open) emit('closed')
 }
 
 /**
@@ -95,6 +98,7 @@ onBeforeUnmount(() => {
   >
     <div
       class="flex max-h-[inherit] flex-col transition-transform"
+      :class="{ 'h-[32rem] sm:h-[37rem]': reserveTrackSpace }"
       :style="{ transform: `translateY(${drag}px)` }"
     >
       <header

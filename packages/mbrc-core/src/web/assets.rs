@@ -24,14 +24,22 @@ const NO_CACHE: &str = "no-cache";
 /// Where Vite puts the files whose names carry their content hash.
 const FINGERPRINTED: &str = "assets/";
 
-fn accepts_gzip(headers: &HeaderMap) -> bool {
+fn positive_quality(value: &str) -> bool {
+    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+    if fraction.len() > 3 || !fraction.bytes().all(|digit| digit.is_ascii_digit()) {
+        return false;
+    }
+    let nonzero = fraction.bytes().any(|digit| digit != b'0');
+    matches!((whole, nonzero), ("0", true) | ("1", false))
+}
+
+pub(super) fn accepts_gzip(headers: &HeaderMap) -> bool {
     let mut wildcard = false;
     for value in headers.get_all(header::ACCEPT_ENCODING) {
         for token in value.to_str().unwrap_or_default().split(',') {
             let (encoding, weight) = token.split_once(';').unwrap_or((token, "q=1"));
             let enabled = weight.trim().split_once('=').is_some_and(|(key, value)| {
-                key.eq_ignore_ascii_case("q")
-                    && value.parse::<f32>().is_ok_and(|q| q > 0.0 && q <= 1.0)
+                key.eq_ignore_ascii_case("q") && positive_quality(value)
             });
             if encoding.trim().eq_ignore_ascii_case("gzip") {
                 return enabled;
@@ -130,6 +138,11 @@ mod tests {
             ("*, gzip;q=0", false),
             ("gzip;q=0.0, *", false),
             ("gzip;q=invalid", false),
+            ("gzip;q=1e-1", false),
+            ("gzip;q=0.0001", false),
+            ("gzip;q=1.001", false),
+            ("gzip;q=0.001", true),
+            ("gzip;q=1.000", true),
         ] {
             headers.insert(header::ACCEPT_ENCODING, value.parse().unwrap());
             assert_eq!(accepts_gzip(&headers), expected, "{value}");

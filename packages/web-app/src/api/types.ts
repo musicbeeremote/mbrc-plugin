@@ -15,9 +15,12 @@
  * `erasableSyntaxOnly` rejects it.
  */
 
-import { z } from 'zod'
+import { z } from 'zod/mini'
 
 import { peopleFields } from './credits'
+
+const unknownMode = z.pipe(z.string(), z.transform(() => null))
+const unknownValue = z.pipe(z.string(), z.transform(() => 'unknown' as const))
 
 export const PlayState = {
   Playing: 'playing',
@@ -25,7 +28,10 @@ export const PlayState = {
   Stopped: 'stopped',
   Undefined: 'undefined',
 } as const
-export const PlayStateSchema = z.enum(PlayState).or(z.string().transform(() => PlayState.Undefined))
+export const PlayStateSchema = z.union([
+  z.enum(PlayState),
+  z.pipe(z.string(), z.transform(() => PlayState.Undefined)),
+])
 export type PlayState = z.infer<typeof PlayStateSchema>
 
 export const ShuffleMode = {
@@ -33,7 +39,7 @@ export const ShuffleMode = {
   Shuffle: 'shuffle',
   AutoDj: 'autodj',
 } as const
-export const ShuffleModeSchema = z.enum(ShuffleMode).or(z.string().transform(() => null))
+export const ShuffleModeSchema = z.union([z.enum(ShuffleMode), unknownMode])
 export type ShuffleMode = NonNullable<z.infer<typeof ShuffleModeSchema>>
 
 export const RepeatMode = {
@@ -41,7 +47,7 @@ export const RepeatMode = {
   All: 'all',
   One: 'one',
 } as const
-export const RepeatModeSchema = z.enum(RepeatMode).or(z.string().transform(() => null))
+export const RepeatModeSchema = z.union([z.enum(RepeatMode), unknownMode])
 export type RepeatMode = NonNullable<z.infer<typeof RepeatModeSchema>>
 
 export const LastfmStatus = {
@@ -49,7 +55,7 @@ export const LastfmStatus = {
   Love: 'love',
   Ban: 'ban',
 } as const
-export const LastfmStatusSchema = z.enum(LastfmStatus).or(z.string().transform(() => null))
+export const LastfmStatusSchema = z.union([z.enum(LastfmStatus), unknownMode])
 export type LastfmStatus = NonNullable<z.infer<typeof LastfmStatusSchema>>
 
 /**
@@ -65,6 +71,7 @@ export const PowerAction = {
   Shutdown: 'shutdown',
 } as const
 export const PowerActionSchema = z.enum(PowerAction)
+export const TimerActionSchema = z.union([PowerActionSchema, unknownValue])
 export type PowerAction = z.infer<typeof PowerActionSchema>
 
 /** Note `AddAll` is `add_all`: V6 is snake_case where V4 spelled it `add-all`. */
@@ -82,7 +89,7 @@ export const LyricsType = {
   Plain: 'plain',
   None: 'none',
 } as const
-export const LyricsTypeSchema = z.enum(LyricsType).or(z.string().transform(() => 'unknown' as const))
+export const LyricsTypeSchema = z.union([z.enum(LyricsType), unknownValue])
 export type LyricsType = z.infer<typeof LyricsTypeSchema>
 
 /**
@@ -126,8 +133,8 @@ export type ErrorCode = z.infer<typeof ErrorCodeSchema>
 export const V6ErrorSchema = z.object({
   code: z.union([ErrorCodeSchema, z.string()]),
   message: z.string(),
-  field: z.string().optional(),
-  retry_after_ms: z.number().optional(),
+  field: z.optional(z.string()),
+  retry_after_ms: z.optional(z.number()),
 })
 export type V6Error = z.infer<typeof V6ErrorSchema>
 
@@ -150,20 +157,20 @@ export const TrackSchema = z.object({
   track_no: z.number(),
   disc_no: z.number(),
   genre: z.array(z.string()),
-  composer: z.array(z.string()).default([]),
-  year: z.number().nullable(),
+  composer: z.prefault(peopleFields.composer, []),
+  year: z.nullable(z.number()),
   /** The first release's year; absent from a plugin that predates it. */
-  original_year: z.number().nullable().optional(),
-  duration_ms: z.number().nullable(),
-  rating: z.number().nullable(),
-  date_added: z.string().nullable(),
+  original_year: z.nullish(z.number()),
+  duration_ms: z.nullable(z.number()),
+  rating: z.nullable(z.number()),
+  date_added: z.nullable(z.string()),
   /** Album-level content hash; absent when no cached cover exists. */
-  cover_hash: z.string().optional(),
+  cover_hash: z.optional(z.string()),
 })
 export type Track = z.infer<typeof TrackSchema>
 
 /** A queue entry: a track plus the three indices the queue ops speak in. */
-export const QueueItemSchema = TrackSchema.extend({
+export const QueueItemSchema = z.extend(TrackSchema, {
   /** The absolute storage index. This is the key every mutation takes. */
   order: z.number(),
   /** Display rank within the returned window. */
@@ -179,9 +186,9 @@ export type QueueItem = z.infer<typeof QueueItemSchema>
  * A function rather than a schema constant, because the envelope is generic over
  * its item: `pageSchema(TrackSchema)` is the schema, `Page<Track>` the type.
  */
-export function pageSchema<T extends z.ZodType>(
+export function pageSchema<T extends z.ZodMiniType>(
   item: T,
-): z.ZodObject<{ total: z.ZodNumber; offset: z.ZodNumber; items: z.ZodArray<T> }> {
+): z.ZodMiniObject<{ total: z.ZodMiniNumber; offset: z.ZodMiniNumber; items: z.ZodMiniArray<T> }> {
   return z.object({
     total: z.number(),
     offset: z.number(),
@@ -196,10 +203,10 @@ export interface Page<T> {
 }
 
 /** A queue page also carries the version its `order` values are valid against: opaque, compared for equality. */
-export const QueuePageSchema = pageSchema(QueueItemSchema).extend({
+export const QueuePageSchema = z.extend(pageSchema(QueueItemSchema), {
   version: z.string(),
   /** The run time; absent unless `totals` was asked for. */
-  total_duration_ms: z.number().nullish(),
+  total_duration_ms: z.nullish(z.number()),
 })
 export type QueuePage = z.infer<typeof QueuePageSchema>
 
@@ -213,7 +220,7 @@ export const QueryField = {
 export type QueryField = (typeof QueryField)[keyof typeof QueryField]
 
 /** A playlist entry: a track plus where it sits and where it is shown. */
-export const PlaylistTrackSchema = TrackSchema.extend({
+export const PlaylistTrackSchema = z.extend(TrackSchema, {
   /** Place in the playlist. Absolute, and the key a mutation takes. */
   order: z.number(),
   /** Rank among the rows returned, which a search makes differ from `order`. */
@@ -221,13 +228,13 @@ export const PlaylistTrackSchema = TrackSchema.extend({
 })
 export type PlaylistTrack = z.infer<typeof PlaylistTrackSchema>
 
-export const PlaylistPageSchema = pageSchema(PlaylistTrackSchema).extend({
+export const PlaylistPageSchema = z.extend(pageSchema(PlaylistTrackSchema), {
   name: z.string(),
   version: z.string(),
   /** False for an auto playlist, which is a rule rather than a list. */
   editable: z.boolean(),
   /** Summed over what `total` counts; absent unless `totals` was asked for. */
-  total_duration_ms: z.number().nullish(),
+  total_duration_ms: z.nullish(z.number()),
 })
 export type PlaylistPage = z.infer<typeof PlaylistPageSchema>
 
@@ -245,7 +252,7 @@ export const PodcastSubscriptionSchema = z.object({
   description: z.string(),
   downloaded_count: z.number(),
   episode_count: z.number(),
-  image_hash: z.string().nullish(),
+  image_hash: z.nullish(z.string()),
 })
 export type PodcastSubscription = z.infer<typeof PodcastSubscriptionSchema>
 
@@ -254,9 +261,9 @@ export const PodcastEpisodeSchema = z.object({
   index: z.number(),
   id: z.string(),
   title: z.string(),
-  date: z.string().nullish(),
+  date: z.nullish(z.string()),
   description: z.string(),
-  duration_ms: z.number().nullish(),
+  duration_ms: z.nullish(z.number()),
   is_downloaded: z.boolean(),
   has_been_played: z.boolean(),
   /** Where the episode is now: the feed URL, or a local path once downloaded. */
@@ -275,7 +282,7 @@ export type PlaylistEntry = z.infer<typeof PlaylistEntrySchema>
 
 export const LyricLineSchema = z.object({
   text: z.string(),
-  at_ms: z.number().optional(),
+  at_ms: z.optional(z.number()),
 })
 export type LyricLine = z.infer<typeof LyricLineSchema>
 

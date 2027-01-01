@@ -24,6 +24,7 @@ export default defineConfig({
   // /library/albums would resolve a relative asset against /library/, where the
   // server answers every unknown path with the entry document.
   base: '/',
+  define: { __VUE_I18N_LEGACY_API__: false },
   // Icons compile to inline SVG components at build time, so only the ones
   // actually imported reach the bundle and nothing is fetched at runtime - both
   // of which matter when the bundle is embedded in the DLL behind a
@@ -40,7 +41,7 @@ export default defineConfig({
         for (const { fileName } of Object.values(bundle)) {
           if (!/\.(js|css)$/.test(fileName)) continue
           const path = resolve(dir, fileName)
-          await writeFile(path + '.gz', gzipSync(await readFile(path)))
+          await writeFile(path + '.gz', gzipSync(await readFile(path), { level: 9 }))
         }
       },
     },

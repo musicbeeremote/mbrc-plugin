@@ -125,6 +125,11 @@ Content-Type: application/json
 empty body, which means `{}`. Anything else is 415 with `malformed_frame`: the header
 is what makes a browser ask before sending a request from another site.
 
+When the client accepts gzip, large successful pages from `library_albums`,
+`library_artists`, `library_genres`, `library_tracks` and `now_playing_list` may
+carry `Content-Encoding: gzip`. HTTP clients should decode the content before
+parsing JSON. Socket frames are unchanged.
+
 A failure carries the same V6 error object, with a status chosen to match its code so
 a browser, a proxy and `curl` all read it correctly:
 

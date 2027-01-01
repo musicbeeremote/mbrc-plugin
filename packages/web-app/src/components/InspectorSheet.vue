@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { dateTime, formatDuration } from '../api/display'
@@ -14,7 +14,14 @@ import PanelSheet from './PanelSheet.vue'
 const inspector = useInspectorStore()
 const images = useArtistImagesStore()
 const { t, locale } = useI18n()
-const selected = computed(() => inspector.selection)
+const selected = shallowRef(inspector.selection)
+watch(() => inspector.selection, value => {
+  if (value) selected.value = value
+})
+
+function clearClosedSelection() {
+  if (!inspector.selection) selected.value = null
+}
 const picture = computed(() => selected.value?.kind === 'artist' ? images.imageFor(selected.value.artist) : undefined)
 const track = computed(() => selected.value?.kind === 'track' ? selected.value.track : null)
 const fields = computed(() => {
@@ -36,11 +43,28 @@ const fields = computed(() => {
 
 <template>
   <PanelSheet
-    :open="selected !== null"
+    :open="inspector.selection !== null"
+    :reserve-track-space="selected !== null && selected.kind !== 'artist'"
+    @closed="clearClosedSelection"
     :title="selected?.kind === 'artist' ? t('library.info.picture') : t('library.info.title')"
     @close="inspector.close"
   >
-    <p v-if="selected?.kind === 'loading'" role="status">{{ t('common.state.loading') }}</p>
+    <div v-if="selected?.kind === 'loading'" role="status">
+      <span class="sr-only">{{ t('common.state.loading') }}</span>
+      <div aria-hidden="true" class="space-y-5 motion-safe:animate-pulse">
+        <div class="flex items-center gap-4 rounded-art bg-surface-2/50 p-3">
+          <div class="size-20 shrink-0 rounded-control bg-surface-2" />
+          <div class="flex-1 space-y-3">
+            <div class="h-4 w-4/5 rounded bg-surface-2" />
+            <div class="h-3 w-1/2 rounded bg-surface-2" />
+          </div>
+        </div>
+        <div v-for="i in 5" :key="i" class="grid grid-cols-[36%_1fr] gap-3 py-1">
+          <div class="h-3 w-2/3 rounded bg-surface-2" />
+          <div class="h-3 w-1/2 rounded bg-surface-2" />
+        </div>
+      </div>
+    </div>
     <div v-else-if="selected?.kind === 'unavailable'" role="status" class="space-y-3 text-sm">
       <p>{{ t('library.info.unavailable') }}</p>
       <button class="rounded-control bg-accent px-4 py-2 text-on-accent" @click="inspector.show({ src: selected.src })">

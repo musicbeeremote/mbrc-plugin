@@ -63,10 +63,10 @@ const picker = usePlaylistPicker()
 const seeking = ref(false)
 const seekValue = ref(0)
 
-const missing = ref(false)
+const coverState = ref<'pending' | 'ready' | 'missing'>('pending')
 const requested = computed(() => nowPlayingCoverUrl(player.track?.cover_hash))
-watch(requested, () => { missing.value = false })
-const cover = computed(() => missing.value ? null : requested.value)
+watch(requested, () => { coverState.value = 'pending' })
+const cover = computed(() => coverState.value === 'missing' ? null : requested.value)
 const fallback = computed(() => !cover.value && player.track ? sleeve(player.track) : null)
 
 /**
@@ -207,7 +207,7 @@ const volumeText = computed(() =>
       >
         <button
           ref="artButton"
-          class="flex h-full max-h-80 min-h-40 w-full items-center justify-center transition-transform sm:max-h-96 lg:max-h-128 enabled:hover:scale-[1.02]"
+          class="flex h-full max-h-80 [container-type:size] min-h-40 w-full items-center justify-center transition-transform sm:max-h-96 lg:max-h-128 enabled:hover:scale-[1.02]"
           :disabled="!cover"
           :aria-label="$t('player.art.expand')"
           @click="expanded = true"
@@ -218,14 +218,17 @@ const volumeText = computed(() =>
           <img
             v-if="cover"
             :key="cover"
+            fetchpriority="high"
             :src="cover"
-            @error="missing = true"
+            :class="{ 'size-[min(100cqw,100cqh)] bg-surface-2': coverState === 'pending' }"
+            @load="coverState = 'ready'"
+            @error="coverState = 'missing'"
             alt=""
             class="max-h-full max-w-full rounded-art object-contain shadow-2xl ring-1 ring-outline/20"
           />
           <div
             v-else
-            class="relative flex aspect-square h-full max-h-full max-w-full items-center justify-center overflow-hidden rounded-art bg-surface-2 shadow-2xl ring-1 ring-outline/20"
+            class="relative flex size-[min(100cqw,100cqh)] max-h-full max-w-full items-center justify-center overflow-hidden rounded-art bg-surface-2 shadow-2xl ring-1 ring-outline/20"
           >
             <AlbumArt :item="player.track" generated-only />
           </div>

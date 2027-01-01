@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { z } from 'zod'
+import { z } from 'zod/mini'
 
 import { OpResponseSchemas } from './responses'
 
@@ -10,7 +10,7 @@ const fixtures = import.meta.glob<string>('../../../mbrc-core/tests/golden/v6/*.
 })
 const record = z.object({ request: z.string(), response: z.string() })
 const request = z.object({ op: z.string() })
-const response = z.object({ error: z.unknown().optional(), data: z.unknown().optional() })
+const response = z.object({ error: z.optional(z.unknown()), data: z.optional(z.unknown()) })
 const schemas = new Map(Object.entries(OpResponseSchemas))
 
 function successfulOperations() {

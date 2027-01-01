@@ -52,7 +52,7 @@ const progress = computed(() =>
     <div class="flex items-center gap-3 px-3 py-1.5">
       <!-- The artist line is links of its own, which cannot sit inside the
            button that opens the player, so the cover and title open it. -->
-      <div class="flex min-w-0 flex-1 items-center gap-3">
+      <div class="flex min-h-12 min-w-0 flex-1 items-center gap-3">
         <button
           class="relative size-10 shrink-0 overflow-hidden rounded-control bg-surface-2 text-outline"
           :aria-label="$t('player.open')"
@@ -64,7 +64,7 @@ const progress = computed(() =>
           <button class="block min-h-6 w-full truncate text-left text-sm font-medium" @click="$emit('open')">
             {{ player.track?.title || $t('player.nothingPlaying') }}
           </button>
-          <p class="truncate text-xs/6 text-outline [&_a]:inline-block [&_a]:min-w-6 [&_a]:align-top"><ArtistLinks :track="player.track" /></p>
+          <p class="min-h-6 truncate text-xs/6 text-outline [&_a]:inline-block [&_a]:min-w-6 [&_a]:align-top"><ArtistLinks :track="player.track" /></p>
         </div>
       </div>
       <button

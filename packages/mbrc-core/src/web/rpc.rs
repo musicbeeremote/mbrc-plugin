@@ -6,12 +6,16 @@
 //! [request path](crate::server::request_v6) the socket transports take, which
 //! is why they can never drift.
 
+use std::io::Write;
+
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use serde_json::{Value, json};
 
 use mbrc_wire::v6::ErrorCode;
@@ -157,27 +161,114 @@ pub async fn call(
             label: "http",
             pairing_required: false,
         };
-        request_v6::answer(&op, &data, &caller, &request_v6::Host::of(&state.core))
+        let answer = request_v6::answer(&op, &data, &caller, &request_v6::Host::of(&state.core));
+        respond(&op, &headers, answer)
     })
     .await;
 
     match outcome {
-        Ok(answer) => respond(answer),
+        Ok(response) => response,
         Err(e) => error_response(&V6Error::new(ErrorCode::Internal, e.to_string())),
     }
 }
 
 /// An op's answer as the HTTP response.
-fn respond(answer: Result<Value, V6Error>) -> Response {
+fn respond(op: &str, headers: &HeaderMap, answer: Result<Value, V6Error>) -> Response {
     match answer {
-        Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+        Ok(value)
+            if matches!(
+                op,
+                "library_genres"
+                    | "library_artists"
+                    | "library_albums"
+                    | "library_tracks"
+                    | "now_playing_list"
+            ) =>
+        {
+            page_response(headers, value)
+        }
+        Ok(value) => Json(value).into_response(),
         Err(err) => error_response(&err),
     }
+}
+
+fn gzip_page(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(bytes).ok()?;
+    let compressed = encoder.finish().ok()?;
+    (compressed.len() < bytes.len()).then_some(compressed)
+}
+
+fn page_response(headers: &HeaderMap, value: Value) -> Response {
+    let Ok(bytes) = serde_json::to_vec(&value) else {
+        return Json(value).into_response();
+    };
+    let metadata = [
+        (header::CONTENT_TYPE, "application/json"),
+        (header::VARY, "Accept-Encoding"),
+    ];
+    if bytes.len() >= 4096
+        && super::assets::accepts_gzip(headers)
+        && let Some(encoded) = gzip_page(&bytes)
+    {
+        return (metadata, [(header::CONTENT_ENCODING, "gzip")], encoded).into_response();
+    }
+    (metadata, bytes).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_large_browse_pages_are_compressed_for_gzip_clients() {
+        use std::io::Read;
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT_ENCODING, "gzip".parse().unwrap());
+        let page = json!({"items": vec!["a track"; 800]});
+        for op in [
+            "library_albums",
+            "library_tracks",
+            "library_artists",
+            "library_genres",
+            "now_playing_list",
+        ] {
+            let gzip = respond(op, &headers, Ok(page.clone()));
+            let plain = respond(op, &HeaderMap::new(), Ok(page.clone()));
+            assert_eq!(gzip.headers()[header::CONTENT_ENCODING], "gzip");
+            assert!(!plain.headers().contains_key(header::CONTENT_ENCODING));
+            for response in [&plain, &gzip] {
+                assert_eq!(response.headers()[header::VARY], "Accept-Encoding");
+                assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+            }
+            let bytes = axum::body::to_bytes(gzip.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let mut decoded = Vec::new();
+            flate2::read::GzDecoder::new(bytes.as_ref())
+                .read_to_end(&mut decoded)
+                .unwrap();
+            assert!(bytes.len() < decoded.len());
+            assert_eq!(
+                decoded,
+                axum::body::to_bytes(plain.into_body(), usize::MAX)
+                    .await
+                    .unwrap()
+            );
+            assert_eq!(serde_json::from_slice::<Value>(&decoded).unwrap(), page);
+        }
+        for response in [
+            respond("library_tracks", &headers, Ok(json!({"items": []}))),
+            respond("system_info", &headers, Ok(page.clone())),
+            respond(
+                "library_tracks",
+                &headers,
+                Err(V6Error::new(ErrorCode::Internal, "failed".repeat(900))),
+            ),
+        ] {
+            assert!(!response.headers().contains_key(header::CONTENT_ENCODING));
+        }
+    }
 
     #[test]
     fn json_content_types_are_recognized_with_parameters_and_any_case() {

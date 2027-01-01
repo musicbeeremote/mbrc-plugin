@@ -5,7 +5,7 @@
  * `types.ts`.
  */
 
-import { z } from 'zod'
+import { z } from 'zod/mini'
 
 import { artistImageFields } from './credits'
 
@@ -26,11 +26,11 @@ export const AlbumEntrySchema = z.object({
   album: z.string(),
   artist: z.string(),
   count: z.number(),
-  cover_hash: z.string().optional(),
+  cover_hash: z.optional(z.string()),
   /** Derived from the album's tracks; absent when none of them carry a year. */
-  year: z.number().optional(),
+  year: z.optional(z.number()),
   /** The earliest original year its tracks carry, absent when none do. */
-  original_year: z.number().optional(),
+  original_year: z.optional(z.number()),
 })
 export type AlbumEntry = z.infer<typeof AlbumEntrySchema>
 

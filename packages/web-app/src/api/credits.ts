@@ -1,14 +1,14 @@
-import { z } from 'zod'
+import { z } from 'zod/mini'
 
 export const artistImageFields = {
-  image_hash: z.string().optional(),
-  image_source: z.string().optional(),
-  image_credit: z.object({
+  image_hash: z.optional(z.string()),
+  image_source: z.optional(z.string()),
+  image_credit: z.optional(z.object({
     author: z.string(),
     license: z.string(),
     license_url: z.string(),
     page_url: z.string(),
-  }).optional(),
+  })),
 }
 
 /** One credited name on a track. List pages leave out performers. */
@@ -17,7 +17,7 @@ export const CreditSchema = z.object({
   role: z.string(),
   ...artistImageFields,
   /** A performer's instrument or part. */
-  detail: z.string().optional(),
+  detail: z.optional(z.string()),
 })
 export type Credit = z.infer<typeof CreditSchema>
 

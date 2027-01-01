@@ -13,6 +13,39 @@ const STATUS = {
   stop_after_current: false,
 }
 
+describe('folder page validation', () => {
+  const page = {
+    total: 1,
+    offset: 0,
+    breadcrumbs: [{ folder_id: null, name: 'Root' }],
+    version: 'v1',
+    folder_count: 0,
+    items: [{ kind: 'future' }],
+  }
+
+  it('skips unknown kinds without accepting malformed tracks or folders', () => {
+    expect(parseResponse('library_folder', page).items).toStrictEqual([null])
+
+    for (const kind of ['folder', 'track', 1]) {
+      expect(() => parseResponse('library_folder', { ...page, items: [{ kind }] })).toThrow(OpError)
+    }
+  })
+
+  it('rejects invalid counts, empty identifiers and missing breadcrumbs', () => {
+    const invalid = [
+      { folder_count: -1 },
+      { folder_count: 0.5 },
+      { version: '' },
+      { library_id: '' },
+      { breadcrumbs: [] },
+    ]
+
+    for (const fields of invalid) {
+      expect(() => parseResponse('library_folder', { ...page, ...fields })).toThrow(OpError)
+    }
+  })
+})
+
 describe('parsing an op response', () => {
   it('keeps library cursors and attribution on image updates and artist pages', () => {
     const artist = {
@@ -190,6 +223,15 @@ describe('a stream playing', () => {
     rating: null,
     date_added: null,
   }
+
+  it('defaults missing composers but rejects malformed credits', () => {
+    const legacy = { ...stream, composer: undefined, original_year: undefined }
+
+    expect(parseResponse('track_get', legacy).composer).toStrictEqual([])
+    expect(parseResponse('track_get', { ...stream, composer: ['Composer'] }).composer).toStrictEqual(['Composer'])
+    expect(() => parseResponse('track_get', { ...stream, composer: null })).toThrow(OpError)
+    expect(() => parseResponse('track_get', { ...stream, composer: [42] })).toThrow(OpError)
+  })
 
   it('is a now-playing state with a track and no duration', () => {
     const state = OpResponseSchemas.now_playing_state.parse({

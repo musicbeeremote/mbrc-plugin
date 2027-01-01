@@ -69,6 +69,7 @@ export function useCoverAccent(cover: Ref<string | null>, fallback: Ref<Accent |
       }
       const image = new Image()
       image.decoding = 'async'
+      image.fetchPriority = 'high'
       image.addEventListener('load', () => {
         if (generation === current) apply(sample(image))
       })

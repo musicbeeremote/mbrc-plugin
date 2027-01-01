@@ -302,7 +302,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
       >
         {{ $t('queue.view.upNext') }}
       </button>
-      <span class="order-last basis-full text-xs text-outline sm:order-none sm:ml-auto sm:basis-auto">{{
+      <span class="order-last min-h-lh basis-full text-xs text-outline sm:order-none sm:ml-auto sm:basis-auto">{{
         summary
       }}</span>
       <div class="ml-auto flex items-center gap-2 sm:ml-0">
