@@ -1,4 +1,20 @@
 {
+  "info": {
+    "title": "Track details",
+    "forTrack": "Track details for {title}",
+    "picture": "Artist photo",
+    "source": "Photo and license",
+    "unavailable": "MusicBee could not load details for this track. It may be outside the library.",
+    "removed": "This photo is no longer available.",
+    "disc": "Disc",
+    "track": "Track",
+    "original": "Original year",
+    "genre": "Genre",
+    "composer": "Composer",
+    "rating": "Rating",
+    "added": "Added",
+    "credits": "Credits"
+  },
   "tab": {
     "genres": "Genres",
     "artists": "Artists",
@@ -12,7 +28,9 @@
     "clear": "Clear search",
     "empty": "Nothing matches \"{query}\""
   },
-  "empty": "Nothing here",
+  "empty": "Nothing here yet",
+  "emptyFolder": "This folder is empty",
+  "allFolders": "Browse all folders",
   "untitled": "Untitled track",
   "action": {
     "queue": "Queue {title}",
@@ -20,7 +38,7 @@
     "recursive": "Queue including subfolders",
     "playAll": "Play all",
     "shuffleAll": "Shuffle all",
-    "more": "Queue options for {title}",
+    "more": "Options for {title}",
     "now": "Play now",
     "next": "Play next",
     "last": "Add to queue",

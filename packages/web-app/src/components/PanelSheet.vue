@@ -88,7 +88,7 @@ onBeforeUnmount(() => {
 <template>
   <dialog
     ref="dialog"
-    class="sheet m-0 mt-auto max-h-[85dvh] w-full max-w-none rounded-t-panel border-0 bg-surface p-0 text-ink sm:m-auto sm:max-h-[80dvh] sm:w-[34rem] sm:rounded-panel"
+    class="sheet m-0 shadow-2xl mt-auto max-h-[85dvh] w-full max-w-none rounded-t-panel border-0 bg-surface p-0 text-ink sm:m-auto sm:max-h-[80dvh] sm:w-[34rem] sm:rounded-panel"
     :aria-labelledby="titleId"
     @close="onClose"
     @click="onBackdropClick"
@@ -104,9 +104,9 @@ onBeforeUnmount(() => {
         @pointerup="swipe.end"
         @pointercancel="swipe.end"
       >
-        <h2 :id="titleId" class="truncate text-sm font-semibold">{{ title }}</h2>
+        <h2 :id="titleId" class="truncate text-base font-semibold tracking-tight">{{ title }}</h2>
         <button
-          class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
+          class="tap-target rounded-full bg-surface-2 p-2 text-ink-soft transition-colors hover:text-ink"
           :aria-label="$t('common.action.close')"
           @click="emit('close')"
         >

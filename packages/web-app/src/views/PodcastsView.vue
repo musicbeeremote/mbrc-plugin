@@ -111,7 +111,7 @@ function published(episode: PodcastEpisode): string {
     </div>
 
     <!-- The subscriptions, as the art the reader recognises them by. -->
-    <div v-if="openId === undefined" class="flex-1 overflow-y-auto">
+    <div v-if="openId === undefined" class="flex flex-1 flex-col overflow-y-auto [&>ul]:shrink-0 [&>ul:empty]:hidden">
       <!-- MusicBee's own views, which are lists rather than shows. -->
       <div v-if="views.length > 0" class="flex flex-wrap gap-2 px-3 pt-3">
         <button
@@ -126,7 +126,7 @@ function published(episode: PodcastEpisode): string {
         </button>
       </div>
 
-      <ul class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 lg:grid-cols-4">
+      <ul class="album-grid grid gap-x-4 gap-y-6 p-4">
         <li v-for="subscription in feeds" :key="subscription.id">
           <button
             class="w-full text-left transition-opacity hover:opacity-80"
@@ -144,8 +144,8 @@ function published(episode: PodcastEpisode): string {
                 <IconPodcast class="size-8" />
               </div>
             </div>
-            <p class="mt-2 truncate text-sm font-medium">{{ subscription.title }}</p>
-            <p class="truncate text-2xs text-outline">
+            <p class="mt-2 truncate text-sm font-semibold tracking-tight">{{ subscription.title }}</p>
+            <p class="truncate text-xs text-ink-soft">
               {{
                 [
                   $t('podcasts.episodeCount', subscription.episode_count),
@@ -179,7 +179,7 @@ function published(episode: PodcastEpisode): string {
     </div>
 
     <!-- One subscription's episodes, newest first as MusicBee orders them. -->
-    <div v-else class="flex-1 overflow-y-auto">
+    <div v-else class="flex flex-1 flex-col overflow-y-auto [&>ul]:shrink-0 [&>ul:empty]:hidden">
       <ul>
         <li v-for="episode in podcast.episodes" :key="episode.index">
           <div

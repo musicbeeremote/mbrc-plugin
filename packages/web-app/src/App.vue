@@ -17,6 +17,8 @@ import { client } from './api/client'
 import { WireEvent } from './api/ops'
 import { mustPair, readPairStatus } from './api/pairing'
 import { Capability, Role } from './api/permissions'
+import { useInspectorStore } from './stores/inspector'
+import InspectorSheet from './components/InspectorSheet.vue'
 import AddToPlaylistSheet from './components/AddToPlaylistSheet.vue'
 import NowPlayingBar from './components/NowPlayingBar.vue'
 import SettingsMenu from './components/SettingsMenu.vue'
@@ -237,6 +239,7 @@ let bound = false
 
 function bind() {
   bound = true
+  useInspectorStore().bind()
   player.bind()
   queue.bind()
   library.bind()
@@ -367,14 +370,14 @@ function onPaired() {
       <!-- Wide: a persistent nav rail instead of the bottom bar. -->
       <nav
         v-if="isWide"
-        class="flex w-44 shrink-0 flex-col gap-1 border-r border-surface-2 p-3"
+        class="flex w-20 shrink-0 flex-col gap-2 border-r border-surface-2 p-2 lg:w-44 lg:p-3"
         :aria-label="$t('common.nav.label')"
       >
         <RouterLink
           v-for="entry in tabs"
           :key="entry.id"
           :to="entry.to"
-          class="flex items-center gap-3 rounded-control px-3 py-2 text-left text-sm transition-colors"
+          class="flex flex-col items-center gap-1 rounded-control py-2 text-2xs transition-colors lg:flex-row lg:gap-3 lg:px-3 lg:text-sm"
           :class="
             tab === entry.id
               ? 'bg-accent-soft text-accent font-medium'
@@ -440,7 +443,7 @@ function onPaired() {
           v-for="entry in barTabs"
           :key="entry.id"
           :to="entry.to"
-          class="flex min-w-0 flex-1 flex-col items-center gap-1 py-2 text-2xs transition-colors"
+          class="mobile-tab flex min-w-0 flex-1 flex-col items-center gap-1 py-2 text-2xs font-medium transition-colors"
           :class="tab === entry.id ? 'text-accent' : 'text-outline'"
           :aria-current="tab === entry.id ? 'page' : undefined"
         >
@@ -452,6 +455,7 @@ function onPaired() {
       <SettingsMenu variant="bar" :places="moreTabs" :current="tab" />
     </nav>
 
+    <InspectorSheet />
     <AddToPlaylistSheet />
 
     <p class="sr-only" role="status">{{ announcement }}</p>

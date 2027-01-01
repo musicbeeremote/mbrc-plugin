@@ -10,8 +10,9 @@ import { client } from '../api/client'
 import { Op, WireEvent } from '../api/ops'
 import type { FolderScope } from '../api/ops'
 import { QueueMode } from '../api/types'
-import { coverUrl, formatDuration } from '../api/display'
-import CoverPlaceholder from '../components/CoverPlaceholder.vue'
+import { formatDuration } from '../api/display'
+import EmptyState from '../components/EmptyState.vue'
+import AlbumArt from '../components/AlbumArt.vue'
 import QueueMenu from '../components/QueueMenu.vue'
 import { useLazyRows } from '../composables/useLazyRows'
 import { noteQueued } from '../composables/queuedNotice'
@@ -112,22 +113,21 @@ onBeforeUnmount(() => {
       <span class="text-accent">{{ $t(`library.action.${scope}`) }}</span>
     </QueueMenu>
   </div>
-  <div v-bind="containerProps" class="min-h-0 flex-1">
+  <div v-show="items.length > 0" v-bind="containerProps" class="min-h-0 flex-1">
     <div v-bind="wrapperProps" role="list">
       <div v-for="{ data, index } in list" :key="index" role="listitem" class="flex h-15 items-center gap-3 border-b border-surface-2 pl-3">
         <button
           v-if="data.kind === 'folder'"
-          class="flex h-full w-full items-center gap-3 pr-3 text-left text-sm hover:text-accent"
+          class="flex h-full w-full items-center gap-3 pr-3 text-left text-sm font-medium transition-colors hover:text-accent"
           @click="router.push(folderRoute(data.folder_id))"
         >
-          <IconFolder class="size-10 shrink-0 p-1.5 text-accent" />
+          <IconFolder class="size-10 shrink-0 rounded-control bg-accent-soft p-2 text-accent" />
           <span class="flex-1 truncate">{{ data.name }}</span>
           <IconRight class="size-4 text-outline" />
         </button>
         <template v-else>
           <div class="relative size-10 shrink-0 overflow-hidden rounded-control bg-surface-2">
-            <img v-if="data.track.cover_hash" :src="coverUrl(data.track.cover_hash) ?? undefined" alt="" class="size-full object-cover" loading="lazy" />
-            <CoverPlaceholder v-else :name="data.track.artist_display" />
+            <AlbumArt :item="data.track" />
           </div>
           <button
             class="min-w-0 flex-1 text-left"
@@ -135,11 +135,12 @@ onBeforeUnmount(() => {
             :disabled="!permissions.canQueue(QueueMode.Now, 1)"
             @click="select(data.track.src, QueueMode.Now)"
           >
-            <span class="block truncate text-sm">{{ data.track.title || $t('library.untitled') }}</span>
+            <span class="block truncate text-sm font-medium">{{ data.track.title || $t('library.untitled') }}</span>
             <span class="block truncate text-xs text-outline">{{ data.track.artist_display || $t('common.unknown.artist') }} · {{ data.track.album || $t('common.unknown.album') }}</span>
           </button>
           <span class="text-2xs tabular-nums text-outline">{{ formatDuration(data.track.duration_ms) }}</span>
           <QueueMenu
+            :inspect="{ src: data.track.src }"
             :label="$t('library.action.more', { title: data.track.title })"
             :tracks="trackOrLevel"
             :modes="canQueue ? undefined : modes"
@@ -156,5 +157,9 @@ onBeforeUnmount(() => {
     {{ $t('library.failed', { reason: failure }) }}
     <button class="p-2 text-accent" @click="folders.load()">{{ $t('common.retry') }}</button>
   </p>
-  <p v-else-if="!items.length" class="p-3 text-center text-sm">{{ $t('library.empty') }}</p>
+  <EmptyState v-else-if="!items.length" :icon="IconFolder" :title="$t('library.emptyFolder')">
+    <button v-if="folderId" class="empty-action" @click="router.push(folderRoute())">
+      {{ $t('library.allFolders') }}
+    </button>
+  </EmptyState>
 </template>

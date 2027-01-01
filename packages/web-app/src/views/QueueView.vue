@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import IconInfo from '~icons/lucide/info'
 import IconCheck from '~icons/lucide/check'
 import IconGrip from '~icons/lucide/grip-vertical'
 import IconListChecks from '~icons/lucide/list-checks'
 import IconListPlus from '~icons/lucide/list-plus'
 import IconLocate from '~icons/lucide/locate-fixed'
+import IconNoResults from '~icons/lucide/search-x'
 import IconQueue from '~icons/lucide/list-music'
 import IconSearch from '~icons/lucide/search'
 import IconTrash from '~icons/lucide/trash-2'
 import IconX from '~icons/lucide/x'
 
-import { coverUrl, formatDuration, trackLabel } from '../api/display'
+import { formatDuration, trackLabel } from '../api/display'
 import { Capability } from '../api/permissions'
 import { ShuffleMode } from '../api/types'
-import CoverPlaceholder from '../components/CoverPlaceholder.vue'
+import AlbumArt from '../components/AlbumArt.vue'
+import { useSearchField } from '../composables/useSearchField'
 import EmptyState from '../components/EmptyState.vue'
 import PlayingIndicator from '../components/PlayingIndicator.vue'
 import { heardRows } from '../composables/queueHeard'
@@ -29,9 +32,11 @@ import { useDragSort } from '../composables/useDragSort'
 import { useLazyRows } from '../composables/useLazyRows'
 import { usePlayerStore } from '../stores/player'
 import { usePlaylistPicker } from '../stores/playlistPicker'
+import { useInspectorStore } from '../stores/inspector'
 import { useQueueStore } from '../stores/queue'
 import { usePermissionsStore } from '../stores/permissions'
 
+const inspector = useInspectorStore()
 const queue = useQueueStore()
 const permissions = usePermissionsStore()
 const player = usePlayerStore()
@@ -44,7 +49,7 @@ const runTime = useRunTime()
  * A search reads the rest of the queue first: filtering the rows that happen to
  * be paged in answers with the looked-for track missing and no way to say why.
  */
-const term = ref('')
+const { term, clearSearch } = useSearchField()
 
 watch(term, (value) => {
   if (value !== '') void queue.loadAll()
@@ -126,7 +131,7 @@ const playing = computed(() => playingRow(rows.value, player.listOrder, player.t
  * walk of the whole queue.
  */
 const heard = computed(() =>
-  heardRows(rows.value, player.track?.src, player.shuffle !== ShuffleMode.Off),
+  heardRows(rows.value, player.shuffle === null ? undefined : player.track?.src, player.shuffle !== ShuffleMode.Off),
 )
 
 /** Uniform, because both the virtual list and the drag maths need it to be. */
@@ -274,7 +279,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
          the view switch has to wrap inside the row. -->
     <div v-else class="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-surface-2 p-3">
       <button
-        class="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-sm"
+        class="shrink-0 rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors"
         :class="
           queue.upNext
             ? 'bg-surface-2'
@@ -286,7 +291,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         {{ $t('queue.view.full') }}
       </button>
       <button
-        class="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-sm"
+        class="shrink-0 rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors"
         :class="
           queue.upNext
             ? 'bg-accent text-on-accent'
@@ -349,6 +354,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
     <div class="relative border-b border-surface-2 px-3 py-2">
       <IconSearch class="pointer-events-none absolute top-1/2 left-5 size-4 -translate-y-1/2 text-outline" />
       <input
+        ref="searchInput"
         id="queue-search"
         v-model="term"
         name="queue-search"
@@ -361,7 +367,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         v-if="term !== ''"
         class="tap-target absolute top-1/2 right-4 -translate-y-1/2 rounded-control p-1 text-outline transition-colors hover:text-ink"
         :aria-label="$t('queue.search.clear')"
-        @click="term = ''"
+        @click="clearSearch"
       >
         <IconX class="size-4" />
       </button>
@@ -439,14 +445,7 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
         <div
           class="relative size-10 shrink-0 overflow-hidden rounded-control bg-surface-2 @max-[14rem]:hidden"
         >
-          <img
-            v-if="coverUrl(item.cover_hash)"
-            :src="coverUrl(item.cover_hash) ?? undefined"
-            alt=""
-            loading="lazy"
-            class="h-full w-full object-cover"
-          />
-          <CoverPlaceholder v-else :name="item.artist_display" />
+          <AlbumArt :item="item" />
           <div
             v-if="index === playing"
             class="absolute inset-0 grid place-items-center bg-surface/90"
@@ -474,6 +473,14 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
           {{ formatDuration(item.duration_ms) }}
         </span>
         <button
+          v-if="!selection.active.value && item.src"
+          class="tap-target p-2 text-outline transition-colors hover:text-accent"
+          :aria-label="$t('library.info.forTrack', { title: item.title })"
+          @click.stop="inspector.show({ src: item.src })"
+        >
+          <IconInfo class="size-4" />
+        </button>
+        <button
           v-if="!selection.active.value && permissions.can(Capability.QueueEdit)"
           class="tap-target p-2 text-outline transition-colors hover:text-danger"
           :aria-label="$t('queue.action.remove', { title: item.title })"
@@ -490,10 +497,16 @@ const setSize = computed(() => (term.value === '' ? queue.total : rows.value.len
     <!-- A search that matches nothing is not an empty queue, and neither is a
          queue never read: saying so would send someone looking for tracks that are there. -->
     <EmptyState
-      v-if="queue.loaded && !queue.loading && rows.length === 0"
-      :icon="IconQueue"
-      :title="term === '' ? $t('queue.empty') : $t('queue.search.none', { term })"
-      :hint="term === '' ? $t('queue.emptyHint') : undefined"
-    />
+      v-if="queue.loaded && !queue.loading && !queue.failedRead && rows.length === 0"
+      :icon="term ? IconNoResults : IconQueue"
+      :title="term ? $t('queue.search.none', { term }) : $t(queue.upNext ? 'queue.noUpcoming' : 'queue.empty')"
+      :hint="!term && !queue.upNext ? $t('queue.emptyHint') : undefined"
+    >
+      <button v-if="term" class="empty-action" @click="clearSearch">{{ $t('queue.search.clear') }}</button>
+      <button v-else-if="queue.upNext" class="empty-action" @click="queue.setView(false)">
+        {{ $t('queue.view.full') }}
+      </button>
+      <RouterLink v-else class="empty-action" to="/library">{{ $t('queue.browse') }}</RouterLink>
+    </EmptyState>
   </div>
 </template>

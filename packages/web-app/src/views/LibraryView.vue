@@ -16,12 +16,15 @@ import FolderView from './FolderView.vue'
 import { Op } from '../api/ops'
 import type { LibraryScope } from '../api/ops'
 import type { AlbumEntry } from '../api/browse'
-import { coverUrl, formatDuration, trackLabel } from '../api/display'
+import { formatDuration, trackLabel } from '../api/display'
 import { Capability } from '../api/permissions'
 import { QueueMode } from '../api/types'
+import AlbumGrid from '../components/AlbumGrid.vue'
 import AlbumTile from '../components/AlbumTile.vue'
 import ArtistPicture from '../components/ArtistPicture.vue'
+import AlbumArt from '../components/AlbumArt.vue'
 import CoverPlaceholder from '../components/CoverPlaceholder.vue'
+import { useSearchField } from '../composables/useSearchField'
 import EmptyState from '../components/EmptyState.vue'
 import PlayingIndicator from '../components/PlayingIndicator.vue'
 import QueueMenu from '../components/QueueMenu.vue'
@@ -100,7 +103,7 @@ function goTo(level: LibraryLevel, add: LibraryScope = {}) {
  * it. It also beats the artist in scope, which is who was browsed through
  * rather than who the record is filed under.
  */
-function albumScope(entry: AlbumEntry): LibraryScope {
+function albumScope(entry: AlbumEntry) {
   return { album: entry.album, artist: entry.artist }
 }
 
@@ -170,7 +173,8 @@ function sortLabel(field: string) {
  */
 const SEARCH_DEBOUNCE_MS = 250
 
-const term = ref('')
+const { term, clearSearch } = useSearchField()
+
 let debounce: number | undefined = undefined
 
 watch(
@@ -303,7 +307,7 @@ const onGridScroll = useGridPaging({
       <button
         v-for="entry in TABS"
         :key="entry"
-        class="flex-1 border-b-2 px-2 py-2.5 text-xs font-medium transition-colors"
+        class="flex-1 border-b-2 px-2 py-3 text-xs font-medium transition-colors hover:bg-surface-2/40"
         :class="
           !folders && tab === entry
             ? 'border-accent text-accent'
@@ -316,7 +320,7 @@ const onGridScroll = useGridPaging({
       </button>
       <button
         v-if="supported"
-        class="flex-1 border-b-2 px-2 py-2.5 text-xs font-medium transition-colors"
+        class="flex-1 border-b-2 px-2 py-3 text-xs font-medium transition-colors hover:bg-surface-2/40"
         :class="folders ? 'border-accent text-accent' : 'border-transparent text-outline hover:text-ink'"
         :aria-current="folders ? 'page' : undefined"
         @click="router.push(folderRoute())"
@@ -333,7 +337,7 @@ const onGridScroll = useGridPaging({
       <p v-else class="loading-pill" role="status">{{ $t('common.state.loading') }}</p>
     </template>
     <template v-else>
-    <div class="flex flex-wrap items-center gap-2 border-b border-surface-2 p-3">
+    <div class="flex flex-wrap items-center gap-2 px-4 pt-3 pb-1">
       <button
         v-if="up"
         class="tap-target -ml-1 rounded-control p-1 text-accent transition-colors"
@@ -346,6 +350,7 @@ const onGridScroll = useGridPaging({
       <div class="relative min-w-24 flex-1">
         <IconSearch class="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-outline" />
         <input
+          ref="searchInput"
           id="library-search"
           v-model="term"
           name="library-search"
@@ -358,7 +363,7 @@ const onGridScroll = useGridPaging({
           v-if="term !== ''"
           class="tap-target absolute top-1/2 right-1 -translate-y-1/2 rounded-control p-1 text-outline transition-colors hover:text-ink"
           :aria-label="$t('library.search.clear')"
-          @click="term = ''"
+          @click="clearSearch"
         >
           <IconClear class="size-4" />
         </button>
@@ -405,10 +410,10 @@ const onGridScroll = useGridPaging({
       </button>
     </div>
 
-    <div class="flex items-baseline gap-2 px-3 py-2 text-2xs text-outline">
-      <span class="truncate">{{ heading }}</span>
+    <div class="flex items-center gap-2 px-4 pt-3 pb-2 text-xs text-ink-soft">
+      <span class="truncate text-sm font-semibold tracking-tight text-ink">{{ heading }}</span>
       <span v-if="albumDetail" class="min-w-0 truncate opacity-70">{{ albumDetail }}</span>
-      <span class="ml-auto shrink-0 tabular-nums">{{ library.total }}</span>
+      <span class="ml-auto shrink-0 rounded-full bg-surface-2 px-2 py-0.5 font-medium tabular-nums">{{ library.total }}</span>
     </div>
 
     <TrackColumns
@@ -426,21 +431,17 @@ const onGridScroll = useGridPaging({
       class="flex-1 overflow-y-auto"
       @scroll="onGridScroll"
     >
-      <ul class="grid grid-cols-2 gap-x-4 gap-y-5 p-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
-        <li v-for="entry in library.albums" :key="`${entry.artist}/${entry.album}`">
-          <!-- The year is derived from the album's tracks, so an album whose
-               tags carry no year simply has none to show. -->
-          <AlbumTile
-            :entry="entry"
-            :label="$t('library.action.more', { title: entry.album })"
-            playlist
-            :detail="albumYear(entry, activeSort)"
-            @open="openAlbum(entry)"
-            @select="(mode) => queueScope(albumScope(entry), mode)"
-            @playlist="picker.show({ ...library.scope, ...albumScope(entry) })"
-          />
-        </li>
-      </ul>
+      <AlbumGrid v-slot="{ entry }" :albums="library.albums">
+        <AlbumTile
+          :entry="entry"
+          :label="$t('library.action.more', { title: entry.album })"
+          playlist
+          :detail="albumYear(entry, activeSort)"
+          @open="openAlbum(entry)"
+          @select="(mode) => queueScope(albumScope(entry), mode)"
+          @playlist="picker.show({ ...library.scope, ...albumScope(entry) })"
+        />
+      </AlbumGrid>
     </div>
 
     <div v-else v-show="library.total > 0" v-bind="containerProps" class="flex-1">
@@ -499,6 +500,7 @@ const onGridScroll = useGridPaging({
             </button>
             <span class="text-2xs tabular-nums text-outline">{{ row.data.count }}</span>
             <QueueMenu
+              :inspect="artistImages.hashFor(row.data.artist) ? { artist: row.data.artist } : undefined"
               :label="$t('library.action.more', { title: row.data.artist })"
               :ref="(el) => (rowMenus[row.index] = el as InstanceType<typeof QueueMenu>)"
               playlist
@@ -514,14 +516,7 @@ const onGridScroll = useGridPaging({
             <div
               class="relative ml-3 size-10 shrink-0 overflow-hidden rounded-control bg-surface-2 @max-[14rem]:hidden"
             >
-              <img
-                v-if="coverUrl(row.data.cover_hash)"
-                :src="coverUrl(row.data.cover_hash) ?? undefined"
-                alt=""
-                loading="lazy"
-                class="h-full w-full object-cover"
-              />
-              <CoverPlaceholder v-else :name="row.data.artist_display" />
+              <AlbumArt :item="row.data" />
               <div
                 v-if="row.data.src === player.track?.src"
                 class="absolute inset-0 grid place-items-center bg-surface/90"
@@ -538,7 +533,7 @@ const onGridScroll = useGridPaging({
               @click="queueTrack(row.data.src, QueueMode.Now)"
             >
               <span
-                class="min-w-0 truncate text-sm/tight"
+                class="block min-w-0 truncate text-sm/tight font-medium"
                 :class="{ 'font-semibold text-accent': row.data.src === player.track?.src }"
               >
                 <!-- The number is where a track sits, not what it is called, so
@@ -560,7 +555,7 @@ const onGridScroll = useGridPaging({
                 </span>
               </template>
 
-              <span v-else class="mt-0.5 block truncate text-2xs/tight text-outline">
+              <span v-else class="mt-0.5 block truncate text-xs/tight text-ink-soft">
                 {{ row.data.artist_display || $t('common.unknown.artist') }} &middot;
                 {{ row.data.album || $t('common.unknown.album') }}
               </span>
@@ -572,6 +567,7 @@ const onGridScroll = useGridPaging({
               {{ formatDuration(row.data.duration_ms) }}
             </span>
             <QueueMenu
+              :inspect="{ src: row.data.src }"
               :label="$t('library.action.more', { title: row.data.title })"
               :ref="(el) => (rowMenus[row.index] = el as InstanceType<typeof QueueMenu>)"
               playlist
@@ -601,7 +597,14 @@ const onGridScroll = useGridPaging({
           : $t('library.search.empty', { query: library.query })
       "
       :hint="hintKey ? $t(hintKey) : undefined"
-    />
+    >
+      <button v-if="library.query" class="empty-action" @click="clearSearch">
+        {{ $t('library.search.clear') }}
+      </button>
+      <button v-else-if="up" class="empty-action" @click="goUp">
+        {{ $t('common.action.back') }}
+      </button>
+    </EmptyState>
 
     <p v-if="library.loading" class="loading-pill" role="status">
       {{ $t('common.state.loading') }}
