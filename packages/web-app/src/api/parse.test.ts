@@ -14,6 +14,35 @@ const STATUS = {
 }
 
 describe('parsing an op response', () => {
+  it('keeps library cursors and attribution on image updates and artist pages', () => {
+    const artist = {
+      artist: 'Example',
+      image_hash: 'abc',
+      image_source: 'commons',
+      image_credit: { author: 'A', license: 'CC', license_url: '', page_url: 'https://example.org' },
+    }
+    const page = { total: 1, offset: 0, items: [{ ...artist, count: 2 }] }
+
+    expect(EventPayloadSchemas.library_changed.parse({ head: 'next' })).toStrictEqual({ head: 'next' })
+    expect(EventPayloadSchemas.library_artist_image_updated.parse(artist)).toStrictEqual(artist)
+    expect(parseResponse('library_artists', page)).toStrictEqual(page)
+  })
+
+  it('keeps status and events usable with future playback modes', () => {
+    const future = { ...STATUS, play_state: 'buffering', shuffle: 'smart', repeat: 'range' }
+
+    expect(parseResponse('player_status', future)).toStrictEqual({
+      ...STATUS, play_state: 'undefined', shuffle: null, repeat: null,
+    })
+    expect(EventPayloadSchemas.shuffle_changed.parse(future)).toStrictEqual({ shuffle: null })
+    expect(EventPayloadSchemas.repeat_changed.parse(future)).toStrictEqual({ repeat: null })
+    expect(EventPayloadSchemas.play_state_changed.parse(future)).toStrictEqual({ play_state: 'undefined' })
+
+    for (const key of ['play_state', 'shuffle', 'repeat']) {
+      expect(() => parseResponse('player_status', { ...STATUS, [key]: 42 })).toThrow(OpError)
+    }
+  })
+
   it('returns the payload when it is the shape the op promises', () => {
     expect(parseResponse('player_status', STATUS)).toStrictEqual(STATUS)
   })
@@ -97,10 +126,11 @@ describe('parsing the auto-shutdown status', () => {
     )
   })
 
-  it('refuses an action this build cannot offer or cancel', () => {
-    expect(() =>
-      parseResponse('system_auto_shutdown', { ...TIMER, action: 'reboot', power_allowed: true }),
-    ).toThrow(OpError)
+  it('distinguishes an unsupported action from an inactive timer', () => {
+    const status = parseResponse('system_auto_shutdown', { ...TIMER, action: 'reboot', power_allowed: true })
+
+    expect(status.action).toBe('unknown')
+    expect(status.remaining_ms).toBe(TIMER.remaining_ms)
   })
 
   it('reads the event, which leaves the power grant out', () => {

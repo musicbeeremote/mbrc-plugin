@@ -25,7 +25,7 @@ export const PlayState = {
   Stopped: 'stopped',
   Undefined: 'undefined',
 } as const
-export const PlayStateSchema = z.enum(PlayState)
+export const PlayStateSchema = z.enum(PlayState).or(z.string().transform(() => PlayState.Undefined))
 export type PlayState = z.infer<typeof PlayStateSchema>
 
 export const ShuffleMode = {
@@ -33,24 +33,24 @@ export const ShuffleMode = {
   Shuffle: 'shuffle',
   AutoDj: 'autodj',
 } as const
-export const ShuffleModeSchema = z.enum(ShuffleMode)
-export type ShuffleMode = z.infer<typeof ShuffleModeSchema>
+export const ShuffleModeSchema = z.enum(ShuffleMode).or(z.string().transform(() => null))
+export type ShuffleMode = NonNullable<z.infer<typeof ShuffleModeSchema>>
 
 export const RepeatMode = {
   None: 'none',
   All: 'all',
   One: 'one',
 } as const
-export const RepeatModeSchema = z.enum(RepeatMode)
-export type RepeatMode = z.infer<typeof RepeatModeSchema>
+export const RepeatModeSchema = z.enum(RepeatMode).or(z.string().transform(() => null))
+export type RepeatMode = NonNullable<z.infer<typeof RepeatModeSchema>>
 
 export const LastfmStatus = {
   Normal: 'normal',
   Love: 'love',
   Ban: 'ban',
 } as const
-export const LastfmStatusSchema = z.enum(LastfmStatus)
-export type LastfmStatus = z.infer<typeof LastfmStatusSchema>
+export const LastfmStatusSchema = z.enum(LastfmStatus).or(z.string().transform(() => null))
+export type LastfmStatus = NonNullable<z.infer<typeof LastfmStatusSchema>>
 
 /**
  * What the auto-shutdown timer does when it runs out.
@@ -82,7 +82,7 @@ export const LyricsType = {
   Plain: 'plain',
   None: 'none',
 } as const
-export const LyricsTypeSchema = z.enum(LyricsType)
+export const LyricsTypeSchema = z.enum(LyricsType).or(z.string().transform(() => 'unknown' as const))
 export type LyricsType = z.infer<typeof LyricsTypeSchema>
 
 /**
@@ -221,13 +221,6 @@ export const PlaylistTrackSchema = TrackSchema.extend({
 })
 export type PlaylistTrack = z.infer<typeof PlaylistTrackSchema>
 
-/**
- * A playlist page carries the playlist's own name and a version.
- *
- * The version is a string where the queue's is a number: it is a 64-bit hash of
- * the ordered paths, which no JavaScript number can hold exactly. Opaque to a
- * client either way - it is echoed back on a mutation, never interpreted.
- */
 export const PlaylistPageSchema = pageSchema(PlaylistTrackSchema).extend({
   name: z.string(),
   version: z.string(),

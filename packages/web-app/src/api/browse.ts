@@ -7,6 +7,8 @@
 
 import { z } from 'zod'
 
+import { artistImageFields } from './credits'
+
 export const GenreEntrySchema = z.object({
   genre: z.string(),
   count: z.number(),
@@ -14,10 +16,9 @@ export const GenreEntrySchema = z.object({
 export type GenreEntry = z.infer<typeof GenreEntrySchema>
 
 export const ArtistEntrySchema = z.object({
-  artist: z.string(),
   count: z.number(),
-  /** The artist's picture, present only when the server has one stored. */
-  image_hash: z.string().optional(),
+  artist: z.string(),
+  ...artistImageFields,
 })
 export type ArtistEntry = z.infer<typeof ArtistEntrySchema>
 

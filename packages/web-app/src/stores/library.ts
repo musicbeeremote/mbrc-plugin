@@ -130,11 +130,12 @@ export const useLibraryStore = defineStore('library', () => {
           break
         }
         case LibraryLevel.Artists: {
+          const applyImages = artistImages.beginRead()
           const items = take(
             await page(Op.LibraryArtists, { ...narrow, genre, album_artists: albumArtists.value }, offset),
           )
           if (items === undefined) break
-          for (const item of items) artistImages.remember(item.artist, item.image_hash)
+          applyImages(items)
           artists.value = append ? [...artists.value, ...items] : items
           break
         }
@@ -147,7 +148,7 @@ export const useLibraryStore = defineStore('library', () => {
         case LibraryLevel.Tracks: {
           // The artist goes with the album: a title is shared often enough
           // that without it three bands' records read as one album.
-          const items = take(await page(Op.LibraryTracks, { ...narrow, album, artist }, offset))
+          const items = take(await page(Op.LibraryTracks, { ...narrow, album, artist, genre }, offset))
           if (items === undefined) break
           tracks.value = append ? [...tracks.value, ...items] : items
           break
@@ -187,7 +188,7 @@ export const useLibraryStore = defineStore('library', () => {
     const count = shown.value
     const stillHere = () => here.value === position && shown.value === count
     const args = viewArgs()
-    const { album, artist } = scope.value
+    const { album, artist, genre } = scope.value
     try {
       if (position.level === LibraryLevel.Albums) {
         const rows = await readRows(count, async (at) => {
@@ -197,7 +198,7 @@ export const useLibraryStore = defineStore('library', () => {
         if (stillHere()) albums.value = rows
       } else if (position.level === LibraryLevel.Tracks) {
         const rows = await readRows(count, async (at) => {
-          const read = await page(Op.LibraryTracks, { ...args, album, artist }, at)
+          const read = await page(Op.LibraryTracks, { ...args, album, artist, genre }, at)
           return read.items
         })
         if (stillHere()) tracks.value = rows

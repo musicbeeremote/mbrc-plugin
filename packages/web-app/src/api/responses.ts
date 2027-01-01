@@ -116,7 +116,7 @@ export type SystemInfo = z.infer<typeof SystemInfoSchema>
  */
 export const AutoShutdownSchema = z.object({
   active: z.boolean(),
-  action: PowerActionSchema.nullable(),
+  action: PowerActionSchema.or(z.string().transform(() => 'unknown' as const)).nullable(),
   remaining_ms: z.number(),
   final_countdown: z.boolean(),
   waiting_for_track: z.boolean(),
@@ -135,7 +135,7 @@ export const AutoShutdownStatusSchema = AutoShutdownSchema.extend({ power_allowe
 export type AutoShutdownStatus = z.infer<typeof AutoShutdownStatusSchema>
 
 /** One artist's stored picture, absent when the server has none yet. */
-export const ArtistImageSchema = z.object({ artist: z.string(), image_hash: z.string().optional() })
+export const ArtistImageSchema = ArtistEntrySchema.omit({ count: true })
 
 /**
  * The schema that parses each op's answer.
@@ -268,11 +268,11 @@ export const EventPayloadSchemas = {
   now_playing_tags_changed: z.object({ src: z.string() }),
   now_playing_list_changed: EmptySchema,
   cover_cache_changed: z.object({ building: z.boolean() }),
-  library_changed: EmptySchema,
+  library_changed: z.looseObject({ head: z.string().optional() }),
   /** One category's files changed; the source says which to re-read. */
   media_changed: z.object({ source: z.string() }),
   /** A picture queued by `library_artist_images` or for the playing track was stored. */
-  library_artist_image_updated: z.object({ artist: z.string(), image_hash: z.string() }),
+  library_artist_image_updated: ArtistImageSchema.extend({ image_hash: z.string() }),
   /** Every stored artist picture was deleted: drop the hashes held and ask again. */
   library_artist_images_cleared: EmptySchema,
   server_shutdown: EmptySchema,

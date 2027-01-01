@@ -20,7 +20,33 @@ beforeEach(() => {
   call.mockResolvedValue({})
 })
 
-describe('the shuffle button', () => {
+describe('playback modes', () => {
+  it('cycles repeat through all, one and none', async () => {
+    const player = usePlayerStore()
+    call.mockImplementation(async (_op, data) => data)
+
+    await player.cycleRepeat()
+    await player.cycleRepeat()
+    await player.cycleRepeat()
+
+    expect(call.mock.calls).toStrictEqual([
+      ['player_set_repeat', { repeat: 'all' }],
+      ['player_set_repeat', { repeat: 'one' }],
+      ['player_set_repeat', { repeat: 'none' }],
+    ])
+  })
+
+  it('sends no command when the current mode is unknown', async () => {
+    const player = usePlayerStore()
+    player.shuffle = null
+    player.repeat = null
+
+    await player.cycleShuffle()
+    await player.cycleRepeat()
+
+    expect(call).not.toHaveBeenCalled()
+  })
+
   // Three modes on one button. A two-state toggle can never reach auto-DJ, which
   // is how it stayed unreachable.
   it('cycles off, shuffle, auto-DJ and back', async () => {

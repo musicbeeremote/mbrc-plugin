@@ -36,6 +36,16 @@ beforeEach(() => {
 })
 
 describe('the sleep timer', () => {
+  it('keeps an unknown running timer visible without offering changes', async () => {
+    const sleep = useSleepTimerStore()
+    call.mockResolvedValue({ ...SLEEP, action: 'unknown', power_allowed: true })
+    await sleep.refresh()
+
+    expect(sleep.relevant).toBe(true)
+    expect(sleep.mayCancel).toBe(false)
+    expect(sleep.offered).toStrictEqual([])
+  })
+
   it('reads the timer and the power grant on connect', async () => {
     const sleep = useSleepTimerStore()
     sleep.bind()
