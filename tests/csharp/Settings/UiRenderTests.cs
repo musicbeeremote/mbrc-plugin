@@ -28,6 +28,72 @@ namespace MusicBeeRemote.Core.Tests.Settings
     /// </remarks>
     public class UiRenderTests
     {
+        [Fact]
+        public void PartyMode_DefaultsToGuestAndPreservesPendingRoleAcrossRefresh()
+        {
+            OnStaThread(host =>
+            {
+                using (var dialog = Shown(new PartyModeDialog(host)))
+                {
+                    dialog.ShowStatus(new PartyModeStatus());
+                    Find<ComboBox>(dialog, c => c.Enabled).SelectedItem.Should().Be("Guest");
+                    Find<Button>(dialog, b => b.Text == "Set role").Enabled.Should().BeFalse();
+                    Find<Label>(dialog, l => l.Text.StartsWith("No devices", StringComparison.Ordinal)).Visible.Should().BeTrue();
+
+                    var status = PartyState();
+                    dialog.ShowStatus(status);
+                    var devices = Find<ListView>(dialog, l => l.Visible);
+                    devices.Items[0].Selected = true;
+                    var role = Find<ComboBox>(dialog, c => c.SelectedIndex == 1);
+                    role.SelectedIndex = 3;
+                    status.devices[0].label = "Updated name";
+                    dialog.ShowStatus(status);
+                    role.SelectedItem.Should().Be("Listener");
+                    Find<TextBox>(dialog, t => true).Text = "unmatched";
+                    role.Enabled.Should().BeFalse();
+                    Find<Button>(dialog, b => b.Text == "Set role").Enabled.Should().BeFalse();
+                    Find<Label>(dialog, l => l.Text.StartsWith("No matching", StringComparison.Ordinal)).Visible.Should().BeTrue();
+                }
+            });
+        }
+
+        [Fact(Explicit = true)]
+        public void PartyMode_RendersEmptyAndExpandedActivity()
+        {
+            OnStaThread(host =>
+            {
+                using (var dialog = Shown(new PartyModeDialog(host)))
+                {
+                    dialog.ShowStatus(new PartyModeStatus());
+                    Save(dialog, "party-empty");
+                    dialog.ShowStatus(PartyState());
+                    var activity = Find<CheckBox>(dialog, c => c.Text == "Show refused requests (1)");
+                    activity.Checked = true;
+                    Settle();
+                    Descendants(dialog).OfType<ListView>().Count(l => l.Visible).Should().Be(2);
+                    Save(dialog, "party-activity");
+                    activity.Checked = false;
+                    Descendants(dialog).OfType<ListView>().Count(l => l.Visible).Should().Be(1);
+                }
+            });
+        }
+
+        private static PartyModeStatus PartyState() => new PartyModeStatus
+        {
+            enabled = true,
+            pairing_code = "123456",
+            pairing_code_role = "guest",
+            pairing_code_expires_in = 120,
+            devices = new List<PartyDevice>
+            {
+                new PartyDevice { key = "a", label = "Kitchen", role = "dj", kind = "android", weaker_trust = true, address = "192.0.2.1" },
+            },
+            refusals = new List<PartyRefusal>
+            {
+                new PartyRefusal { client = "Kitchen", op = "player_play", capability = "playback" },
+            },
+        };
+
         [Fact(Explicit = true)]
         public void SettingsPages_RenderWithoutScrolling()
         {

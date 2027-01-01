@@ -51,6 +51,12 @@ namespace MusicBeePlugin.Settings
         private Label _codeStatus;
         private Button _copyCode;
         private ListView _refusals;
+        private Label _emptyDevices;
+        private Label _selectionHint;
+        private bool _refreshingDevices;
+        private CheckBox _activity;
+        private Button _clear;
+        private Button _generate;
 
         /// <summary>The code on offer, or null when none is outstanding.</summary>
         private string _code;
@@ -69,8 +75,8 @@ namespace MusicBeePlugin.Settings
             ShowInTaskbar = false;
             ShowIcon = false;
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(560, 600);
-            MinimumSize = new Size(460, 480);
+            ClientSize = new Size(680, 610);
+            MinimumSize = new Size(600, 560);
 
             BuildLayout();
 
@@ -100,26 +106,59 @@ namespace MusicBeePlugin.Settings
                 ColumnCount = 1,
                 Padding = new Padding(12),
             };
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // switch
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 60)); // devices
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // pairing
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 40)); // refusals
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // close
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 65));
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var activityHeight = new RowStyle(SizeType.Percent, 0);
+            root.RowStyles.Add(activityHeight);
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             _enabled = new CheckBox
             {
-                Text = "Party Mode: guests may only browse and add a song",
+                Text = "Enable Party Mode",
                 AutoSize = true,
-                Margin = new Padding(3, 0, 3, 8),
+                Margin = new Padding(3, 0, 3, 4),
             };
             _enabled.CheckedChanged += (s, e) => Switch();
 
-            root.Controls.Add(_enabled);
+            var header = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Margin = new Padding(0, 0, 0, 12) };
+            header.Controls.Add(_enabled);
+            header.Controls.Add(Caption("When enabled, guests can browse and add one song at a time to the end of the queue."));
+            root.Controls.Add(header);
             root.Controls.Add(BuildDevicesGroup());
             root.Controls.Add(BuildPairingGroup());
-            root.Controls.Add(BuildRefusalsGroup());
-            root.Controls.Add(BuildCloseRow());
+
+            var activity = BuildRefusalsGroup();
+            activity.Visible = false;
+            root.Controls.Add(activity);
+            _activity = new CheckBox { Appearance = Appearance.Button, AutoSize = true, Anchor = AnchorStyles.Left };
+            _activity.CheckedChanged += (s, e) =>
+            {
+                activityHeight.Height = _activity.Checked ? 35 : 0;
+                activity.Visible = _activity.Checked;
+                UpdateActivityLabel();
+            };
+            var footer = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            footer.Controls.Add(_activity);
+            footer.Controls.Add(BuildCloseRow());
+            root.Controls.Add(footer);
             Controls.Add(root);
+        }
+
+        private void UpdateActivityLabel()
+        {
+            _activity.Text = (_activity.Checked ? "Hide" : "Show") + " refused requests (" + _refusals.Items.Count + ")";
+        }
+
+        private static void StretchColumn(ListView list, int index)
+        {
+            list.ClientSizeChanged += (s, e) =>
+            {
+                var otherWidths = list.Columns.Cast<ColumnHeader>().Where(c => c.Index != index).Sum(c => c.Width);
+                list.Columns[index].Width = Math.Max(90, list.ClientSize.Width - otherWidths - 2);
+            };
         }
 
         private GroupBox BuildDevicesGroup()
@@ -139,21 +178,31 @@ namespace MusicBeePlugin.Settings
             _devices.Columns.Add("Role", 65);
             _devices.Columns.Add("Address", 110);
             _devices.Columns.Add("Last seen", 95);
+            StretchColumn(_devices, 0);
             _devices.SelectedIndexChanged += (s, e) => FollowSelection();
 
             _search = new TextBox { Width = 240 };
             _search.TextChanged += (s, e) => ShowDevices();
             var refresh = new Button { Text = "Refresh", AutoSize = true };
             refresh.Click += (s, e) => Reload();
-            var searchRow = Flow(Caption("Search:"), _search, refresh);
+            var searchRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 3 };
+            searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var searchLabel = Caption("Search devices");
+            searchLabel.Anchor = AnchorStyles.Left;
+            _search.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            searchRow.Controls.Add(searchLabel);
+            searchRow.Controls.Add(_search);
+            searchRow.Controls.Add(refresh);
             searchRow.Margin = new Padding(0, 0, 0, 6);
 
             _trustNote = new Label
             {
-                Text = "Android devices are known by an unverified id: anyone who reads it off the network can claim its role.",
+                Text = "Android device IDs are unverified. Anyone who reads an ID on the network can claim that role.",
                 AutoSize = true,
                 MaximumSize = new Size(500, 0),
-                ForeColor = SystemColors.GrayText,
+                ForeColor = SystemColors.ControlText,
                 Visible = false,
                 Margin = new Padding(0, 4, 0, 0),
             };
@@ -161,7 +210,19 @@ namespace MusicBeePlugin.Settings
             _role = RoleCombo();
             _setRole = new Button { Text = "Set role", AutoSize = true, Enabled = false };
             _setRole.Click += (s, e) => SetSelectedRole();
-            var roleRow = Flow(Caption("Selected device:"), _role, _setRole);
+            _selectionHint = Caption("Select a device to change its role.");
+            var roleRow = Flow(Caption("Role"), _role, _setRole, _selectionHint);
+            _emptyDevices = new Label
+            {
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = SystemColors.Window,
+                ForeColor = SystemColors.WindowText,
+                BorderStyle = BorderStyle.FixedSingle,
+            };
+            var results = new Panel { Dock = DockStyle.Fill };
+            results.Controls.Add(_devices);
+            results.Controls.Add(_emptyDevices);
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -169,18 +230,21 @@ namespace MusicBeePlugin.Settings
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.Controls.Add(searchRow);
-            layout.Controls.Add(_devices);
+            layout.Controls.Add(results);
             layout.Controls.Add(_trustNote);
             layout.Controls.Add(roleRow);
-            return Group("Devices", layout, fill: true);
+            return Group("Devices", layout);
         }
 
-        private GroupBox BuildPairingGroup()
+        private TableLayoutPanel BuildPairingGroup()
         {
             _codeRole = RoleCombo();
-            _codeRole.SelectedIndex = 0;
-            var show = new Button { Text = "Show pairing code", AutoSize = true };
-            show.Click += (s, e) =>
+            var roleDescription = Caption(string.Empty);
+            _codeRole.SelectedIndexChanged += (s, e) =>
+                roleDescription.Text = DescribeRole(Roles[_codeRole.SelectedIndex].Value);
+            _codeRole.SelectedIndex = Array.FindIndex(Roles, r => r.Value == "guest");
+            _generate = new Button { Text = "Generate code", AutoSize = true };
+            _generate.Click += (s, e) =>
             {
                 _host.GeneratePairingCode(Roles[_codeRole.SelectedIndex].Value);
                 Reload();
@@ -192,14 +256,28 @@ namespace MusicBeePlugin.Settings
             {
                 AutoSize = true,
                 MaximumSize = new Size(500, 0),
-                ForeColor = SystemColors.GrayText,
+                ForeColor = SystemColors.ControlText,
                 Margin = new Padding(0, 6, 0, 0),
             };
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = true };
-            layout.Controls.Add(Flow(Caption("Grants:"), _codeRole, show, _copyCode));
+            layout.Controls.Add(Flow(Caption("Pair a device as"), _codeRole, _generate, _copyCode));
+            layout.Controls.Add(roleDescription);
             layout.Controls.Add(_codeStatus);
-            return Group("Pairing", layout, fill: false);
+            layout.Margin = new Padding(0, 0, 0, 12);
+            return layout;
+        }
+
+        private static string DescribeRole(string role)
+        {
+            switch (role)
+            {
+                case "host": return "Full access, including library edits and playback controls.";
+                case "dj": return "Can control playback, volume and the queue.";
+                case "guest": return "Can browse and add one song at a time in Party Mode.";
+                case "listener": return "Can browse only in Party Mode.";
+                default: throw new ArgumentOutOfRangeException(nameof(role));
+            }
         }
 
         private GroupBox BuildRefusalsGroup()
@@ -216,8 +294,9 @@ namespace MusicBeePlugin.Settings
             _refusals.Columns.Add("Client", 150);
             _refusals.Columns.Add("Request", 150);
             _refusals.Columns.Add("Needs", 100);
-            var clear = new Button { Text = "Clear", AutoSize = true, Anchor = AnchorStyles.Right };
-            clear.Click += (s, e) =>
+            StretchColumn(_refusals, 2);
+            _clear = new Button { Text = "Clear history", AutoSize = true, Anchor = AnchorStyles.Right };
+            _clear.Click += (s, e) =>
             {
                 _host.ClearPartyRefusals();
                 Reload();
@@ -227,8 +306,8 @@ namespace MusicBeePlugin.Settings
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.Controls.Add(_refusals);
-            layout.Controls.Add(clear);
-            return Group("Refused requests", layout, fill: true);
+            layout.Controls.Add(_clear);
+            return Group("Refused requests", layout);
         }
 
         private Button BuildCloseRow()
@@ -239,13 +318,12 @@ namespace MusicBeePlugin.Settings
             return close;
         }
 
-        private static GroupBox Group(string title, Control content, bool fill)
+        private static GroupBox Group(string title, Control content)
         {
             var box = new GroupBox
             {
                 Text = title,
-                Dock = fill ? DockStyle.Fill : DockStyle.Top,
-                AutoSize = !fill,
+                Dock = DockStyle.Fill,
                 Padding = new Padding(8, 4, 8, 8),
                 Margin = new Padding(0, 0, 0, 10),
             };
@@ -287,7 +365,12 @@ namespace MusicBeePlugin.Settings
         /// <summary>Render the core's Party Mode state, keeping the device selection.</summary>
         private void Reload()
         {
-            var status = _host.ReadPartyModeStatus();
+            ShowStatus(_host.ReadPartyModeStatus());
+        }
+
+        internal void ShowStatus(PartyModeStatus status)
+        {
+            _generate.Enabled = status != null;
             _loading = true;
             try
             {
@@ -333,28 +416,47 @@ namespace MusicBeePlugin.Settings
                 .ToList();
             var shown = string.Join("\n", rows.Select(r => r.Device.key + "\t" + string.Join("\t", r.Cells)));
             _trustNote.Visible = _allDevices.Any(d => d.weaker_trust);
+            _devices.Visible = rows.Count != 0;
+            _emptyDevices.Visible = rows.Count == 0;
+            _emptyDevices.Text = !_enabled.Enabled
+                ? "The remote server is unavailable."
+                : _allDevices.Count == 0
+                    ? "No devices yet. Connect a remote or generate a pairing code below."
+                    : "No matching devices. Try a different name, address or role.";
             if (shown == _shown) return;
             _shown = shown;
 
-            var selected = SelectedDevice()?.key;
+            var previous = SelectedDevice();
+            var pendingRole = _role.SelectedIndex;
             var top = (_devices.TopItem?.Tag as PartyDevice)?.key;
 
+            _refreshingDevices = true;
             _devices.BeginUpdate();
-            _devices.Items.Clear();
-            foreach (var row in rows)
+            try
             {
-                var item = new ListViewItem(row.Cells) { Tag = row.Device };
-                item.ToolTipText = row.Device.weaker_trust
-                    ? row.Device.label + " - known by an unverified id (weaker trust)"
-                    : row.Device.label;
-                if (row.Device.key == selected) item.Selected = true;
-                _devices.Items.Add(item);
+                _devices.Items.Clear();
+                foreach (var row in rows)
+                {
+                    var item = new ListViewItem(row.Cells) { Tag = row.Device };
+                    item.ToolTipText = row.Device.weaker_trust
+                        ? row.Device.label + " - known by an unverified id (weaker trust)"
+                        : row.Device.label;
+                    if (previous != null && row.Device.key == previous.key) item.Selected = true;
+                    _devices.Items.Add(item);
+                }
+            }
+            finally
+            {
+                _devices.EndUpdate();
+                _refreshingDevices = false;
             }
 
-            _devices.EndUpdate();
             var keep = _devices.Items.Cast<ListViewItem>().FirstOrDefault(i => ((PartyDevice)i.Tag).key == top);
             if (keep != null) _devices.TopItem = keep;
-            _setRole.Enabled = _devices.SelectedItems.Count > 0;
+            FollowSelection();
+            var current = SelectedDevice();
+            if (previous != null && current != null && current.key == previous.key && current.role == previous.role)
+                _role.SelectedIndex = pendingRole;
         }
 
         /// <summary>Whether a device matches the search, by name, kind, role or address.</summary>
@@ -369,11 +471,12 @@ namespace MusicBeePlugin.Settings
         /// <summary>The role picker follows the chosen device, so Set role starts from its current role.</summary>
         private void FollowSelection()
         {
+            if (_refreshingDevices) return;
             var device = SelectedDevice();
+            _selectionHint.Visible = device == null;
+            _role.Enabled = device != null;
             _setRole.Enabled = device != null;
-            if (device == null) return;
-            var index = Array.FindIndex(Roles, r => r.Value == device.role);
-            if (index >= 0) _role.SelectedIndex = index;
+            _role.SelectedIndex = device == null ? -1 : Array.FindIndex(Roles, r => r.Value == device.role);
         }
 
         private void SetSelectedRole()
@@ -400,6 +503,8 @@ namespace MusicBeePlugin.Settings
             }
 
             _copyCode.Visible = _code != null;
+            _codeStatus.Visible = status == null || _code != null || status.pairing_code_voided;
+            _generate.Text = _code == null ? "Generate code" : "Replace code";
             if (status == null)
                 _codeStatus.Text = "Not running";
             else if (_code != null)
@@ -412,7 +517,7 @@ namespace MusicBeePlugin.Settings
             else
                 _codeStatus.Text = status.pairing_code_voided
                     ? "That code was voided after too many wrong attempts - show another."
-                    : "A code pairs one browser or app, and gives it the role picked here.";
+                    : "";
         }
 
         private void CopyCode()
@@ -438,6 +543,8 @@ namespace MusicBeePlugin.Settings
             }
 
             _refusals.EndUpdate();
+            _clear.Enabled = _refusals.Items.Count > 0;
+            UpdateActivityLabel();
         }
 
         internal static string RoleLabel(string role)
