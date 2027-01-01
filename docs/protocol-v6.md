@@ -16,9 +16,9 @@ client work should target.
 
 ## Framing
 
-Newline-delimited (`\n`) JSON, one complete JSON object per line. (V4/V5 use CRLF; that is how
-the server tells the two apart alongside the first-frame key.) A frame is never split across
-lines and never contains a raw newline inside the JSON.
+Raw TCP uses newline-delimited (`\n`) JSON with one complete JSON object per
+line. The server routes by first-frame keys. WebSocket uses one JSON envelope
+per text message. HTTP-RPC and SSE use the [transport rules](#transports).
 
 ## Envelope
 
@@ -85,9 +85,9 @@ told not to.
 
 ## Transports
 
-V6 speaks over four transports on the **same port** (default 3000). The op catalog,
-the envelope and the error codes are identical on all of them: only the framing and
-the way a subscription is expressed differ.
+The same port (default 3000) serves all four transports. TCP and WebSocket
+use request envelopes. HTTP-RPC sends the operation data directly. SSE
+carries events only. Session setup and pairing differ by transport.
 
 The server tells them apart by peeking at the first four bytes of a connection. A
 frame that begins `GET `, `POST`, `HEAD`, `PUT `, `DELE`, `OPTI` or `PATC` is HTTP;
@@ -101,7 +101,7 @@ been without it.
 Connect to the port, send the [handshake](#handshake), then send request frames and
 read response and event frames as [newline-delimited JSON](#framing). It and the
 [WebSocket](#3-websocket---get-ws) are the transports that hold session state, so
-`handshake`, `ping` and `pair` exist only on them.
+both require `handshake` and support `ping`. Only raw TCP accepts `pair`.
 Events arrive unsolicited on the same socket unless the handshake asked for
 `no_broadcast`.
 
@@ -139,6 +139,8 @@ a browser, a proxy and `curl` all read it correctly:
 | `unavailable` | 503 |
 | `internal_error` | 500 |
 
+The table covers operation failures. HTTP-RPC also returns `malformed_frame`
+with 413 for an oversized body or 415 for an unsupported content type.
 `handshake_required` and `too_many_connections` happen only on a socket.
 
 **`handshake`, `ping` and `pair` are not offered here.** The first two are meaningless
@@ -147,8 +149,8 @@ asking for any of them is `unknown_op`.
 
 `GET /api/v6/capabilities` returns the capability object the handshake carries, without
 the three ops above, plus this caller's [`permissions`](#what-a-client-is-told), so an
-HTTP-only client can discover the surface without a socket. Each transport's `ops` lists
-exactly what that transport answers.
+HTTP-only client can discover the surface without a socket. The WebSocket handshake shares the TCP catalog.
+Its `pair` entry is a TCP-only operation. Use HTTP pairing before upgrading.
 
 ### 3. WebSocket - `GET /ws`
 
@@ -203,7 +205,8 @@ the port is admitted, and nothing below is demanded of it. A client pairs once a
 when authentication is optional. Anonymous access alone leaves it false.
 The server omits `server_id` if it cannot persist its installation ID.
 Older servers may omit both identity fields.
-A client should skip its pairing screen entirely when `auth_required` is false.
+When `auth_required` is false, skip mandatory pairing. Keep optional pairing
+available to obtain a Party Mode role.
 `party_mode` tells the pairing screen where the user gets a code: with Party Mode off,
 the Web remote page of MusicBee Remote's settings mints a host code; with it on, the
 Party Mode window does, because that is where the code's role is picked.
@@ -231,7 +234,7 @@ it lasts two minutes, and grants the [Party Mode role](#party-mode) it was made 
 `POST /api/pair` with `{"code":"123456","label":"Firefox"}` answers
 `{"token":"...","role":"host"}` and sets the token as a cookie. Its body follows the
 [HTTP-RPC rule](#2-http-rpc---post-apiv6op), `Content-Type: application/json` included, and
-every refusal is a V6 error object:
+pairing errors use the V6 error object. The cookie looks like this:
 
 ```
 Set-Cookie: mbrc_token=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000
@@ -255,14 +258,14 @@ and the V6 [`pair`](#pair) op share the count:
 A wrong, expired or spent code is 401 / `invalid_code`. A refusal while waiting is 429 /
 `rate_limited`, with the wait in `retry_after_ms` (and `Retry-After`, in seconds, on HTTP).
 
-A V6 app on a socket redeems a code with the [`pair`](#pair) op instead, and keeps the token
+A V6 app on raw TCP redeems a code with the [`pair`](#pair) op instead, and keeps the token
 it answers with.
 
 **Present it.** A token is accepted three ways, and never in a URL:
 
 1. the `mbrc_token` cookie, which a browser sends by itself;
-2. `Authorization: Bearer <token>`, for a native client on HTTP;
-3. `token` in the [handshake](#handshake), on a V6 socket.
+2. `Authorization: Bearer <token>`, for native HTTP requests and the WebSocket upgrade;
+3. `token` in the [handshake](#handshake), on raw V6 TCP only.
 
 The cookie is why a browser works at all under pairing. An `<img>`, a `WebSocket` and
 an `EventSource` cannot set a header, and covers, the socket and the stream are
@@ -281,7 +284,7 @@ the pairing screen can load and pair. An unpaired caller always sees the same sh
 {"error": {"code": "pairing_required", "message": "pair this client first"}}
 ```
 
-A **V6 socket** can always complete the handshake, because it has to be able to pair. Its reply
+When pairing is required, a **raw V6 TCP client** can complete the handshake before pairing. Its reply
 says `"pairing_required":true,"paired":false`, and until it pairs every op but `ping` and `pair`
 answers `pairing_required`, and no events reach it. A client unpaired while connected is sent
 `pairing_required` and closed on its next frame; a `token` the server no longer knows is simply
@@ -289,8 +292,7 @@ answers `pairing_required`, and no events reach it. A client unpaired while conn
 
 **V4 and V5 clients** have no way to pair, so with pairing on they connect unpaired by default
 (`allow_unpaired_legacy_clients`), which leaves them what they could always do. Turned off, the
-server closes such a connection on its first frame, says nothing on the wire since V4 has no
-refusal frame, and lists it under the Configure panel's blocked connections.
+server closes such a connection on its first frame, says nothing on the wire for this policy, and lists it under the Configure panel's blocked connections.
 
 **Three guards apply whether pairing is on or not**, because a page on any site can
 reach this address through its visitor's browser, and an attacker who cannot pair can
@@ -348,9 +350,9 @@ covers, lyrics) and changes nothing. An op that served a file's audio would not 
 | `playlist_edit` | `playlist_create`, `playlist_delete`, `playlist_add_tracks`, `playlist_remove_tracks`, `playlist_move_tracks`, `playlist_set_tracks` |
 | `output` | `player_set_output` |
 
-A queueing op is judged by its `mode`, which all five require. One without a
-`mode` is answered `missing_field` in every role; a `mode` the op would reject counts as
-`queue_replace`. A guest may queue exactly one track to the end:
+All five placement operations require `mode`. A missing mode is `missing_field`.
+An unknown mode is `invalid_field`. The server parses placement before checking
+the role against the requested action. A guest may queue exactly one track to the end:
 `now_playing_queue` with `mode:"last"` and one path, or `podcast_episode_play` with
 `mode:"last"`. `library_queue`, `library_folder_queue` and `media_queue` resolve their scope on
 the server, so guests cannot use them.
@@ -364,12 +366,12 @@ it needed, or the one-track limit:
 
 ### Who is who
 
-A role rests on something a guest cannot copy.
+The identity used for a role depends on the transport.
 
 | Client | Known by | Gains a role by |
 |--------|----------|-----------------|
-| V6 app on a socket | its pairing token, presented at the handshake | the `pair` op |
-| Browser (WebSocket, HTTP-RPC, SSE) | its pairing token | `POST /api/pair` |
+| V6 app on raw TCP | its pairing token, presented at the handshake | the `pair` op |
+| WebSocket, HTTP-RPC or SSE client | its pairing token | `POST /api/pair` |
 | Android 1.6 (V4) | its plain-text `client_id` | the Configure panel; weaker trust, since anyone who reads the id off the network can claim it |
 | iOS, Android 1.5 and older (V4) | nothing | cannot: always the default role |
 
@@ -395,23 +397,23 @@ client's role sends nothing, and neither does a `pair`, whose reply already carr
 
 ### `pair`
 
-A V6 app on a socket pairs by redeeming a code. The code is made in the Configure panel with
-the role it grants (Host preselected) and lasts two minutes.
+On raw V6 TCP, redeem the six-digit code with `pair`. The code lasts two minutes.
+The Party Mode dialog defaults to Guest. Changing the picker does not change
+an outstanding code. Generate a replacement to grant a different role.
 
 ```json
 → {"id":3,"kind":"request","op":"pair","data":{"code":"123456"}}
 ← {"id":3,"kind":"response","data":{"role":"dj","token":"...","permissions":{...}}}
 ```
 
-**Persist `token`, per `server_id`, and send it in every later handshake.** It takes effect on
+Store `token` for the confirmed endpoint and installation. Include it in later raw TCP handshakes there. It takes effect on
 this connection at once, including the events a socket was held back from. It is also good on
 HTTP as `Authorization: Bearer`, so the app can fetch `/api/cover/{hash}`. The device appears in
 the panel under its `client_name`.
 
 `pair` is answered whatever the caller's role, since pairing is how a guest stops being
 one. A wrong or expired code, or an address that must wait (see
-[wrong codes](#wrong-codes)), is `invalid_code` or `rate_limited`. On a browser's WebSocket it is `not_allowed`: a
-browser pairs through `POST /api/pair`. It is not offered over HTTP-RPC.
+[wrong codes](#wrong-codes)), is `invalid_code` or `rate_limited`. On any WebSocket it is `not_allowed`. Pair through `POST /api/pair` and upgrade again. It is not offered over HTTP-RPC.
 
 ## Discovery
 
@@ -426,9 +428,9 @@ connecting, whether a server speaks V6:
 
 Both are advisory, and both answer without opening a TCP connection. A server that predates V6
 answers the UDP probe with no `protocol` key at all and advertises `4,5` over mDNS, so its
-absence is the negative answer.
+absence means V6 support is unconfirmed. A missing hint must never trigger an automatic downgrade of a saved V6 profile.
 
-**Do not probe by opening a connection.** A pre-V6 server parses a V6 handshake frame as JSON,
+**Do not probe with a raw V6 TCP handshake.** A pre-V6 server parses a V6 handshake frame as JSON,
 finds no `context`, and drops it *silently* while holding the socket open - so a TCP probe
 cannot distinguish "does not speak V6" from "slow", and it spends a connection against a
 server whose per-IP cap you may be approaching. Ask discovery instead.
@@ -444,15 +446,15 @@ The first frame must be the handshake, `id:0`:
 | Field | Required | Notes |
 |-------|----------|-------|
 | `protocol_version` | yes | must be exactly `6` |
-| `client_id` | yes | non-empty string, at most 128 chars; a **per-install UUID**, stable across relaunches |
+| `client_id` | yes | non-empty string, at most 128 UTF-8 bytes; a **per-install UUID**, stable across relaunches |
 | `client_token` | after the first | the token this server issued for that `client_id` - see below |
-| `token` | once paired | the [pairing token](#pair); absent or unknown means unpaired |
+| `token` | raw TCP after pairing | the [pairing token](#pair). WebSocket uses the HTTP upgrade identity, ignoring this handshake field |
 | `client_type` | yes | what kind of client this is: `android`, `ios`, `desktop`, `web` or `cli` today. Any non-blank string of at most 64 characters, with no control characters, is accepted, so a new kind of client needs no server update. It labels the device in logs and the Configure panel and changes nothing on the wire |
-| `client_version` | no | the client's own version, such as `"1.7.0"`; at most 64 characters. Logged, so a report can say which build sent what |
+| `client_version` | no | non-blank version string with no control characters, at most 64 characters. Logged, so a report can say which build sent what |
 | `no_broadcast` | no | `true` = a command-only / auxiliary socket that receives no events (default `false`) |
 | `client_name` | no | what the device is called, for the Configure panel's device list ("Pixel 8"); trimmed and cut at 64 chars; a later handshake's name replaces it |
 
-Success replies with the server version, which server this is, its capability surface, and
+Success replies with the protocol version (`server_version`, distinct from the build in `system_info`), which server this is, its capability surface, and
 what this client may do under [Party Mode](#what-a-client-is-told):
 
 ```json
@@ -520,12 +522,12 @@ first claimed this id. It admits nothing and holds no role: that is the [pairing
 
 Errors are `{"code":"<code>","message":"<human text>","field":"<name>"}`. The `code` is a
 stable string enum, to which codes may be added (see
-[Compatibility rules](#compatibility-rules)); the `message` is informational and may change. **`field` is present only
-when the failure is about one named `data` field** (`missing_field`, `invalid_field` and
-friends), so validation can be handled without parsing the message - a client can point at the
-offending input directly. Its absence means the error is not about a single field.
+[Compatibility rules](#compatibility-rules)); the `message` is informational and may change. The optional `field` identifies an offending input, including envelope fields such as `id`.
+Handle errors by code even when a validation error omits `field`.
 
-Each code has a **retry class**, which is what a client's control flow should branch on:
+The retry column describes when another attempt can make sense. For writes,
+apply the [recovery rules](#requests-replies-and-events) first. Even an
+`internal_error` can occur during read-back after a successful write.
 
 | Code | Meaning | Retry |
 |------|---------|-------|
@@ -539,7 +541,7 @@ Each code has a **retry class**, which is what a client's control flow should br
 | `invalid_code` | a pairing code that is wrong, expired or already spent | with a new code from the user |
 | `rate_limited` | too many wrong pairing codes from this address; `retry_after_ms` says how long to wait | after `retry_after_ms` |
 | `invalid_token` | the `client_id` is held by an installation with a different `client_token` | with a new `client_id` |
-| `not_allowed` | not permitted in this connection's state: a repeat handshake, or `pair` on a browser's WebSocket | never on this connection |
+| `not_allowed` | not permitted in this connection's state: a repeat handshake, or `pair` on a WebSocket | never on this connection |
 | `too_many_connections` | this client already holds as many connections as the server allows; sent instead of the handshake acceptance, then the socket closes | after closing another connection |
 | `forbidden` | Party Mode is on and this client's role does not allow the op, and the message names the capability it needs; or the device is not allowed to [close MusicBee, sleep or shut down](#auto-shutdown) the PC | never, until the role changes |
 | `not_found` | the requested resource does not exist (e.g. an unknown cover hash) | never; re-read what points at it |
@@ -548,7 +550,7 @@ Each code has a **retry class**, which is what a client's control flow should br
 | `stale_track` | the track changed during a `now_playing_state` read or a write named a previous track. No write was applied | after re-reading what plays |
 | `precondition_failed` | something has to change first: no last.fm account for scrobbling, a playlist that cannot be edited, a file MusicBee will not write, or MusicBee declined the request | not as it is; show the message |
 | `unavailable` | out of reach for now: the library index is being built, or the plugin cannot reach MusicBee | later, with backoff |
-| `internal_error` | an unexpected host/plugin failure: MusicBee threw, or its answer could not be read | at most once |
+| `internal_error` | an unexpected host/plugin failure: MusicBee threw, or its answer could not be read | reads only, at most once |
 
 `retry_after_ms` is present only on `rate_limited`. A code a client does not know is a failure
 of that request with no retry.
@@ -636,18 +638,22 @@ one with none comes back without `cover_hash` and gets one the next time a page 
 then `now_playing_state` carries the artwork MusicBee loaded for the song on air, which arrives
 after the track change and is announced with `now_playing_cover_changed`.
 
-Fetch the image with `cover_get` over any
-transport, or - because it is content-addressed and so can be cached forever - straight from
+Fetch the image with `cover_get` over TCP, WebSocket or HTTP-RPC, or - because it is content-addressed and so can be cached forever - straight from
 `GET /api/cover/{hash}`, which is what lets a browser put one in an `<img src>`.
 
 `GET /api/cover/now-playing` serves the playing track's own artwork at a larger size than the
 list renditions, rendered from the file on each request; 404 when nothing plays. Add
 `?v=<cover_hash>` with the hash `now_playing_state` carries: the response is then cached for
 good, and a stream with no file to render from is answered from the stored picture.
+The query parameter does not pin the playing track. Cancel obsolete requests and
+discard late artwork after a track change. Use the hash endpoint for a specific
+cached image. Both HTTP image routes serve JPEG and can return plain-text errors.
+Do not require the JSON RPC error shape for image failures.
 
 \* `duration_ms` is parsed from MusicBee's formatted tag, the only per-path source there is,
 so it is second-granular. The **playing** track is the exception: `now_playing_state` serves
-the player's own exact millisecond duration, matching the `duration_ms` beside it.
+the player's own millisecond duration when known. Otherwise the nested track
+can retain a tag duration. Use the top-level `duration_ms` for the seek bar.
 Its `artist_display`, `title` and `album` are also the player's: for a stream, the library entry
 names the station and the player names the song on air, which is then its one `artist`.
 
@@ -667,8 +673,8 @@ it still cares is the side that should speak, and it halves the idle traffic.
   ← {"id":12,"kind":"response","data":{}}
   ```
 
-- A V6 connection, TCP or WebSocket, silent for **three intervals** is closed. Any frame
-  counts, not just a ping: a client issuing requests is self-evidently alive. One that has
+- A V6 connection, TCP or WebSocket, silent for **three intervals** is closed. A V6 request on that connection counts as activity. HTTP reads, inbound events
+  from the server and WebSocket control pings do not keep the V6 session alive. One that has
   not completed the handshake is closed sooner.
 - **A client decides the server is gone** when a ping goes unanswered for two intervals:
   it closes the socket and reconnects, rather than wait for the operating system to notice.
@@ -697,7 +703,9 @@ Browse/list ops take `{offset?, limit?}` and return:
 
 ## Frame size
 
-A request frame is at most **16 MiB** on a socket; a longer one closes the connection. An
+Raw TCP accepts up to **16 MiB** per request frame. A longer frame closes
+the connection. [WebSocket](#3-websocket---get-ws) has separate limits of
+16 MiB per frame and 64 MiB per reassembled message. An
 HTTP-RPC body is at most **2 MiB**, and a longer one is refused with 413 and
 `malformed_frame`. Replies are kept small by paging rather than by a fixed cap. A client must
 read what it is sent: a connection that stops reading may be closed.
@@ -707,16 +715,17 @@ read what it is sent: a connection that stops reading may be closed.
 - **Every request gets exactly one response**, unless the connection closes first.
 - **A request whose response never came has an unknown outcome.** It may or may not have
   been carried out. Before repeating one that is not safe to repeat, read the state again.
-- **Safe to repeat:** every read; the setters that take a value (`player_set_*`,
-  `player_play`, `player_pause`, `player_stop`, `now_playing_seek`, `now_playing_set_rating`,
-  `now_playing_set_lfm`, `now_playing_set_tag`, `playlist_set_tracks`,
-  `now_playing_list_play`); and any queue or playlist edit that
-  carries the destination list’s `version`. The `version` on `library_folder_queue` only
-  guards the source listing, so repeating it can add the same tracks twice.
-- **Not safe to repeat:** `player_play_pause`, `player_next`, `player_previous`, every op that
-  queues (`now_playing_queue`, `library_queue`, `library_folder_queue`, `media_queue`, `library_play_all`,
-  `playlist_play`, `podcast_episode_play`), `playlist_create`, `system_set_auto_shutdown`
-  (a repeat starts the timer again), and `playlist_add_tracks` sent without `version`.
+- **Reads** may be repeated on the same verified server. Discard replies for
+  superseded sessions, tracks or lists.
+- **Writes** require reconciliation after a lost reply. Fetch current state
+  before deciding whether to submit a fresh intent. Even an absolute setter
+  may target a different song or override a newer change. Never blindly replay
+  a seek, playback command, queue operation, playlist edit or timer request.
+- **Versions** guard a destination list against stale positions. They are
+  not request IDs. Identical playlist contents can restore the same version,
+  and `library_folder_queue.version` guards only the source folder.
+  A `stale_list` response requires a fresh selection against the new list.
+  After `queue_uncertain`, follow [queue recovery](#now-playing-list-the-queue).
 - **Order.** Responses may arrive in any order. An event a request causes may arrive before
   or after that request's response, and the connection that sent the request receives it
   too, like every other subscriber.
@@ -733,7 +742,7 @@ read what it is sent: a connection that stops reading may be closed.
 | Op | Request `data` | Response |
 |----|----------------|----------|
 | `system_info` | `{}` | `{"plugin_version":"<real build version>","protocol_version":6}` (unlike V4's pinned `pluginversion`, this is the actual plugin build) |
-| `pair` | `{"code":"123456"}` | `{"role":"host"}` - see [`pair`](#pair); socket only |
+| `pair` | `{"code":"123456"}` | `{role, token, permissions}` - see [`pair`](#pair), raw TCP only |
 | `system_auto_shutdown` | `{}` | the [auto-shutdown](#auto-shutdown) status |
 | `system_set_auto_shutdown` | `{"action":"stop"\|"close"\|"sleep"\|"shutdown","minutes":1..1440,"fade_out"?:bool,"complete_last_track"?:bool}` or `{"action":"cancel"}` | the status after the change |
 
@@ -813,9 +822,8 @@ timer ends with MusicBee and is not kept across a restart.
 > second, `stop_after_current_changed` to `false`. Do not assume the mode survives the
 > track it was armed for.
 
-> **Stop-after-current takes a value, never a toggle.** V4 spells it as one; V6 does not,
-> because `stop_after_current` would have to be `bool | "toggle"` and a toggle sent against a stale
-> reading lands on the opposite of what was asked for. The current value is a field on
+> **Stop-after-current takes a value, never a toggle.** A toggle based on a stale
+> reading can invert the intended result. The current value is a field on
 > `player_status` and `stop_after_current_changed` announces every change, so a client that
 > wants to flip it always knows what it is flipping from. MusicBee offers no setter of its
 > own here, only a call that inverts the flag, so asking for the value already held does
@@ -1016,7 +1024,7 @@ only the rows it serves. A track the host reports no duration for counts as noth
 `order` only means what you read while the list it came from still holds. Every page carries
 the queue's `version`, an opaque string compared only for equality, which changes when
 MusicBee restarts; pass it back on a mutation and a queue that moved in between is refused
-`stale_list` instead of hitting the wrong slot - re-read the page and retry. **`version` is
+`stale_list` instead of hitting the wrong slot - re-read the page and confirm the intended target. **`version` is
 required** on all four mutations; without it the request is `missing_field` and nothing
 changes. `now_playing_list_clear` names no slot, but it is the mutation a client is least able
 to undo, so a queue that moved since the page it was read from is worth refusing.
@@ -1087,8 +1095,8 @@ podcasts are never listed, counted or queued here, and an edit to one of them do
 
 | Op | Request `data` | Response |
 |----|----------------|----------|
-| `library_genres` | `{offset?, limit?, query?, sort?}` | page of `{"genre":..,"count":..}`; a file tagged with several genres (`Rock; Jazz`) counts under each, and a `genre` filter on the other ops finds it through any of them |
-| `library_artists` | `{offset?, limit?, query?, sort?, genre?, album_artists?}` | page of `{"artist":..,"count":..}` (+ `image_hash`, `image_source`, `image_credit` when the server has the [artist's picture](#artist-pictures)); each artist and guest a track credits is a row, the track counted under each |
+| `library_genres` | `{offset?, limit?, query?, sort?, direction?}` | page of `{"genre":..,"count":..}`; a file tagged with several genres (`Rock; Jazz`) counts under each, and a `genre` filter on the other ops finds it through any of them |
+| `library_artists` | `{offset?, limit?, query?, sort?, direction?, genre?, album_artists?}` | page of `{"artist":..,"count":..}` (+ `image_hash`, `image_source`, `image_credit` when the server has the [artist's picture](#artist-pictures)); each artist and guest a track credits is a row, the track counted under each |
 | `library_artist_images` | `{"artists":["<name>",..]}` (at most 500) | `{"artists":[{"artist":..,"image_hash"?:..,"image_source"?:..,"image_credit"?:{..}}],"enabled":bool}` - see [Artist pictures](#artist-pictures) |
 | `library_albums` | `{offset?, limit?, query?, sort?, direction?, artist?}` | page of `{"album":..,"artist":..,"count":..}` (+ `cover_hash` when cached, never for the no-album group, + `year` and `original_year`, each the earliest its tracks carry, when known) |
 | `library_tracks` | `{offset?, limit?, query?, sort?, direction?, genre?, artist?, album?}` | page of [canonical tracks](#canonical-track) |
@@ -1099,8 +1107,7 @@ podcasts are never listed, counted or queued here, and an edit to one of them do
 | `library_queue` | `{mode, play?, shuffled?, genre?, artist?, album?, query?}` | `{"count":N}` |
 | `library_changes` | `{since?, after?, limit?}` | `{resync, total, items, next, cursor}` - see [Library sync](#library-sync) |
 
-**Scope.** `genre`, `artist` and `album` narrow a listing to what they name, and
-combine. An **empty string is an answer, not an absence**: `{"artist":""}` names the
+**Scope.** Supported filters depend on the operation and album selection. An **empty string is an answer, not an absence**: `{"artist":""}` names the
 tracks filed under no artist at all, which is the only way to reach the untagged
 corner of a library. Omit the key entirely to mean "no filter".
 
@@ -1115,16 +1122,26 @@ each with that record's own `artist`, so opening it shows the record's cover and
 server has read every track's tags after a start, it answers from MusicBee's lookup, which
 files a track under its display string.
 
-On `library_tracks` the artist is not a second filter: it says **which record is
-meant** when several share a title, and is ignored without an album. The rule is
-that the artist chooses between records that share a title and never trims a
-record's contents, so a list and what it queues cannot disagree.
+Without `album`, `library_tracks` can filter by `artist`, `genre` or both.
+With `album`, the server selects by album title and ignores `genre`.
+The owner is the album artist, falling back to the track artist when the album artist is empty.
+If a record has the requested owner, the server selects that record
+in full, including tracks by guests. Otherwise the title matches across
+album artists. `library_queue` uses the same album selection rule. A client
+requiring an exact selection should check the returned tracks and submit
+their ordered sources. A nonmatching artist alone cannot prevent a title match.
+
+Once all tags are indexed, unfiltered `library_albums` groups tracks by owner and
+title, case-insensitively. Each row counts the tracks in that group. During indexing
+MusicBee supplies the rows and may report aliases or a count of one for a multi-track
+record. Refresh after indexing. An artist-filtered appearance can count only credited
+tracks. The page's own `total` counts album rows.
 
 **Order.** `sort` on the name lists (`library_genres`, `library_artists`) takes only
 `name`. On `library_albums` it takes `name`, `artist`, `year`, `original_year`, `artist_year` or `date_added`. On
 `library_tracks` it takes `title`, `artist`, `album`, `album_artist`, `track`, `year`,
 `original_year`, `rating` or `date_added`. `direction` is `asc` (default) or `desc`. An
-unknown value is `invalid_field` rather than a silent fallback.
+unknown sort is `invalid_field`. Send direction with sort. The two name lists ignore direction without sort.
 
 `original_year` orders by when a record first came out: the original year, falling back to
 the year when there is none, then the year, then the name. Most files carry a year and no
@@ -1143,9 +1160,9 @@ text to break collation ties. Name ties use ascending artist and artist ties
 use ascending title. Sort keys do not change the displayed tags.
 
 **Search.** `query` is a case-insensitive substring match, applied to the whole level
-rather than to the page that happens to be loaded. A searched list with no `sort`
-comes back **by relevance** - the name that *is* the search before the names merely
-containing it - and by the named order once one is asked for.
+rather than to the page that happens to be loaded. Name lists rank exact matches before substring matches, even with a name sort.
+Album search uses relevance unless an explicit sort is supplied. Do not
+assume a common relevance order across all operations.
 
 **`library_queue`** queues what a scope selects without the client naming the tracks:
 the server resolves the scope and answers how many it queued. Supply a queue
@@ -1299,10 +1316,12 @@ only what moved since it last looked. It is a cursor read, not a page:
   deletes are left out because there is nothing to delete yet.
 - **Paging:** while `next` is non-null, send the same op with `after` set to `next`. `limit`
   follows the [paging rule](#pagination): 1000 by default or for `0`, at most 5000.
-- **The cursor:** only the last page, the one whose `next` is null, carries a `cursor`; every
+- **The cursor:** only the last page of a successful read carries a non-null `cursor`; every
   earlier page has `"cursor":null`. Store it and pass it as `since` next time. A read that
   stops part way leaves the stored cursor as it was, so the next read starts from there
   again.
+- **Invalid continuation:** A malformed `after` string is `invalid_field`.
+  Discard that continuation and restart from the last committed cursor.
 - **Opaque:** `cursor` and `next` are strings to store and send back unchanged. Never build,
   parse or compare them for order; a server may change what is inside them.
 - **Progress:** `total` is how many items the whole read holds, the same on every page
@@ -1562,12 +1581,14 @@ seconds; a tag edit to a file it already lists is announced without waiting.
 
 ## Events
 
-Broadcast to every subscribed (non-`no_broadcast`) connection, best effort. Each event is one
-of three kinds, and the table says which:
+Events are best effort. Except for client-specific `permissions_changed`,
+subscribers receive the same events. A socket opened with `no_broadcast`
+does not subscribe. The table distinguishes four kinds:
 
 - **value**: `data` is the new state. Apply it as it is; there is nothing to re-read.
 - **marker**: `data` says only what changed, `{}` or a small hint. Re-read the op named.
 - **summary**: enough to draw at once, with the full state one read away.
+- **notice**: a lifecycle signal such as deliberate server shutdown.
 
 | Event | Kind | `data` | Fires when |
 |-------|------|--------|-----------|
@@ -1619,9 +1640,9 @@ There is no `lfm_changed` event, so the love/ban state refreshes on the next
 | Enums | magic ints / strings, mixed | lowercase string enums |
 | Numbers | often stringified (`"81"`) | typed (`81`, `4.5`, `null`) |
 | Correlation | positional / implicit | explicit `id`, out-of-order allowed |
-| Dual sockets | required pattern (broadcast + command) | optional (`no_broadcast`); one socket suffices |
+| Dual sockets | common pattern (broadcast + command) | optional (`no_broadcast`); one socket suffices |
 | Discovery of surface | hardcoded per version | handshake `capabilities` |
-| Now-playing list | Android sequential vs iOS ordered variants (1-based, quirks) | one canonical list + `up_next` view; typed `order` (mutation key) / `position` / `play_position` |
+| Now-playing list | Android sequential vs iOS ordered variants, with command-specific index conventions | one canonical list + `up_next` view; typed `order` (mutation key) / `position` / `play_position` |
 
 ## Notes for tooling
 
@@ -1629,5 +1650,6 @@ There is no `lfm_changed` event, so the love/ban state refreshes on the next
   subscriber during `--wait-ms` so events print. `mbrc conform` validates the surface;
   `mbrc fuzz --protocol 6` stress-tests robustness (read-only): it harvests real ids first, so
   most requests reach handler bodies, and checks every reply against its request id.
-- The committed wire snapshots under `packages/mbrc-core/tests/golden/v6/` are the byte-exact
-  reference for every response shape here (regenerate with `MBRC_BLESS=1`).
+- The committed wire snapshots under `packages/mbrc-core/tests/golden/v6/` record the exact
+  frames for the scripted cases. Some operations have only error cases in
+  this fixture. Use the operation reference and integration tests for other outcomes.

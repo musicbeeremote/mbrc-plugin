@@ -9,14 +9,16 @@ V6 client can be connected simultaneously.
 | **V4 / V5** | Frozen legacy - preserved byte-for-byte, not extended | CRLF (`\r\n`) | `{"context":"<cmd>","data":<...>}` | [protocol-v4.md](protocol-v4.md) |
 | **V6** | Clean-slate, active development (MBRCIP-0003 / [#118](https://github.com/musicbeeremote/mbrc-plugin/issues/118)) | newline (`\n`) | envelope `{"id":N,"kind":"request","op":"<op>","data":<...>}` | [protocol-v6.md](protocol-v6.md) |
 
+See the [Android 2.0 API audit](android-v2-api-audit.md) for parity decisions,
+test evidence and remaining release checks. The [web coverage review](web-v6-coverage.md) maps operations to controls and lists remaining gaps.
+
 ## Which one am I looking at?
 
-- Shipping **Android (1.1.0-1.6.1) and iOS** clients speak **V4** (iOS negotiates **V5**, a
-  thin V4 alias that adds only `nowplayingcurrentposition`). All existing clients keep
-  working unchanged - V4/V5 wire frames are byte-identical to what the original C# plugin sent.
-- **V6** is the future clean-slate protocol: a strict JSON envelope, newline framing, string
-  enums, typed numeric fields, correlation ids, and capability negotiation. It is what new
-  client work should target.
+- The **Android V4 and iOS** clients use the legacy protocol (iOS negotiates **V5**, a
+  thin V4 alias that adds only `nowplayingcurrentposition`). Legacy access depends on
+  [pairing settings](protocol-v6.md#pairing-and-authentication) and Party Mode.
+- **V6** is the protocol for new clients: a strict JSON envelope, newline framing, string
+  enums, typed numeric fields, correlation ids, and capability negotiation. See the [V6 transport guide](protocol-v6.md#transports).
 
 ## Coexistence
 
@@ -31,7 +33,8 @@ of what arrives first:
 - anything else -> the connection is closed.
 
 So V6 reaches a client four ways - TCP, HTTP-RPC, WebSocket and server-sent events - with
-one op catalog behind all of them. V4/V5 is the TCP socket only, and is not extended.
+a shared operation catalog. SSE carries events only. Use raw TCP for the `pair` operation or
+`POST /api/pair` before upgrading to WebSocket. V4/V5 is the TCP socket only, and is not extended.
 
 Pre-V4 protocols (V2 / V2.1 / V3) are rejected at handshake and are not documented.
 

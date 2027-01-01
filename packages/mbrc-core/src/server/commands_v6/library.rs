@@ -253,7 +253,17 @@ fn albums(
             own.extend(appearances(cache, artist, &own));
             own
         }
-        None => flat_list(cache, KEY_BROWSE_ALBUMS, || p.browse_albums())?,
+        None => match cache.and_then(MetadataCache::album_counts) {
+            Some(rows) => rows
+                .into_iter()
+                .map(|(artist, album, count)| AlbumData {
+                    artist,
+                    album,
+                    count: count as i32,
+                })
+                .collect(),
+            None => flat_list(cache, KEY_BROWSE_ALBUMS, || p.browse_albums())?,
+        },
     };
 
     // Derived from the tracks' own tags, since the album lookup carries no year.
@@ -781,6 +791,17 @@ fn cold_scope_paths(
     Ok(paths)
 }
 
+fn owned_by(track: &Track, artist: &str) -> bool {
+    let owner = if track.album_artist.is_empty() {
+        &track.artist
+    } else {
+        &track.album_artist
+    };
+    owner.eq_ignore_ascii_case(artist)
+        || ((!owner.is_ascii() || !artist.is_ascii())
+            && owner.to_lowercase() == artist.to_lowercase())
+}
+
 /// The artist that chooses between the albums an album walk returned.
 ///
 /// A title is shared often enough that a walk can hold several records; the
@@ -790,10 +811,7 @@ fn cold_scope_paths(
 /// A, so it must not be trimmed to the tracks bearing A's name.
 fn chooses_between_albums<'a>(tracks: &[Track], artist: Option<&'a str>) -> Option<&'a str> {
     let artist = artist?;
-    tracks
-        .iter()
-        .any(|t| t.album_artist.eq_ignore_ascii_case(artist))
-        .then_some(artist)
+    tracks.iter().any(|t| owned_by(t, artist)).then_some(artist)
 }
 
 /// Narrows an album walk to the one record the scope means.
@@ -803,7 +821,7 @@ fn one_album<'a>(
 ) -> Vec<&'a Track> {
     tracks
         .into_iter()
-        .filter(|t| artist.is_none_or(|a| t.album_artist.eq_ignore_ascii_case(a)))
+        .filter(|t| artist.is_none_or(|a| owned_by(t, a)))
         .collect()
 }
 
@@ -1194,6 +1212,95 @@ mod tests {
         .unwrap();
 
         assert_eq!(out, json!({ "count": 3 }));
+    }
+
+    #[test]
+    fn album_owner_matches_the_same_unicode_keys_in_both_directions() {
+        let track = Track {
+            album_artist: "K".into(),
+            ..Default::default()
+        };
+        assert!(super::owned_by(&track, "K"));
+    }
+
+    #[test]
+    fn complete_tags_group_albums_by_the_same_owner_used_for_browse_and_queue() {
+        let dir = crate::test_dir::TestDir::new("v6-album-owner");
+        let cache = MetadataCache::new(crate::store::Db::open(dir.to_str().unwrap()));
+        cache.reconcile(&[], 1);
+        let tracks: Vec<Track> = [
+            ("a", "Guest", "Various"),
+            ("b", "Other", "various"),
+            ("c", "Solo", ""),
+        ]
+        .into_iter()
+        .map(|(src, artist, owner)| Track {
+            src: src.into(),
+            artist: artist.into(),
+            album_artist: owner.into(),
+            album: "Live".into(),
+            ..Default::default()
+        })
+        .collect();
+        cache.replace_track_index(&tracks.iter().map(|t| t.src.clone()).collect::<Vec<_>>());
+        let mut tags = tracks.iter().map(CachedTags::from).collect::<Vec<_>>();
+        let host = MockProviders {
+            album_tracks: tracks,
+            browse_albums: Page {
+                total: 2,
+                offset: 0,
+                limit: 0,
+                data: ["", "Various"]
+                    .into_iter()
+                    .map(|artist| AlbumData {
+                        artist: artist.into(),
+                        album: "Live".into(),
+                        count: 1,
+                    })
+                    .collect(),
+            },
+            ..Default::default()
+        };
+        let ctx = Ctx {
+            metadata_cache: Some(&cache),
+            ..Ctx::new(&host)
+        };
+        cache.put_track_tags(&tags[..1]);
+        let cold = dispatch("library_albums", &json!({}), &ctx)
+            .unwrap()
+            .unwrap();
+        assert_eq!(cold["items"][0]["artist"], "");
+        cache.put_track_tags(&tags[1..]);
+        let rows = dispatch("library_albums", &json!({}), &ctx)
+            .unwrap()
+            .unwrap();
+        assert_eq!(rows["total"], 2);
+        for (artist, count, paths) in [("Solo", 1, "[c]"), ("Various", 2, "[a,b]")] {
+            let row = rows["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["artist"].as_str().unwrap().eq_ignore_ascii_case(artist))
+                .unwrap();
+            assert_eq!(row["count"], count);
+            let scope = json!({"album": "Live", "artist": artist, "mode": "last"});
+            assert_eq!(
+                dispatch("library_tracks", &scope, &ctx).unwrap().unwrap()["total"],
+                count
+            );
+            assert_eq!(
+                dispatch("library_queue", &scope, &ctx).unwrap().unwrap()["count"],
+                count
+            );
+            assert!(host.recorded().last().unwrap().contains(paths));
+        }
+        tags[2].album_artist = "Various".into();
+        cache.put_track_tags(&tags[2..]);
+        let edited = dispatch("library_albums", &json!({}), &ctx)
+            .unwrap()
+            .unwrap();
+        assert_eq!(edited["total"], 1);
+        assert_eq!(edited["items"][0]["count"], 3);
     }
 
     /// The artist still picks between two records that share a title, which is
