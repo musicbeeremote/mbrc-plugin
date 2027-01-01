@@ -19,6 +19,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
+mod harness;
 
 use std::path::PathBuf;
 
@@ -421,6 +422,7 @@ fn generate() -> Vec<(String, String)> {
     // Handshake stands alone (session-level, not an op).
     files.push(("handshake.jsonl".to_string(), handshake_record() + "\n"));
 
+    files.push(("session.jsonl".into(), session_records()));
     for (domain, cases) in suites() {
         let body: String = cases
             .iter()
@@ -455,7 +457,9 @@ fn v6_wire_matches_golden() {
     }
 
     let mut mismatches: Vec<String> = Vec::new();
-    for (file, body) in generate() {
+    let files = generate();
+    assert_success_coverage(&files);
+    for (file, body) in files {
         let path = dir.join(&file);
         if bless {
             std::fs::write(&path, &body).unwrap();
@@ -481,28 +485,115 @@ fn v6_wire_matches_golden() {
     );
 }
 
-/// Ops the session or the power module answers, outside the catalog dispatch.
-const OPS_WITHOUT_A_GOLDEN: &[&str] = &[
-    "handshake",
-    "ping",
-    "pair",
-    "system_auto_shutdown",
-    "system_set_auto_shutdown",
-];
+fn session_records() -> String {
+    use mbrc_core::config::Config;
+    use mbrc_core::metadata_cache::CachedTags;
+    use std::time::{Duration, Instant};
 
-#[test]
-fn every_advertised_op_has_a_golden_case() {
-    let caps = commands_v6::capabilities();
-    let covered: std::collections::HashSet<&str> = suites()
-        .into_iter()
-        .flat_map(|(_, cases)| cases.into_iter().map(|c| c.op))
-        .collect();
-    let missing: Vec<&str> = caps["ops"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(Value::as_str)
-        .filter(|op| !covered.contains(op) && !OPS_WITHOUT_A_GOLDEN.contains(op))
-        .collect();
-    assert!(missing.is_empty(), "ops with no golden case: {missing:?}");
+    let dir = harness::test_dir::TestDir::new("v6-session-golden");
+    let (port, core, _net) = harness::start_core(|port| {
+        harness::null_core(Config {
+            storage_path: dir.to_string_lossy().into_owned(),
+            web_auth_required: true,
+            ..Config::for_test(port)
+        })
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !core.metadata_cache.is_validated() || core.is_reconciling() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let paths = vec![r"D:\Song.mp3".to_string()];
+    core.metadata_cache.replace_track_index(&paths);
+    core.metadata_cache.put_track_tags(&[CachedTags {
+        src: paths[0].clone(),
+        title: "Song".into(),
+        ..Default::default()
+    }]);
+    core.metadata_cache.record_changes(Some(&paths), &[]);
+    let (mut writer, mut reader) = harness::connect(port, Duration::from_secs(5));
+    harness::send(
+        &mut writer,
+        &v6::handshake_request("golden-client", v6::ClientType::Android, false),
+    );
+    harness::read_frame(&mut reader);
+    let mut body = String::new();
+    let mut id = 0;
+    let mut exchange = |op: &str, mut data: Value| {
+        id += 1;
+        harness::send(&mut writer, &v6::request(id, op, data.clone()));
+        let mut reply = loop {
+            let frame = harness::read_frame(&mut reader);
+            if frame["id"] == id {
+                break frame;
+            }
+        };
+        assert!(reply.get("error").is_none(), "{op}: {}", reply["error"]);
+        if op == "pair" {
+            data["code"] = json!("123456");
+            assert!(!reply["data"]["token"].as_str().unwrap().is_empty());
+            reply["data"]["token"] = json!("fixture-token");
+        }
+        if op == "library_changes" {
+            assert!(reply["data"]["cursor"].is_string());
+            reply["data"]["cursor"] = json!("fixture-cursor");
+        }
+        let name = if op == "library_folder" && data.get("folder_id").is_some() {
+            "library_folder_drive"
+        } else {
+            op
+        };
+        body.push_str(&record(
+            name,
+            &v6::request(id, op, data),
+            &reply.to_string(),
+        ));
+        body.push('\n');
+        reply["data"].take()
+    };
+    exchange("pair", json!({"code":core.pairing.new_code().to_string()}));
+    exchange("ping", json!({"n":1}));
+    exchange("system_auto_shutdown", json!({}));
+    exchange("system_set_auto_shutdown", json!({"action":"cancel"}));
+    let hash = "a".repeat(40);
+    exchange("cover_get", json!({"hash":hash,"client_hash":hash}));
+    exchange("library_changes", json!({}));
+    let root = exchange("library_folder", json!({}));
+    let folder = exchange(
+        "library_folder",
+        json!({"folder_id":root["items"][0]["folder_id"]}),
+    );
+    exchange(
+        "library_folder_queue",
+        json!({"folder_id":root["items"][0]["folder_id"], "version":folder["version"], "scope":"direct","mode":"last"}),
+    );
+    assert_eq!(root["library_id"], folder["library_id"]);
+    body.replace(folder["version"].as_str().unwrap(), "fixture-drive-version")
+        .replace(root["version"].as_str().unwrap(), "fixture-root-version")
+        .replace(root["library_id"].as_str().unwrap(), "fixture-library")
+        .replace(
+            root["items"][0]["folder_id"].as_str().unwrap(),
+            "fixture-drive",
+        )
+}
+
+fn assert_success_coverage(files: &[(String, String)]) {
+    let mut covered = std::collections::HashSet::new();
+    for (_, body) in files {
+        for line in body.lines() {
+            let case: Value = serde_json::from_str(line).unwrap();
+            let response: Value = serde_json::from_str(case["response"].as_str().unwrap()).unwrap();
+            if response.get("error").is_none() {
+                let request: Value =
+                    serde_json::from_str(case["request"].as_str().unwrap()).unwrap();
+                covered.insert(request["op"].as_str().unwrap().to_owned());
+            }
+        }
+    }
+    for op in commands_v6::capabilities()["ops"].as_array().unwrap() {
+        assert!(
+            covered.contains(op.as_str().unwrap()),
+            "missing success for {op}"
+        );
+    }
 }

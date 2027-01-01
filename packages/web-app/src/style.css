@@ -173,12 +173,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* The stand-in for a missing cover, coloured by `--placeholder-h`, the hue
-   `CoverPlaceholder` derives from the name. Low chroma: it should read as a
-   label, not compete with the real covers around it. */
 .cover-placeholder {
-  background: oklch(var(--mbrc-placeholder-l) 0.045 var(--placeholder-h));
-  color: oklch(var(--mbrc-placeholder-ink-l) 0.09 var(--placeholder-h));
+  --base: oklch(var(--mbrc-placeholder-l) 0.065 var(--placeholder-h));
+  --tint: oklch(var(--mbrc-placeholder-l) 0.095 calc(var(--placeholder-h) + 52));
+  background:
+    radial-gradient(ellipse at 85% 102%, var(--tint) 0 34%, transparent 35%),
+    radial-gradient(ellipse at 5% 10%, var(--base) 0 30%, transparent 31%),
+    linear-gradient(135deg, var(--tint), var(--base));
+  color: oklch(var(--mbrc-placeholder-ink-l) 0.08 var(--placeholder-h));
 }
 
 /* The scrollbars are part of the theme, not part of the browser: a pane that
@@ -387,10 +389,121 @@ html {
   }
 }
 
-/* Range inputs are the one control a browser styles for us, so they only need
-   telling which colour to use. */
+@layer components {
+  .album-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(10rem, calc(50% - 0.5rem)), 1fr));
+  }
+
+  .empty-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    margin-top: 1.25rem;
+    padding: 0.5rem 1.125rem;
+    border-radius: 999px;
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    transition: scale 130ms ease-out;
+  }
+
+  .empty-action:active {
+    scale: 0.97;
+  }
+}
+
+input[type="search"] {
+  min-height: 2.5rem;
+  background: color-mix(in srgb, var(--mbrc-surface-2) 45%, transparent);
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+
+input[type="search"]:focus {
+  background: var(--mbrc-surface);
+  outline-offset: -1px;
+}
+
+:is(#library-search, #queue-search)::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+@media (pointer: coarse) {
+  input[type="search"] {
+    font-size: 1rem;
+  }
+}
+
 input[type="range"] {
+  min-width: 0;
   accent-color: var(--mbrc-accent);
+}
+
+@media (forced-colors: none) {
+  input[type="range"] {
+    appearance: none;
+    height: 1.5rem;
+    background: linear-gradient(to right, var(--mbrc-accent) var(--progress), color-mix(in srgb, var(--mbrc-ink) 18%, transparent) var(--progress)) center / 100% 0.25rem no-repeat;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    width: 0.875rem;
+    height: 0.875rem;
+    border-radius: 50%;
+    background: var(--mbrc-accent);
+    transition: scale 120ms ease-out;
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    width: 0.875rem;
+    height: 0.875rem;
+    border: 0;
+    border-radius: 50%;
+    background: var(--mbrc-accent);
+    transition: scale 120ms ease-out;
+  }
+
+  input[type="range"]:active::-webkit-slider-thumb {
+    scale: 1.2;
+  }
+
+  input[type="range"]:active::-moz-range-thumb {
+    scale: 1.2;
+  }
+}
+
+@media (hover: hover) {
+  :where(button:enabled, input[type="range"]:enabled) {
+    cursor: pointer;
+  }
+
+  button[data-drag-handle]:enabled {
+    cursor: grab;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #main > div:first-child, .empty-state, .sheet article {
+    animation: pane-enter 160ms ease-out;
+  }
+
+  .album-grid {
+    animation: pane-enter 180ms ease-out;
+  }
+
+  .mobile-tab svg {
+    transition: translate 160ms ease-out;
+  }
+
+  .mobile-tab[aria-current="page"] svg {
+    translate: 0 -2px;
+  }
+
+  @keyframes pane-enter {
+    from { opacity: 0.35; }
+    to { opacity: 1; }
+  }
 }
 
 /* The playing indicator's bars. Kept here rather than inline because a keyframe
@@ -408,8 +521,11 @@ input[type="range"] {
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  *::backdrop {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
 }

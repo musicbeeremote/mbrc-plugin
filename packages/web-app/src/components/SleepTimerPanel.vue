@@ -31,7 +31,7 @@ const completeLastTrack = ref(false)
 const sending = ref(false)
 
 const running = sleep.timer
-if (running?.action) {
+if (running?.action && running.action !== 'unknown') {
   kind.value = running.action
   fadeOut.value = running.fade_out
   completeLastTrack.value = running.complete_last_track
@@ -127,7 +127,7 @@ const CHOICE =
       >
         {{ $t('player.sleep.cancel') }}
       </button>
-      <p v-else-if="sleep.action" class="mt-2 text-sm text-ink-soft">
+      <p v-else-if="sleep.action && sleep.action !== 'unknown'" class="mt-2 text-sm text-ink-soft">
         {{ sleep.guarded ? $t('player.sleep.guarded') : $t('player.sleep.cannotCancel') }}
       </p>
     </section>
@@ -194,7 +194,7 @@ const CHOICE =
         </button>
       </div>
     </form>
-    <p v-else-if="!sleep.guarded" class="text-sm text-ink-soft">
+    <p v-else-if="!sleep.guarded && sleep.action !== 'unknown'" class="text-sm text-ink-soft">
       {{ $t('player.sleep.noneOffered') }}
     </p>
 

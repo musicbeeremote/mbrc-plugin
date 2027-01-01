@@ -2,7 +2,7 @@
 //! memory once every track's tags are in.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use super::filter::equals;
 use super::{CachedTags, MetadataCache};
@@ -49,6 +49,7 @@ impl BrowseRow {
 #[derive(Default)]
 struct GenreRows {
     groups: Vec<(BrowseRow, u32)>,
+    albums: OnceLock<Vec<(String, String, u32)>>,
 }
 
 impl GenreRows {
@@ -81,6 +82,25 @@ pub(super) struct BrowseCache {
 }
 
 impl MetadataCache {
+    pub(crate) fn album_counts(&self) -> Option<Vec<(String, String, u32)>> {
+        let rows = self.genre_rows()?;
+        let albums = rows.albums.get_or_init(|| {
+            let mut indices = HashMap::new();
+            let mut albums = Vec::new();
+            for (row, tracks) in &rows.groups {
+                let owner = &row.album_owner;
+                let key = super::album_key(owner, owner, &row.album);
+                let index = *indices.entry(key).or_insert_with(|| {
+                    albums.push((owner.clone(), row.album.clone(), 0u32));
+                    albums.len() - 1
+                });
+                albums[index].2 += tracks;
+            }
+            albums
+        });
+        Some(albums.clone())
+    }
+
     pub fn legacy_genre_counts(&self) -> Option<Vec<(String, u32)>> {
         let rows = self.genre_rows()?;
         let mut counts = crate::multi_value::Counts::default();

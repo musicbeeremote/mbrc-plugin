@@ -7,7 +7,7 @@
  * validates a payload and the thing that types it are one definition.
  */
 
-import { z } from 'zod'
+import { z } from 'zod/mini'
 
 import {
   AlbumEntrySchema,
@@ -25,7 +25,7 @@ import {
   PlaylistEntrySchema,
   PlaylistPageSchema,
   PlayStateSchema,
-  PowerActionSchema,
+  TimerActionSchema,
   PodcastEpisodeSchema,
   PodcastSubscriptionSchema,
   QueuePageSchema,
@@ -54,11 +54,11 @@ export const LfmStatusSchema = z.object({ lfm_status: LastfmStatusSchema })
 export type Scrobbling = z.infer<typeof ScrobblingSchema>
 
 export const NowPlayingStateSchema = z.object({
-  track: TrackSchema.nullable(),
-  list_order: z.number().nullable(),
+  track: z.nullable(TrackSchema),
+  list_order: z.nullable(z.number()),
   position_ms: z.number(),
   /** Null for a stream, which has no length. */
-  duration_ms: z.number().nullable(),
+  duration_ms: z.nullable(z.number()),
   lfm_status: LastfmStatusSchema,
 })
 export type NowPlayingState = z.infer<typeof NowPlayingStateSchema>
@@ -66,31 +66,31 @@ export type NowPlayingState = z.infer<typeof NowPlayingStateSchema>
 export const PositionSchema = z.object({
   position_ms: z.number(),
   /** Null for a stream, which has no length. */
-  duration_ms: z.number().nullable(),
+  duration_ms: z.nullable(z.number()),
 })
 export type Position = z.infer<typeof PositionSchema>
 
 /** Everything the player knows about the track beyond its tags. */
 export const TrackDetailsSchema = z.object({
-  track_count: z.number().nullable(),
-  disc_count: z.number().nullable(),
-  play_count: z.number().nullable(),
-  skip_count: z.number().nullable(),
-  channels: z.number().nullable(),
-  sample_rate: z.number().nullable(),
-  bitrate: z.number().nullable(),
+  track_count: z.nullable(z.number()),
+  disc_count: z.nullable(z.number()),
+  play_count: z.nullable(z.number()),
+  skip_count: z.nullable(z.number()),
+  channels: z.nullable(z.number()),
+  sample_rate: z.nullable(z.number()),
+  bitrate: z.nullable(z.number()),
   publisher: z.string(),
   comment: z.string(),
   grouping: z.string(),
-  rating_album: z.number().nullable(),
+  rating_album: z.nullable(z.number()),
   encoder: z.string(),
   kind: z.string(),
   format: z.string(),
   /** Bytes; null for a stream. */
-  size: z.number().nullable(),
+  size: z.nullable(z.number()),
   /** ISO-8601 UTC; null when unknown or never played. */
-  date_modified: z.string().nullable(),
-  last_played: z.string().nullable(),
+  date_modified: z.nullable(z.string()),
+  last_played: z.nullable(z.string()),
 })
 export type TrackDetails = z.infer<typeof TrackDetailsSchema>
 
@@ -116,7 +116,7 @@ export type SystemInfo = z.infer<typeof SystemInfoSchema>
  */
 export const AutoShutdownSchema = z.object({
   active: z.boolean(),
-  action: PowerActionSchema.nullable(),
+  action: z.nullable(TimerActionSchema),
   remaining_ms: z.number(),
   final_countdown: z.boolean(),
   waiting_for_track: z.boolean(),
@@ -131,11 +131,11 @@ export type AutoShutdown = z.infer<typeof AutoShutdownSchema>
  * Only the ops carry `power_allowed`: it is per device, and an event goes to
  * every subscriber, so its absence there means "unchanged", never "refused".
  */
-export const AutoShutdownStatusSchema = AutoShutdownSchema.extend({ power_allowed: z.boolean() })
+export const AutoShutdownStatusSchema = z.extend(AutoShutdownSchema, { power_allowed: z.boolean() })
 export type AutoShutdownStatus = z.infer<typeof AutoShutdownStatusSchema>
 
 /** One artist's stored picture, absent when the server has none yet. */
-export const ArtistImageSchema = z.object({ artist: z.string(), image_hash: z.string().optional() })
+export const ArtistImageSchema = z.omit(ArtistEntrySchema, { count: true })
 
 /**
  * The schema that parses each op's answer.
@@ -172,7 +172,7 @@ export const OpResponseSchemas = {
   now_playing_position: PositionSchema,
   now_playing_lyrics: LyricsSchema,
   now_playing_seek: PositionSchema,
-  now_playing_set_rating: z.object({ rating: z.number().nullable() }),
+  now_playing_set_rating: z.object({ rating: z.nullable(z.number()) }),
   now_playing_set_lfm: z.object({ lfm_status: LastfmStatusSchema }),
   now_playing_tags: NowPlayingTagsSchema,
   /** The value read back after the commit, which is what MusicBee kept. */
@@ -222,7 +222,7 @@ export const OpResponseSchemas = {
   playlist_remove_tracks: z.object({ version: z.string(), removed: z.number() }),
   playlist_move_tracks: z.object({ version: z.string() }),
   playlist_set_tracks: z.object({ version: z.string() }),
-} satisfies Record<keyof OpRequests, z.ZodType>
+} satisfies Record<keyof OpRequests, z.ZodMiniType>
 
 /** The `data` each op answers with, projected from the schemas above. */
 export type OpResponses = {
@@ -268,11 +268,11 @@ export const EventPayloadSchemas = {
   now_playing_tags_changed: z.object({ src: z.string() }),
   now_playing_list_changed: EmptySchema,
   cover_cache_changed: z.object({ building: z.boolean() }),
-  library_changed: EmptySchema,
+  library_changed: z.looseObject({ head: z.optional(z.string()) }),
   /** One category's files changed; the source says which to re-read. */
   media_changed: z.object({ source: z.string() }),
   /** A picture queued by `library_artist_images` or for the playing track was stored. */
-  library_artist_image_updated: z.object({ artist: z.string(), image_hash: z.string() }),
+  library_artist_image_updated: z.extend(ArtistImageSchema, { image_hash: z.string() }),
   /** Every stored artist picture was deleted: drop the hashes held and ask again. */
   library_artist_images_cleared: EmptySchema,
   server_shutdown: EmptySchema,

@@ -53,22 +53,23 @@ function sample(image: HTMLImageElement): Accent | null {
   }
 }
 
-export function useCoverAccent(cover: Ref<string | null>): void {
+export function useCoverAccent(cover: Ref<string | null>, fallback: Ref<Accent | null>): void {
   // Bumped on every change so a slow load that resolves after the track already
   // moved on cannot paint the app the previous cover's colour.
   let generation = 0
 
   watch(
-    cover,
-    (url) => {
+    [cover, fallback],
+    ([url, theme]) => {
       generation += 1
       const current = generation
       if (!url) {
-        apply(null)
+        apply(theme)
         return
       }
       const image = new Image()
       image.decoding = 'async'
+      image.fetchPriority = 'high'
       image.addEventListener('load', () => {
         if (generation === current) apply(sample(image))
       })
@@ -80,5 +81,8 @@ export function useCoverAccent(cover: Ref<string | null>): void {
     { immediate: true },
   )
 
-  onUnmounted(() => apply(null))
+  onUnmounted(() => {
+    generation += 1
+    apply(null)
+  })
 }

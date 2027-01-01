@@ -9,7 +9,7 @@ import type { Track } from '../api/types'
 interface PlayingFile {
   track: Ref<Track | null>
   rating: Ref<number | null>
-  lastfm: Ref<LastfmStatus>
+  lastfm: Ref<LastfmStatus | null>
   refreshNowPlaying: () => Promise<void>
 }
 

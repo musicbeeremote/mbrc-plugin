@@ -10,7 +10,7 @@ import type { Lyrics, Track } from '../api/types'
 
 import { latestOnly } from './latestOnly'
 import { ratingEdits } from './ratingEdits'
-import { nextShuffle } from './shuffleCycle'
+import { nextRepeat, nextShuffle } from './playbackModes'
 
 /**
  * Now playing and transport state.
@@ -36,8 +36,8 @@ export const usePlayerStore = defineStore('player', () => {
    * 99 next to a crossed-out speaker describes a room that is silent.
    */
   const shownVolume = computed(() => (muted.value ? 0 : volume.value))
-  const shuffle = ref<ShuffleMode>(ShuffleMode.Off)
-  const repeat = ref<RepeatMode>(RepeatMode.None)
+  const shuffle = ref<ShuffleMode | null>(ShuffleMode.Off)
+  const repeat = ref<RepeatMode | null>(RepeatMode.None)
   const rating = ref<number | null>(null)
   const positionMs = ref(0)
   const durationMs = ref(0)
@@ -47,7 +47,7 @@ export const usePlayerStore = defineStore('player', () => {
   const scrobbling = ref(false)
   const stopAfterCurrent = ref(false)
   /** Whether the track is loved or banned, which is a tag on it, not an account. */
-  const lastfm = ref<LastfmStatus>(LastfmStatus.Normal)
+  const lastfm = ref<LastfmStatus | null>(LastfmStatus.Normal)
   /** Why scrobbling could not be turned on, when the server said so. */
   const scrobblingRefusal = ref<string | null>(null)
 
@@ -164,7 +164,11 @@ export const usePlayerStore = defineStore('player', () => {
 
   /** Advances shuffle one step, so the button reaches all three modes. */
   async function cycleShuffle() {
-    await setShuffle(nextShuffle(shuffle.value))
+    if (shuffle.value !== null) await setShuffle(nextShuffle(shuffle.value))
+  }
+
+  async function cycleRepeat() {
+    if (repeat.value !== null) await setRepeat(nextRepeat(repeat.value))
   }
 
   async function seek(ms: number) {
@@ -282,6 +286,7 @@ export const usePlayerStore = defineStore('player', () => {
     setShuffle,
     setRepeat,
     cycleShuffle,
+    cycleRepeat,
     seek,
     setRating,
     setLastfm,

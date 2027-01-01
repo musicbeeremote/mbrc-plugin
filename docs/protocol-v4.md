@@ -322,8 +322,7 @@ All maintained V4 contexts, organized by category.
 
 | Context | Description |
 |---------|-------------|
-| `error` | Error occurred processing a request |
-| `notallowed` | Operation not permitted (authentication required) |
+| `notallowed` | Address rejected or protocol below V4 |
 | `commandunavailable` | Party Mode refused the command for this client (see below) |
 
 ### Party Mode
@@ -346,8 +345,8 @@ form is a read, allowed in every role.
   an unknown context.
 - A refused set is followed by the current value, exactly as if the client had queried it, so
   a slider or toggle snaps back instead of showing a value that never applied.
-- `notallowed` is never used for this: it disconnects Android, and it stays reserved for the
-  address filter.
+- `notallowed` is never used for this: it disconnects Android, and is reserved for
+  address filtering and unsupported protocol versions.
 
 ---
 
@@ -375,15 +374,9 @@ behavior; only a client that negotiates `>= 5` unlocks the alias. The alias is r
 
 ### Legacy (V2 / V2.1 / V3)
 
-Superseded and out of scope for this document and the Rust core. The C# plugin still
-negotiates them for old installs, but no maintained client uses them and their payload
-shapes are not documented here.
-
-> **Not documented / not in the Rust core:** `librarysearch{title,artist,album,genre}`,
-> `libraryqueue{track,artist,album,genre}`, and `playerautodj` are pre-V4 legacy commands
-> that no shipping Android or iOS client sends. They remain registered in the C# plugin as
-> a compatibility safety net but are intentionally excluded from this reference and from the
-> Rust core.
+The server rejects versions below 4 with `notallowed` and closes the
+connection. Pre-V4 commands such as `librarysearchtitle`, `libraryqueuetrack`
+and `playerautodj` are outside the maintained command set.
 
 ---
 
@@ -478,9 +471,12 @@ The server periodically sends `ping`; the client replies `pong`. Both carry an e
 ```json
 {
   "context": "pluginversion",
-  "data": "1.4.0"
+  "data": "1.4.1.0"
 }
 ```
+
+The legacy reply is pinned for client compatibility. Use V6
+[`system_info`](protocol-v6.md#system) to read the actual build version.
 
 ---
 
@@ -493,8 +489,8 @@ The server periodically sends `ping`; the client replies `pong`. Both carry an e
 
 The V4 handshake state mechanism. On `init` the plugin pushes a bundle of state to the
 requesting client (`nowplayingtrack`, `nowplayingrating`, `nowplayinglfmrating`,
-`playerstatus`) and broadcasts `nowplayingcover` / `nowplayinglyrics`. This subsumes the
-individual state requests, so a V4 client does not request them separately.
+`playerstatus`). The requester also receives a cover readiness marker and lyrics
+when available. Fetch the image separately after the marker.
 
 **Request:**
 ```json
@@ -1094,6 +1090,9 @@ Values: `"Normal"`, `"Love"`, `"Ban"`
 | Clients | iOS |
 | Broadcast | No |
 
+Accepted tags are case-sensitive. Use `TrackTitle`, `Artist`, `Album`,
+`AlbumArtist`, `Genre`, `Year`, `Composer`, `Comment` or `Lyrics`.
+
 Modifies a metadata tag on the current track. Returns updated track details on the
 `nowplayingdetails` context (see [Track Details](#track-details) for the payload shape).
 
@@ -1102,7 +1101,7 @@ Modifies a metadata tag on the current track. Returns updated track details on t
 {
   "context": "nowplayingtagchange",
   "data": {
-    "tag": "artist",
+    "tag": "Artist",
     "value": "New Artist Name"
   }
 }
@@ -1165,7 +1164,9 @@ The iOS client receives two extra per-item fields, `album` and `album_artist` (s
 }
 ```
 
-Clients typically re-request `nowplayinglist` after this to refresh.
+For `nowplayinglistplay` only, Android sends the zero-based list position plus one.
+iOS sends the storage index directly. Remove and move use zero-based storage
+indices on both platforms. Re-read `nowplayinglist` after an edit.
 
 **Response:**
 ```json
@@ -1285,10 +1286,13 @@ valid V4 command the plugin answers.
 ```
 
 Queue types:
-- `"now"` / `"playnow"` - Play immediately
+- `"now"` - Replace the queue and play immediately
 - `"next"` - Queue as next track
 - `"last"` - Queue at end
-- `"add-all"` / `"addandplay"` - Add all and start playing
+- `"add-all"` - Replace the queue and start at the requested `play` source if supplied
+
+Missing or unrecognized values, including `"playnow"` and `"addandplay"`, resolve
+to `"next"`. Do not send the V6 spelling `"add_all"` here.
 
 **Response:**
 ```json
@@ -1300,7 +1304,8 @@ Queue types:
 }
 ```
 
-Response codes: `200` (success), `400` (invalid request), `500` (error)
+A successful queue request returns code `200`. Invalid selections and provider
+failures can leave the request unanswered. Refresh the queue before another attempt.
 
 ---
 
@@ -1586,15 +1591,14 @@ genre → artists → albums → tracks.
 
 Use this on the **data socket** (no-broadcast) for heavy cover fetching.
 
-**Single cover request:**
+**Single cover request:** The cache controls the image size. The server ignores `size`.
 ```json
 {
   "context": "libraryalbumcover",
   "data": {
     "artist": "Artist Name",
     "album": "Album Name",
-    "hash": "previous_hash_if_cached",
-    "size": 300
+    "hash": "previous_hash_if_cached"
   }
 }
 ```
@@ -1616,16 +1620,14 @@ Use this on the **data socket** (no-broadcast) for heavy cover fetching.
   "context": "libraryalbumcover",
   "data": {
     "status": 200,
-    "artist": "Artist Name",
-    "album": "Album Name",
     "cover": "base64_data",
     "hash": "sha1_hash"
   }
 }
 ```
 
-When only a status applies (cover not found, not modified, or cache still building), the
-response carries the status alone:
+Single-cover responses can omit `artist` and `album`. Associate the reply with
+the request. A missing cover, matching hash or empty album yields a status alone:
 ```json
 {
   "context": "libraryalbumcover",
@@ -2071,8 +2073,8 @@ keep the connection alive and detect drops.
 ### 5. Use `init` for Startup State
 
 After the handshake, send `init` to receive the bundled current state rather than requesting
-each field individually. The plugin pushes track / rating / lfm-rating / status and
-broadcasts cover / lyrics in response.
+each field individually. The replies include track, rating, Last.fm rating and player
+status in that order. A cover readiness marker and lyrics follow when available.
 
 ### 6. Process Broadcasts Efficiently
 
@@ -2082,23 +2084,20 @@ Broadcasts arrive frequently during playback. Debounce UI updates to avoid perfo
 
 ## Error Handling
 
-### Error Response
-```json
-{
-  "context": "error",
-  "data": "Error message"
-}
-```
+Unknown commands and handler failures can produce no reply. Apply a timeout
+and refresh state after a missing write response. Do not expect a generic
+`error` frame.
 
 ### Not Allowed Response
+
 ```json
-{
-  "context": "notallowed",
-  "data": null
-}
+{"context":"notallowed","data":""}
 ```
 
-Sent when an operation is not permitted (e.g., unauthenticated client).
+A filtered address receives an empty string. A protocol version below 4
+receives an explanation. Both connections close. If the server requires
+pairing and disables unpaired legacy clients, it can close silently.
+[Party Mode](#party-mode) uses `commandunavailable` on an established session.
 
 ---
 
@@ -2109,8 +2108,7 @@ MusicBee Remote supports UDP multicast for service discovery on the local networ
 - Multicast Address: `239.1.5.10`
 - Port: `45345`
 
-Clients can listen for discovery broadcasts to find available MusicBee instances without
-manual configuration. Discovery is a separate UDP path, independent of the TCP command socket.
+Clients send a multicast probe and listen for replies to find MusicBee instances. Discovery is a separate UDP path, independent of the TCP command socket.
 
 The probe carries the client's own address, and the reply names the server interface on the
 *same subnet* - which is what makes a multi-NIC host (Hyper-V, WSL, VirtualBox, Docker) hand
@@ -2186,9 +2184,8 @@ TXT records:
 **`protocol` is advisory.** It lets a client that speaks only one protocol filter before
 connecting, but the handshake remains authoritative - never refuse a server because its TXT
 looked wrong. Note that the list is what the *port* serves, not what the legacy handshake
-negotiates: `6` appearing here means V6 is reachable on that port, not that
-`{"context":"protocol","data":6}` will be accepted (it will not - see
-[protocol-v6.md](protocol-v6.md) for how a V6 session opens).
+negotiates. A legacy `{"context":"protocol","data":6}` request still receives
+the legacy maximum of 5. Start V6 with its own [handshake](protocol-v6.md#handshake).
 
 Unlike the custom probe, mDNS carries no client-subnet hint, so the record lists every usable
 address and the client picks. On a host with virtual adapters that may include an address

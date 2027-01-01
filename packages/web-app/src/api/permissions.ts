@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/mini'
 
 /**
  * What Party Mode may let a client do. Reads are never listed: every role may read.
@@ -26,6 +26,8 @@ export const Role = {
 } as const
 export type Role = (typeof Role)[keyof typeof Role]
 
+const unknownRole = z.pipe(z.string(), z.transform(() => null))
+
 /**
  * What this client may do, from the handshake, the capabilities route and
  * `permissions_changed` alike.
@@ -37,9 +39,9 @@ export type Role = (typeof Role)[keyof typeof Role]
 export const PermissionsSchema = z.object({
   party_mode: z.boolean(),
   /** `null` for a role this build has not heard of, which `allowed` still describes. */
-  role: z.union([z.enum(Role), z.string().transform(() => null)]),
+  role: z.union([z.enum(Role), unknownRole]),
   allowed: z.array(z.string()),
-  max_tracks_per_add: z.number().optional(),
+  max_tracks_per_add: z.optional(z.number()),
 })
 export type Permissions = z.infer<typeof PermissionsSchema>
 

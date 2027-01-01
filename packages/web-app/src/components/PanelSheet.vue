@@ -13,8 +13,8 @@ import { useSwipe } from '../composables/useSwipe'
  * focus trapping, inertness of the page behind, and the top layer come for free.
  * Everything below the UA reset is layout.
  */
-const props = defineProps<{ open: boolean; title: string }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ open: boolean; title: string; reserveTrackSpace?: boolean }>()
+const emit = defineEmits<{ close: []; closed: [] }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const titleId = useId()
@@ -37,9 +37,8 @@ const swipe = useSwipe(
 const drag = computed(() => Math.max(swipe.offset.value, 0))
 
 watch(
-  () => props.open,
-  (open) => {
-    const element = dialog.value
+  [dialog, () => props.open],
+  ([element, open]) => {
     if (!element) return
     // `showModal` throws if it is already open, and `close` fires the event that
     // brings us back here, so both are guarded on the element's own state.
@@ -50,10 +49,14 @@ watch(
   },
 )
 
-function onClose() {
+async function onClose() {
+  const element = dialog.value
+  if (!element || element.open) return
   if (opener?.isConnected) opener.focus({ preventScroll: true })
   opener = null
-  emit('close')
+  if (props.open) emit('close')
+  await Promise.allSettled(element.getAnimations().map(animation => animation.finished))
+  if (!element.open) emit('closed')
 }
 
 /**
@@ -88,13 +91,14 @@ onBeforeUnmount(() => {
 <template>
   <dialog
     ref="dialog"
-    class="sheet m-0 mt-auto max-h-[85dvh] w-full max-w-none rounded-t-panel border-0 bg-surface p-0 text-ink sm:m-auto sm:max-h-[80dvh] sm:w-[34rem] sm:rounded-panel"
+    class="sheet m-0 shadow-2xl mt-auto max-h-[85dvh] w-full max-w-none rounded-t-panel border-0 bg-surface p-0 text-ink sm:m-auto sm:max-h-[80dvh] sm:w-[34rem] sm:rounded-panel"
     :aria-labelledby="titleId"
     @close="onClose"
     @click="onBackdropClick"
   >
     <div
       class="flex max-h-[inherit] flex-col transition-transform"
+      :class="{ 'h-[32rem] sm:h-[37rem]': reserveTrackSpace }"
       :style="{ transform: `translateY(${drag}px)` }"
     >
       <header
@@ -104,9 +108,9 @@ onBeforeUnmount(() => {
         @pointerup="swipe.end"
         @pointercancel="swipe.end"
       >
-        <h2 :id="titleId" class="truncate text-sm font-semibold">{{ title }}</h2>
+        <h2 :id="titleId" class="truncate text-base font-semibold tracking-tight">{{ title }}</h2>
         <button
-          class="tap-target rounded-control p-1 text-outline transition-colors hover:text-ink"
+          class="tap-target rounded-full bg-surface-2 p-2 text-ink-soft transition-colors hover:text-ink"
           :aria-label="$t('common.action.close')"
           @click="emit('close')"
         >

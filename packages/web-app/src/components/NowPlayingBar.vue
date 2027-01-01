@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import IconMusic from '~icons/lucide/music'
+import AlbumArt from './AlbumArt.vue'
 import IconPause from '~icons/lucide/pause'
 import IconPlay from '~icons/lucide/play'
 import IconSkipBack from '~icons/lucide/skip-back'
 import IconSkipForward from '~icons/lucide/skip-forward'
 
-import { coverUrl } from '../api/display'
 import ArtistLinks from './ArtistLinks.vue'
 import { Capability } from '../api/permissions'
 import { PlayState } from '../api/types'
@@ -33,7 +32,6 @@ const lift = computed(() => Math.max(Math.min(swipe.offset.value, 0), -24))
 
 const player = usePlayerStore()
 const permissions = usePermissionsStore()
-const cover = computed(() => coverUrl(player.track?.cover_hash))
 const progress = computed(() =>
   player.durationMs > 0 ? (player.positionMs / player.durationMs) * 100 : 0,
 )
@@ -41,7 +39,7 @@ const progress = computed(() =>
 
 <template>
   <div
-    class="touch-pan-y border-t border-surface-2 transition-transform"
+    class="touch-pan-y bg-surface shadow-[0_-4px_18px_rgb(0_0_0/0.06)] transition-transform"
     :style="{ transform: `translateY(${lift}px)` }"
     @pointerdown="swipe.start"
     @pointermove="swipe.move"
@@ -51,23 +49,22 @@ const progress = computed(() =>
     <div class="h-0.5 bg-surface-2">
       <div class="h-full bg-accent transition-[width] duration-200" :style="{ width: `${progress}%` }" />
     </div>
-    <div class="flex items-center gap-3 p-2">
+    <div class="flex items-center gap-3 px-3 py-1.5">
       <!-- The artist line is links of its own, which cannot sit inside the
            button that opens the player, so the cover and title open it. -->
-      <div class="flex min-w-0 flex-1 items-center gap-3">
+      <div class="flex min-h-12 min-w-0 flex-1 items-center gap-3">
         <button
-          class="size-10 shrink-0 overflow-hidden rounded-control bg-surface-2 text-outline"
+          class="relative size-10 shrink-0 overflow-hidden rounded-control bg-surface-2 text-outline"
           :aria-label="$t('player.open')"
           @click="$emit('open')"
         >
-          <img v-if="cover" :src="cover" alt="" class="h-full w-full object-cover" />
-          <IconMusic v-else class="h-full w-full p-2.5" />
+          <AlbumArt :item="player.track" />
         </button>
         <div class="min-w-0">
-          <button class="block w-full truncate text-left text-sm font-medium" @click="$emit('open')">
+          <button class="block min-h-6 w-full truncate text-left text-sm font-medium" @click="$emit('open')">
             {{ player.track?.title || $t('player.nothingPlaying') }}
           </button>
-          <p class="truncate text-xs text-outline"><ArtistLinks :track="player.track" /></p>
+          <p class="min-h-6 truncate text-xs/6 text-outline [&_a]:inline-block [&_a]:min-w-6 [&_a]:align-top"><ArtistLinks :track="player.track" /></p>
         </div>
       </div>
       <button

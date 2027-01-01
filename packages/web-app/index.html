@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="description" content="Browse your MusicBee library, manage the queue and control playback on your local network." />
     <!-- No `viewport-fit=cover`: it opts the page out of being inset below the
          browser's and the system's own bars, which leaves the artwork partly
          behind them unless every inset is answered exactly. Being laid out
@@ -10,6 +11,7 @@
     <meta name="color-scheme" content="light dark" />
     <!-- Installed, the app owns the whole screen, which is the only way the
          artwork is not partly behind a browser's address bar on a phone. -->
+    <link rel="preload" href="/api/pair/status" as="fetch" crossorigin />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon-512.png" type="image/png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />

@@ -13,7 +13,69 @@ const STATUS = {
   stop_after_current: false,
 }
 
+describe('folder page validation', () => {
+  const page = {
+    total: 1,
+    offset: 0,
+    breadcrumbs: [{ folder_id: null, name: 'Root' }],
+    version: 'v1',
+    folder_count: 0,
+    items: [{ kind: 'future' }],
+  }
+
+  it('skips unknown kinds without accepting malformed tracks or folders', () => {
+    expect(parseResponse('library_folder', page).items).toStrictEqual([null])
+
+    for (const kind of ['folder', 'track', 1]) {
+      expect(() => parseResponse('library_folder', { ...page, items: [{ kind }] })).toThrow(OpError)
+    }
+  })
+
+  it('rejects invalid counts, empty identifiers and missing breadcrumbs', () => {
+    const invalid = [
+      { folder_count: -1 },
+      { folder_count: 0.5 },
+      { version: '' },
+      { library_id: '' },
+      { breadcrumbs: [] },
+    ]
+
+    for (const fields of invalid) {
+      expect(() => parseResponse('library_folder', { ...page, ...fields })).toThrow(OpError)
+    }
+  })
+})
+
 describe('parsing an op response', () => {
+  it('keeps library cursors and attribution on image updates and artist pages', () => {
+    const artist = {
+      artist: 'Example',
+      image_hash: 'abc',
+      image_source: 'commons',
+      image_credit: { author: 'A', license: 'CC', license_url: '', page_url: 'https://example.org' },
+    }
+    const page = { total: 1, offset: 0, items: [{ ...artist, count: 2 }] }
+
+    expect(EventPayloadSchemas.library_changed.parse({ head: 'next' })).toStrictEqual({ head: 'next' })
+    expect(EventPayloadSchemas.library_artist_image_updated.parse(artist)).toStrictEqual(artist)
+    expect(parseResponse('library_artists', page)).toStrictEqual(page)
+  })
+
+  it('keeps status and events usable with future playback modes', () => {
+    const future = { ...STATUS, play_state: 'buffering', shuffle: 'smart', repeat: 'range' }
+
+    expect(parseResponse('player_status', future)).toStrictEqual({
+      ...STATUS, play_state: 'undefined', shuffle: null, repeat: null,
+    })
+    expect(EventPayloadSchemas.shuffle_changed.parse(future)).toStrictEqual({ shuffle: null })
+    expect(EventPayloadSchemas.repeat_changed.parse(future)).toStrictEqual({ repeat: null })
+    expect(EventPayloadSchemas.play_state_changed.parse(future)).toStrictEqual({ play_state: 'undefined' })
+
+    for (const key of ['play_state', 'shuffle', 'repeat']) {
+      expect(() => parseResponse('player_status', { ...STATUS, [key]: 42 })).toThrow(OpError)
+    }
+  })
+
   it('returns the payload when it is the shape the op promises', () => {
     expect(parseResponse('player_status', STATUS)).toStrictEqual(STATUS)
   })
@@ -97,10 +159,11 @@ describe('parsing the auto-shutdown status', () => {
     )
   })
 
-  it('refuses an action this build cannot offer or cancel', () => {
-    expect(() =>
-      parseResponse('system_auto_shutdown', { ...TIMER, action: 'reboot', power_allowed: true }),
-    ).toThrow(OpError)
+  it('distinguishes an unsupported action from an inactive timer', () => {
+    const status = parseResponse('system_auto_shutdown', { ...TIMER, action: 'reboot', power_allowed: true })
+
+    expect(status.action).toBe('unknown')
+    expect(status.remaining_ms).toBe(TIMER.remaining_ms)
   })
 
   it('reads the event, which leaves the power grant out', () => {
@@ -160,6 +223,15 @@ describe('a stream playing', () => {
     rating: null,
     date_added: null,
   }
+
+  it('defaults missing composers but rejects malformed credits', () => {
+    const legacy = { ...stream, composer: undefined, original_year: undefined }
+
+    expect(parseResponse('track_get', legacy).composer).toStrictEqual([])
+    expect(parseResponse('track_get', { ...stream, composer: ['Composer'] }).composer).toStrictEqual(['Composer'])
+    expect(() => parseResponse('track_get', { ...stream, composer: null })).toThrow(OpError)
+    expect(() => parseResponse('track_get', { ...stream, composer: [42] })).toThrow(OpError)
+  })
 
   it('is a now-playing state with a track and no duration', () => {
     const state = OpResponseSchemas.now_playing_state.parse({

@@ -78,16 +78,16 @@ export const useSleepTimerStore = defineStore('sleepTimer', () => {
     return kind === PowerAction.Stop ? permissions.can(Capability.Playback) : powerAllowed.value
   }
 
-  const mayCancel = computed(() => action.value !== null && maySet(action.value))
+  const mayCancel = computed(() => action.value !== null && action.value !== 'unknown' && maySet(action.value))
 
   /** Whether the running timer is one only a device with the grant may replace. */
   const guarded = computed(
-    () => action.value !== null && action.value !== PowerAction.Stop && !powerAllowed.value,
+    () => action.value !== null && action.value !== 'unknown' && action.value !== PowerAction.Stop && !powerAllowed.value,
   )
 
   /** The actions worth offering, in the order the menu lists them. */
   const offered = computed(() =>
-    guarded.value ? [] : Object.values(PowerAction).filter((kind) => maySet(kind)),
+    guarded.value || action.value === 'unknown' ? [] : Object.values(PowerAction).filter((kind) => maySet(kind)),
   )
 
   /** Whether the timer is worth a place on screen: something to set, or one running. */

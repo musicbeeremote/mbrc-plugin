@@ -8,6 +8,8 @@
     "previous": "Previous",
     "next": "Next",
     "stop": "Stop",
+    "shuffleUnknown": "Unknown shuffle mode",
+    "repeatUnknown": "Unknown repeat mode",
     "shuffle": "Shuffle",
     "shuffleOff": "Shuffle off",
     "shuffleOn": "Shuffle on",
@@ -35,6 +37,7 @@
     "off": "No timer set",
     "menuOff": "Off",
     "status": {
+      "unknown": "Unsupported timer action in {time}",
       "stop": "Stops playback in {time}",
       "close": "Closes MusicBee in {time}",
       "sleep": "Sleeps the PC in {time}",

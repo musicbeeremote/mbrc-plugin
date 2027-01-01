@@ -20,6 +20,14 @@ beforeEach(() => {
 })
 
 describe('browsing', () => {
+  it('keeps the genre when browsing tracks by an artist', async () => {
+    const library = useLibraryStore()
+    const scope = { artist: 'Miles Davis', genre: 'Jazz' }
+    await library.show({ level: LibraryLevel.Tracks, scope })
+
+    expect(lastCall()[1]).toMatchObject(scope)
+  })
+
   it.each(['artist_year', 'date_added'])('requests a discography in descending %s order', async (sort) => {
     const library = useLibraryStore()
     const scope = { artist: 'Miles Davis' }

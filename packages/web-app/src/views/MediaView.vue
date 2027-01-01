@@ -11,11 +11,12 @@ import IconQueue from '~icons/lucide/list-plus'
 
 import type { AlbumEntry } from '../api/browse'
 import type { MediaScope } from '../api/ops'
-import { coverUrl, formatDuration, trackLabel } from '../api/display'
+import { formatDuration, trackLabel } from '../api/display'
 import { QueueMode } from '../api/types'
 import type { Track } from '../api/types'
+import AlbumGrid from '../components/AlbumGrid.vue'
 import AlbumTile from '../components/AlbumTile.vue'
-import CoverPlaceholder from '../components/CoverPlaceholder.vue'
+import AlbumArt from '../components/AlbumArt.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PlayingIndicator from '../components/PlayingIndicator.vue'
 import QueueMenu from '../components/QueueMenu.vue'
@@ -179,21 +180,19 @@ const onGridScroll = useGridPaging({
     <!-- The books of a category, as the covers they are recognised by. -->
     <div
       v-if="source !== undefined && scope === null"
-      class="flex-1 overflow-y-auto"
+      class="flex flex-1 flex-col overflow-y-auto [&>ul]:shrink-0 [&>ul:empty]:hidden"
       @scroll="onGridScroll"
     >
-      <ul class="grid grid-cols-2 gap-x-4 gap-y-5 p-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
-        <li v-for="entry in media.albums" :key="`${entry.artist}/${entry.album}`">
-          <AlbumTile
-            :entry="entry"
-            :label="$t('library.action.more', { title: entry.album })"
-            :modes="BOOK_MODES"
-            :detail="$t('media.fileCount', entry.count)"
-            @open="openBook(entry)"
-            @select="(mode) => queueBook(bookScope(entry), mode)"
-          />
-        </li>
-      </ul>
+      <AlbumGrid v-slot="{ entry }" :albums="media.albums">
+        <AlbumTile
+          :entry="entry"
+          :label="$t('library.action.more', { title: entry.album })"
+          :modes="BOOK_MODES"
+          :detail="$t('media.fileCount', entry.count)"
+          @open="openBook(entry)"
+          @select="(mode) => queueBook(bookScope(entry), mode)"
+        />
+      </AlbumGrid>
 
       <EmptyState
         v-if="!media.loadingAlbums && media.albums.length === 0 && !media.error"
@@ -204,7 +203,7 @@ const onGridScroll = useGridPaging({
     </div>
 
     <!-- One book's chapters, in reading order, or every file in the category. -->
-    <div v-else-if="source !== undefined" class="flex-1 overflow-y-auto">
+    <div v-else-if="source !== undefined" class="flex flex-1 flex-col overflow-y-auto [&>ul]:shrink-0 [&>ul:empty]:hidden">
       <ul>
         <li
           v-for="track in media.tracks"
@@ -212,14 +211,7 @@ const onGridScroll = useGridPaging({
           class="flex items-center border-b border-surface-2 transition-colors hover:bg-surface-2/40"
         >
           <div class="relative ml-3 size-10 shrink-0 overflow-hidden rounded-control bg-surface-2">
-            <img
-              v-if="coverUrl(track.cover_hash)"
-              :src="coverUrl(track.cover_hash) ?? undefined"
-              alt=""
-              loading="lazy"
-              class="h-full w-full object-cover"
-            />
-            <CoverPlaceholder v-else :name="track.album || track.artist_display" />
+            <AlbumArt :item="track" />
             <div
               v-if="track.src === player.track?.src"
               class="absolute inset-0 grid place-items-center bg-surface/90"
@@ -253,6 +245,7 @@ const onGridScroll = useGridPaging({
             {{ formatDuration(track.duration_ms) }}
           </span>
           <QueueMenu
+            :inspect="{ src: track.src }"
             :label="$t('library.action.more', { title: track.title })"
             :tracks="trackOrLevel"
             @select="(mode) => queueChapter(track, mode)"

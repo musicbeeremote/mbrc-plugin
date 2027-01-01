@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import IconMore from '~icons/lucide/ellipsis-vertical'
 
 import { Capability } from '../api/permissions'
 import { QueueMode } from '../api/types'
 import { useMenu } from '../composables/useMenu'
+import { useInspectorStore } from '../stores/inspector'
+import type { Inspection } from '../stores/inspector'
 import { usePermissionsStore } from '../stores/permissions'
 
 /**
@@ -22,11 +24,13 @@ import { usePermissionsStore } from '../stores/permissions'
  */
 const {
   label,
+  inspect,
   modes,
   playlist,
   tracks = () => 1,
 } = defineProps<{
   label: string
+  inspect?: Inspection
   modes?: QueueMode[]
   /** Offer "Add to playlist" after the placements, for a row whose tracks can go in one. */
   playlist?: boolean
@@ -38,6 +42,7 @@ const {
 }>()
 const emit = defineEmits<{ select: [mode: QueueMode]; playlist: [] }>()
 
+const inspector = useInspectorStore()
 const permissions = usePermissionsStore()
 
 const open = ref(false)
@@ -75,11 +80,11 @@ const entries = computed(() =>
 const offersPlaylist = computed(() => playlist && permissions.can(Capability.PlaylistEdit))
 
 /** A menu with nothing in it is not drawn, rather than drawn empty. */
-const offersAnything = computed(() => entries.value.length > 0 || offersPlaylist.value)
+const offersAnything = computed(() => entries.value.length > 0 || offersPlaylist.value || Boolean(inspect))
 
 /** Matches the menu's own padding plus one row per entry. */
 const menuHeight = computed(
-  () => (entries.value.length + (offersPlaylist.value ? 1 : 0)) * 40 + 8,
+  () => (entries.value.length + (offersPlaylist.value ? 1 : 0) + (inspect ? 1 : 0)) * 40 + 8,
 )
 
 /** Under whatever opened it, or above when the window has no room below. */
@@ -90,7 +95,7 @@ function place() {
   const below = anchor.top + menuHeight.value + MARGIN < window.innerHeight
   at.value = {
     below,
-    top: below ? anchor.top + 4 : anchor.top - menuHeight.value - 4,
+    top: below ? anchor.top + 4 : Math.max(MARGIN, anchor.top - menuHeight.value - 4),
     left: Math.max(
       MARGIN,
       Math.min(anchor.left - MENU_WIDTH, window.innerWidth - MENU_WIDTH - MARGIN),
@@ -125,6 +130,12 @@ function choose(mode: QueueMode) {
   emit('select', mode)
 }
 
+function details() {
+  trigger.value?.focus({ preventScroll: true })
+  open.value = false
+  if (inspect) void inspector.show(inspect)
+}
+
 function choosePlaylist() {
   trigger.value?.focus({ preventScroll: true })
   open.value = false
@@ -133,17 +144,19 @@ function choosePlaylist() {
 
 // Anchored to a button that scrolls, so the menu closes rather than drifting
 // away from the row it belongs to.
-function onScroll() {
+function onScroll(event: Event) {
+  if (event.target === menu.value) return
   open.value = false
 }
 
-onMounted(() => {
+watch(open, (shown, _, onCleanup) => {
+  if (!shown) return
   window.addEventListener('scroll', onScroll, true)
   window.addEventListener('resize', onScroll)
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('scroll', onScroll, true)
-  window.removeEventListener('resize', onScroll)
+  onCleanup(() => {
+    window.removeEventListener('scroll', onScroll, true)
+    window.removeEventListener('resize', onScroll)
+  })
 })
 </script>
 
@@ -170,7 +183,7 @@ onBeforeUnmount(() => {
         ref="menu"
         role="menu"
         :aria-label="label"
-        class="pop-in fixed z-50 w-44 overflow-hidden rounded-control border border-surface-2 bg-surface py-1 shadow-lg"
+        class="pop-in fixed z-50 max-h-[calc(100dvh-1rem)] w-44 overflow-y-auto rounded-control border border-surface-2 bg-surface py-1 shadow-lg"
         :class="at.below ? 'origin-top-right' : 'origin-bottom-right'"
         :style="{ top: `${at.top}px`, left: `${at.left}px` }"
         @keydown="onKeydown"
@@ -183,6 +196,14 @@ onBeforeUnmount(() => {
           @click.stop="choose(entry.mode)"
         >
           {{ $t(entry.label) }}
+        </button>
+        <button
+          v-if="inspect"
+          role="menuitem"
+          class="block w-full px-3 py-2 text-left text-sm hover:bg-surface-2/60"
+          @click.stop="details"
+        >
+          {{ $t('artist' in inspect ? 'library.info.picture' : 'library.info.title') }}
         </button>
         <button
           v-if="offersPlaylist"

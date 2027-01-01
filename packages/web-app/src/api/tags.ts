@@ -4,7 +4,7 @@
  * A key names a field, never the user's name for it; see `docs/protocol-v6.md`.
  */
 
-import { z } from 'zod'
+import { z } from 'zod/mini'
 
 /** A tag value: an array for a multi-value field, a string otherwise. */
 export const TagValueSchema = z.union([z.string(), z.array(z.string())])
@@ -20,7 +20,7 @@ export type TagField = z.infer<typeof TagFieldSchema>
 
 export const NowPlayingTagsSchema = z.object({
   /** Null when nothing is playing. */
-  src: z.string().nullable(),
+  src: z.nullable(z.string()),
   tags: z.record(z.string(), TagValueSchema),
 })
 export type NowPlayingTags = z.infer<typeof NowPlayingTagsSchema>

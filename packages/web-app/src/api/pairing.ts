@@ -6,7 +6,7 @@
  * read, and the settings are toggled in MusicBee while the page is open.
  */
 
-import { z } from 'zod'
+import { z } from 'zod/mini'
 
 export const PairStatusSchema = z.object({
   auth_required: z.boolean(),

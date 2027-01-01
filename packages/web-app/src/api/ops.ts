@@ -48,7 +48,14 @@ export interface LibraryScope {
  * `library_queue` resolves it; `now_playing` takes the whole queue. The server
  * refuses a request that names two.
  */
-export type PlaylistSource = { srcs: string[] } | LibraryScope | { now_playing: true }
+export type PlaylistSource =
+  | (NoLibraryScope & { srcs: string[]; now_playing?: never })
+  | (NoLibraryScope & { now_playing: true; srcs?: never })
+  | (NamedScope & { srcs?: never; now_playing?: never })
+
+type NoLibraryScope = { [K in keyof LibraryScope]?: never }
+type NamedScope = LibraryScope & ({ genre: string } | { artist: string } | { album: string } | { query: string })
+type NoPlaylistSource = NoLibraryScope & { srcs?: never; now_playing?: never }
 
 /**
  * What narrows a media category: a book is an album, its author the artist.
@@ -133,9 +140,7 @@ export interface OpRequests {
     LibraryOrder &
     Pick<LibraryScope, 'genre' | 'query'> & { album_artists?: boolean }
   library_albums: PageArgs & LibraryOrder & Pick<LibraryScope, 'artist' | 'query'>
-  // The artist is not a second filter here: it says which record is meant when
-  // several share a title, and is ignored without an album.
-  library_tracks: PageArgs & LibraryOrder & Pick<LibraryScope, 'album' | 'artist' | 'query'>
+  library_tracks: PageArgs & LibraryOrder & Pick<LibraryScope, 'album' | 'artist' | 'genre' | 'query'>
   library_folder: PageArgs & { folder_id?: string; version?: string }
   library_folder_queue: QueuePlacement & { folder_id: string; version: string; scope: FolderScope; shuffled?: boolean }
   library_radio: PageArgs
@@ -168,7 +173,7 @@ export interface OpRequests {
     totals?: boolean
   }
   // Without a source the playlist is created empty.
-  playlist_create: { name: string; folder?: string } & (PlaylistSource | Empty)
+  playlist_create: { name: string; folder?: string } & (PlaylistSource | NoPlaylistSource)
   playlist_delete: PlaylistTarget
   playlist_add_tracks: PlaylistTarget & PlaylistSource
   playlist_remove_tracks: PlaylistGuard & { orders: number[] }

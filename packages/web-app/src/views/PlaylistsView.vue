@@ -15,10 +15,11 @@ import IconPlus from '~icons/lucide/plus'
 import IconSearch from '~icons/lucide/search'
 import IconTrash from '~icons/lucide/trash-2'
 
-import { coverUrl, formatDuration, trackLabel } from '../api/display'
+import { formatDuration, trackLabel } from '../api/display'
 import { Capability } from '../api/permissions'
 import { QueryField, QueueMode } from '../api/types'
-import CoverPlaceholder from '../components/CoverPlaceholder.vue'
+import AlbumArt from '../components/AlbumArt.vue'
+import { useSearchField } from '../composables/useSearchField'
 import EmptyState from '../components/EmptyState.vue'
 import PlayingIndicator from '../components/PlayingIndicator.vue'
 import QueueMenu from '../components/QueueMenu.vue'
@@ -181,8 +182,7 @@ function newPlaylist() {
 
 /** Open whenever the address carries a term, so a shared link shows its search. */
 const searching = ref(openQuery.value !== '')
-const searchInput = ref<HTMLInputElement | null>(null)
-const term = ref(openQuery.value)
+const { term, focusSearch, clearSearch } = useSearchField(openQuery.value)
 const field = ref<QueryField>(openField.value)
 
 const SEARCH_DEBOUNCE_MS = 250
@@ -193,7 +193,7 @@ async function toggleSearch() {
   searching.value = !searching.value
   if (searching.value) {
     await nextTick()
-    searchInput.value?.focus()
+    focusSearch()
   } else if (term.value !== '') {
     term.value = ''
     field.value = QueryField.Any
@@ -510,14 +510,7 @@ const summary = computed(() => {
           <div
             class="relative ml-3 size-10 shrink-0 overflow-hidden rounded-control bg-surface-2 @max-[14rem]:hidden"
           >
-            <img
-              v-if="coverUrl(row.data.cover_hash)"
-              :src="coverUrl(row.data.cover_hash) ?? undefined"
-              alt=""
-              loading="lazy"
-              class="h-full w-full object-cover"
-            />
-            <CoverPlaceholder v-else :name="row.data.artist_display" />
+            <AlbumArt :item="row.data" />
             <div
               v-if="row.data.src === player.track?.src"
               class="absolute inset-0 grid place-items-center bg-surface/90"
@@ -546,6 +539,7 @@ const summary = computed(() => {
           </span>
           <QueueMenu
             v-if="!selection.active.value"
+            :inspect="{ src: row.data.src }"
             :label="$t('library.action.more', { title: row.data.title })"
             playlist
             @select="(mode) => queueTrack(row.data.src, mode)"
@@ -559,10 +553,14 @@ const summary = computed(() => {
     <p id="playlist-reorder-hint" class="sr-only">{{ $t('common.reorder.hint') }}</p>
 
     <EmptyState
-      v-if="!playlist.loading && openUrl && playlist.total === 0"
+      v-if="!playlist.loading && !playlist.failure && openUrl && playlist.total === 0"
       :icon="IconPlaylists"
       :title="playlist.query ? $t('playlists.noMatches') : $t('playlists.emptyPlaylist')"
-    />
+    >
+      <button v-if="playlist.query" class="empty-action" @click="clearSearch">
+        {{ $t('library.search.clear') }}
+      </button>
+    </EmptyState>
 
     <EmptyState
       v-if="

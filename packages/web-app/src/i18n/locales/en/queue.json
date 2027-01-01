@@ -4,7 +4,9 @@
     "upNext": "Up next"
   },
   "count": "{count} track | {count} tracks",
-  "empty": "The queue is empty.",
+  "empty": "Your queue is empty",
+  "noUpcoming": "No tracks up next",
+  "browse": "Browse library",
   "reloaded": "The queue changed; the list was reloaded.",
   "failed": "Could not update the queue: {reason}",
   "readFailed": "Could not read the queue: {reason}",

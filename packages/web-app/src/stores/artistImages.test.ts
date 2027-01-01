@@ -253,9 +253,9 @@ describe('a picture that is gone', () => {
   it('is forgotten when the server stops listing it, and asked for again', async () => {
     answer({})
     const images = useArtistImagesStore()
-    images.remember('Tico', 't1')
+    images.remember('Tico', { image_hash: 't1' })
 
-    images.remember('Tico', undefined)
+    images.remember('Tico', {})
     images.want(['Tico'])
     await settle()
 
@@ -267,8 +267,8 @@ describe('a picture that is gone', () => {
     answer({ Tico: 't1' })
     const images = useArtistImagesStore()
     images.bind()
-    images.remember('Tico', 't1')
-    images.remember('Tico feat. Gadiel', 't1')
+    images.remember('Tico', { image_hash: 't1' })
+    images.remember('Tico feat. Gadiel', { image_hash: 't1' })
 
     images.markBroken('t1')
     images.want(['Tico'])
@@ -303,5 +303,72 @@ describe('library pages', () => {
 
     expect(images.hashFor('gadiel')).toBe('g1')
     expect(images.hashFor('Tico')).toBeUndefined()
+  })
+})
+
+describe('image attribution', () => {
+  it('preserves the latest read per artist when batches finish out of order', () => {
+    const images = useArtistImagesStore()
+    const first = images.beginRead()
+    const second = images.beginRead()
+    second([{ artist: 'Band', image_hash: 'current', image_source: 'wikidata' }, { artist: 'Gone' }])
+    first([
+      { artist: 'band', image_hash: 'stale' },
+      { artist: 'Gone', image_hash: 'removed' },
+      { artist: 'Other', image_hash: 'other' },
+    ])
+
+    expect(images.hashFor('Band')).toBe('current')
+    expect(images.imageFor('Band')?.image_source).toBe('wikidata')
+    expect(images.hashFor('Gone')).toBeUndefined()
+    expect(images.hashFor('Other')).toBe('other')
+  })
+
+  it('keeps a newer photo event when a library page arrives late', async () => {
+    const images = useArtistImagesStore()
+    images.bind()
+    call.mockResolvedValue({
+      total: 2, offset: 0,
+      items: [{ artist: 'Band', count: 1 }, { artist: 'Other', count: 1, image_hash: 'other' }],
+    })
+    const pending = useLibraryStore().show({ level: LibraryLevel.Artists, scope: {} })
+    handler('library_artist_image_updated')({ artist: 'band', image_hash: 'new', image_source: 'wikidata' })
+    await pending
+
+    expect(images.imageFor('Band')?.image_source).toBe('wikidata')
+    expect(images.hashFor('Other')).toBe('other')
+  })
+
+  it('drops cached and pending artist pages on reconnect or clear', () => {
+    const images = useArtistImagesStore()
+    images.bind()
+    const apply = images.beginRead()
+    handler('library_artist_images_cleared')({})
+    apply([{ artist: 'Band', image_hash: 'old' }])
+
+    expect(images.hashFor('Band')).toBeUndefined()
+
+    images.remember('Band', { image_hash: 'old' })
+    handler('connection_changed')({ connected: true, retrying: false })
+
+    expect(images.hashFor('Band')).toBeUndefined()
+  })
+
+  it('keeps credits with the current picture through replacements and resets', () => {
+    const images = useArtistImagesStore()
+    images.bind()
+    const update = handler('library_artist_image_updated')
+    const credit = { author: 'A', license: 'CC', page_url: '', license_url: '' }
+    update({ artist: 'Band', image_hash: 'a', image_credit: credit })
+
+    expect(images.imageFor('band')?.image_credit).toStrictEqual(credit)
+
+    update({ artist: 'Band', image_hash: 'b' })
+
+    expect(images.imageFor('band')?.image_credit).toBeUndefined()
+
+    handler('library_artist_images_cleared')({})
+
+    expect(images.imageFor('band')).toBeUndefined()
   })
 })

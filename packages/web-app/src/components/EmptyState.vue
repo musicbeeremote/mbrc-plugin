@@ -17,10 +17,14 @@ defineProps<{
 </script>
 
 <template>
-  <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-    <component :is="icon" class="size-10 text-outline opacity-40" />
-    <p class="text-sm text-ink-soft">{{ title }}</p>
-    <p v-if="hint" class="max-w-xs text-xs text-outline">{{ hint }}</p>
-    <slot />
+  <div class="empty-state flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 py-6 text-center">
+    <div class="my-auto flex max-w-xs flex-col items-center">
+      <div class="mb-4 grid size-14 place-items-center rounded-full bg-accent-soft text-accent">
+        <component :is="icon" class="size-7" aria-hidden="true" />
+      </div>
+      <p class="text-base leading-snug font-semibold tracking-tight text-balance wrap-anywhere">{{ title }}</p>
+      <p v-if="hint" class="mt-1.5 text-sm text-pretty text-ink-soft">{{ hint }}</p>
+      <slot />
+    </div>
   </div>
 </template>
