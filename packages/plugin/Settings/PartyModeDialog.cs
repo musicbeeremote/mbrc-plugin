@@ -6,10 +6,18 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using MusicBeePlugin.Ffi;
-using MusicBeePlugin.Host;
 
 namespace MusicBeePlugin.Settings
 {
+    internal interface IPartyModeHost
+    {
+        PartyModeStatus ReadPartyModeStatus();
+        bool GeneratePairingCode(string role);
+        bool ClearPartyRefusals();
+        bool SetPartyMode(bool enabled);
+        bool SetPartyRole(string key, string role);
+    }
+
     /// <summary>
     ///     The Party Mode window: the switch, the devices and their roles, pairing
     ///     with a chosen role, and what was refused.
@@ -34,7 +42,9 @@ namespace MusicBeePlugin.Settings
         private const int IdleRefreshMs = 3000;
         private const int CountdownRefreshMs = 1000;
 
-        private readonly PluginHost _host;
+        private readonly IPartyModeHost _host;
+        private readonly Action<string> _writeClipboard;
+        private readonly Action<string> _warn;
         private readonly Timer _timer;
         private CheckBox _enabled;
         private ListView _devices;
@@ -66,9 +76,15 @@ namespace MusicBeePlugin.Settings
         /// <summary>True while the controls are filled from the core.</summary>
         private bool _loading;
 
-        public PartyModeDialog(PluginHost host)
+        public PartyModeDialog(IPartyModeHost host) : this(host, Clipboard.SetText, null)
+        {
+        }
+
+        internal PartyModeDialog(IPartyModeHost host, Action<string> writeClipboard, Action<string> warn)
         {
             _host = host;
+            _writeClipboard = writeClipboard;
+            _warn = warn ?? ShowWarning;
 
             Text = "MusicBee Remote - Party Mode";
             FormBorderStyle = FormBorderStyle.Sizable;
@@ -259,7 +275,7 @@ namespace MusicBeePlugin.Settings
                 var generated = _host.GeneratePairingCode(Roles[_codeRole.SelectedIndex].Value);
                 Reload();
                 if (!generated)
-                    MessageBox.Show(this, "Could not generate a pairing code.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    _warn("Could not generate a pairing code.");
             };
             _copyCode = new Button { Text = "Copy code", AutoSize = true, Visible = false };
             _copyCode.Click += (s, e) => CopyCode();
@@ -318,7 +334,7 @@ namespace MusicBeePlugin.Settings
                 var cleared = _host.ClearPartyRefusals();
                 Reload();
                 if (!cleared)
-                    MessageBox.Show(this, "Could not clear refused requests.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    _warn("Could not clear refused requests.");
             };
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
@@ -372,12 +388,16 @@ namespace MusicBeePlugin.Settings
             return combo;
         }
 
+        private void ShowWarning(string message)
+        {
+            MessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
         private void Switch()
         {
             if (_loading) return;
             if (!_host.SetPartyMode(_enabled.Checked))
-                MessageBox.Show(this, "Party Mode could not be saved, so it may revert when MusicBee restarts.",
-                    Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _warn("Party Mode could not be saved, so it may revert when MusicBee restarts.");
             Reload();
         }
 
@@ -505,7 +525,7 @@ namespace MusicBeePlugin.Settings
             var device = SelectedDevice();
             if (device == null || _role.SelectedIndex < 0) return;
             if (!_host.SetPartyRole(device.key, Roles[_role.SelectedIndex].Value))
-                MessageBox.Show(this, "That role could not be set.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _warn("That role could not be set.");
             Reload();
         }
 
@@ -552,12 +572,13 @@ namespace MusicBeePlugin.Settings
             if (displayed == null || displayed != _code || !_copyCode.Visible) return;
             try
             {
-                Clipboard.SetText(displayed);
+                _writeClipboard(displayed);
                 _copyCode.Text = "Copied";
             }
             catch (ExternalException)
             {
-                MessageBox.Show(this, "The clipboard is busy. Try copying again.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _copyCode.Text = "Copy code";
+                _warn("The clipboard is busy. Try copying again.");
             }
         }
 

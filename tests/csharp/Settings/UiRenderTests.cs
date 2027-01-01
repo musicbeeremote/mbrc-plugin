@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using AwesomeAssertions;
@@ -90,6 +91,125 @@ namespace MusicBeeRemote.Core.Tests.Settings
                     dialog.ShowStatus(null);
                     picker.Enabled.Should().BeFalse();
                     Find<Button>(dialog, b => b.Text == "Generate code").Enabled.Should().BeFalse();
+                }
+            });
+        }
+
+        private sealed class PartyHost : IPartyModeHost
+        {
+            public PartyModeStatus Status { get; set; } = PartyState();
+            public string RequestedRole { get; private set; }
+            public int ClearAttempts { get; private set; }
+
+            public PartyModeStatus ReadPartyModeStatus() => Status;
+
+            public bool GeneratePairingCode(string role)
+            {
+                RequestedRole = role;
+                return false;
+            }
+
+            public bool ClearPartyRefusals()
+            {
+                ClearAttempts++;
+                return false;
+            }
+
+            public bool SetPartyMode(bool enabled) => throw new InvalidOperationException();
+            public bool SetPartyRole(string key, string role) => throw new InvalidOperationException();
+        }
+
+        [Fact]
+        public void PartyMode_FailedGenerationWarnsAndKeepsTheOriginalRole()
+        {
+            OnStaThread(_ =>
+            {
+                var host = new PartyHost();
+                host.Status.pairing_code_role = "host";
+                var warnings = new List<string>();
+                using (var dialog = Shown(new PartyModeDialog(host, FailUnexpectedCopy, warnings.Add)))
+                {
+                    Find<Button>(dialog, b => b.Text == "Replace code").PerformClick();
+                    host.RequestedRole.Should().Be("guest");
+                    warnings.Should().Equal("Could not generate a pairing code.");
+                    Find<Button>(dialog, b => b.Text == "Copy code").Visible.Should().BeFalse();
+                    Find<Label>(dialog, l => l.Text.Contains("still grants Host")).Visible.Should().BeTrue();
+                }
+            });
+        }
+
+        [Fact]
+        public void PartyMode_FailedClearWarnsAndRetainsRefusedRequests()
+        {
+            OnStaThread(_ =>
+            {
+                var host = new PartyHost();
+                var warnings = new List<string>();
+                using (var dialog = Shown(new PartyModeDialog(host, FailUnexpectedCopy, warnings.Add)))
+                {
+                    var activity = Find<CheckBox>(dialog, c => c.Text == "Show refused requests (1)");
+                    activity.Checked = true;
+                    Find<Button>(dialog, b => b.Text == "Clear history").PerformClick();
+                    host.ClearAttempts.Should().Be(1);
+                    warnings.Should().Equal("Could not clear refused requests.");
+                    activity.Text.Should().Be("Hide refused requests (1)");
+                    Find<ListView>(dialog, l => l.Columns[0].Text == "Time").Items.Count.Should().Be(1);
+                }
+            });
+        }
+
+        private static void FailUnexpectedCopy(string code) => throw new InvalidOperationException();
+
+        [Theory]
+        [InlineData(null, "guest")]
+        [InlineData("654321", "guest")]
+        [InlineData("123456", "host")]
+        public void PartyMode_RechecksCodeAndRoleBeforeCopy(string currentCode, string currentRole)
+        {
+            OnStaThread(_ =>
+            {
+                var host = new PartyHost();
+                var warnings = new List<string>();
+                using (var dialog = Shown(new PartyModeDialog(host, FailUnexpectedCopy, warnings.Add)))
+                {
+                    var copy = Find<Button>(dialog, b => b.Text == "Copy code");
+                    copy.Visible.Should().BeTrue();
+                    host.Status = PartyState();
+                    host.Status.pairing_code = currentCode;
+                    host.Status.pairing_code_role = currentRole;
+                    copy.PerformClick();
+                    warnings.Should().BeEmpty();
+                    copy.Text.Should().Be("Copy code");
+                    copy.Visible.Should().Be(currentCode != null && currentRole == "guest");
+                }
+            });
+        }
+
+        [Fact]
+        public void PartyMode_BusyClipboardWarnsAndAllowsRetry()
+        {
+            OnStaThread(_ =>
+            {
+                var host = new PartyHost();
+                var warnings = new List<string>();
+                var attempts = new List<string>();
+                void Copy(string code)
+                {
+                    attempts.Add(code);
+                    if (attempts.Count == 2) throw new ExternalException();
+                }
+
+                using (var dialog = Shown(new PartyModeDialog(host, Copy, warnings.Add)))
+                {
+                    var copy = Find<Button>(dialog, b => b.Text == "Copy code");
+                    copy.PerformClick();
+                    copy.Text.Should().Be("Copied");
+                    copy.PerformClick();
+                    copy.Text.Should().Be("Copy code");
+                    warnings.Should().Equal("The clipboard is busy. Try copying again.");
+                    copy.PerformClick();
+                    copy.Text.Should().Be("Copied");
+                    attempts.Should().Equal("123456", "123456", "123456");
                 }
             });
         }

@@ -18,7 +18,7 @@ namespace MusicBeePlugin.Host
     ///     no C# server, no C# cover cache; logging routes through the core's
     ///     <see cref="FfiLogger"/>.
     /// </summary>
-    public sealed class PluginHost : IDisposable
+    public sealed class PluginHost : IDisposable, IPartyModeHost
     {
         private static readonly object FirewallLock = new object();
         private static bool _uninstalling;
