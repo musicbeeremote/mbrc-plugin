@@ -196,7 +196,8 @@ namespace MusicBeeRemote.Core.Tests.Settings
                 void Copy(string code)
                 {
                     attempts.Add(code);
-                    if (attempts.Count == 2) throw new ExternalException();
+                    if (attempts.Count == 2)
+                        throw new ExternalException();
                 }
 
                 using (var dialog = Shown(new PartyModeDialog(host, Copy, warnings.Add)))
